@@ -1,0 +1,279 @@
+/**
+ * Turns the values of an assertion into what a record may hold. Every string is redacted as it is read, before anything
+ * is cut: a secret cut in half would no longer be found.
+ *
+ * Recording must not change what is under test, so no getter is called: properties are read by their descriptors, and an
+ * accessor is named as `inspect` names it.
+ */
+import { inspect } from "node:util";
+
+import { sharedState } from "@autometa/errors";
+
+/** `redact` from `@autometa/env`, read without importing it (D-114): where `env` was never loaded, no secret is known. */
+const redactApi = sharedState<{ readonly redact: (text: string) => string }>("@autometa/env/redact-api", 1, "@autometa/assertions");
+
+export const redactText = (text: string): string => redactApi.read()?.redact(text) ?? text;
+
+/** A `compared` value, and a diff side, are cut to this many bytes. */
+export const VALUE_LIMIT = 2048;
+export const MESSAGE_LIMIT = 8192;
+const EXPECTED_LIMIT = 120;
+const DIFF_LIMIT = 16384;
+
+const MAX_DEPTH = 6;
+const MAX_MEMBERS = 100;
+const MAX_NODES = 2000;
+
+/** Headers that carry a credential: a whole response is a common subject, and it holds its request. */
+const CREDENTIAL_KEY = /^(?:authorization|proxy-authorization|cookie|set-cookie)$/i;
+const MASKED = "•••• redacted";
+
+/** Text that `inspect` writes as it is, without quotes. */
+class Bare {
+  public constructor(private readonly text: string) {}
+  public [inspect.custom](): string {
+    return this.text;
+  }
+}
+
+interface Walk {
+  readonly json: boolean;
+  readonly seen: Set<object>;
+  nodes: number;
+}
+
+const note = (walk: Walk, text: string): unknown => (walk.json ? text : new Bare(text));
+
+/** The descriptor of `key` on `object` or what it inherits from. */
+function descriptorOf(object: object, key: PropertyKey): PropertyDescriptor | undefined {
+  for (let at: object | null = object; at !== null; at = Object.getPrototypeOf(at) as object | null) {
+    const found = Object.getOwnPropertyDescriptor(at, key);
+    if (found !== undefined) {
+      return found;
+    }
+  }
+  return undefined;
+}
+
+/** A data property's value; `undefined` for an accessor, which is not called. */
+const dataOf = (object: object, key: PropertyKey): unknown => descriptorOf(object, key)?.value;
+
+/** What a row shows of one property. */
+function property(descriptor: PropertyDescriptor | undefined, walk: Walk, depth: number): unknown {
+  if (descriptor?.get !== undefined) {
+    return note(walk, descriptor.set !== undefined ? "[Getter/Setter]" : "[Getter]");
+  }
+  if (descriptor?.set !== undefined) {
+    return note(walk, "[Setter]");
+  }
+  return safe(descriptor?.value, walk, depth);
+}
+
+/** The first members of a `Map` or `Set`, by the built-in iterator, and how many it holds. */
+function firstOf(value: Map<unknown, unknown> | Set<unknown>): { readonly first: unknown[]; readonly total: number } {
+  const prototype = value instanceof Map ? Map.prototype : Set.prototype;
+  const total = Object.getOwnPropertyDescriptor(prototype, "size")?.get?.call(value) as number;
+  const first: unknown[] = [];
+  const members = value instanceof Map ? Map.prototype.entries.call(value) : Set.prototype.values.call(value);
+  for (const member of members) {
+    if (first.length === MAX_MEMBERS) {
+      break;
+    }
+    first.push(member);
+  }
+  return { first, total };
+}
+
+/** The members of an array or a `Set`, as a list that says how many it left out. */
+function listed(value: readonly unknown[] | Set<unknown>, walk: Walk, depth: number): unknown[] {
+  let members: unknown[];
+  let total: number;
+  if (value instanceof Set) {
+    const held = firstOf(value);
+    total = held.total;
+    members = held.first.map((member) => safe(member, walk, depth + 1));
+  } else {
+    total = value.length;
+    members = Array.from({ length: Math.min(total, MAX_MEMBERS) }, (_, index) =>
+      property(Object.getOwnPropertyDescriptor(value, index), walk, depth + 1)
+    );
+  }
+  if (total > MAX_MEMBERS) {
+    members.push(note(walk, `... ${total - MAX_MEMBERS} more`));
+  }
+  return members;
+}
+
+/** The named members of an object: at most {@link MAX_MEMBERS}, chosen before any of them is read. */
+function named(value: object, walk: Walk, depth: number): Record<string, unknown> {
+  let keys: unknown[];
+  let total: number;
+  let read: (key: unknown, index: number) => unknown;
+  const ofKey = (key: unknown): unknown => property(descriptorOf(value, key as PropertyKey), walk, depth + 1);
+  if (value instanceof Error) {
+    keys = ["name", "message"];
+    total = keys.length;
+    read = ofKey;
+  } else if (value instanceof Map || dataOf(value, Symbol.toStringTag) === "Headers") {
+    const held = value instanceof Map ? firstOf(value) : undefined;
+    const pairs = (held?.first ?? [...(value as Iterable<unknown>)]) as [unknown, unknown][];
+    total = held?.total ?? pairs.length;
+    keys = pairs.slice(0, MAX_MEMBERS).map(([key]) => key);
+    read = (_key, index) => safe(pairs[index]?.[1], walk, depth + 1);
+  } else {
+    const all = Object.keys(value);
+    total = all.length;
+    keys = all.slice(0, MAX_MEMBERS);
+    read = ofKey;
+  }
+  const out: Record<string, unknown> = {};
+  keys.forEach((key, index) => {
+    const name = redactText(String(key));
+    own(out, name, CREDENTIAL_KEY.test(name) ? MASKED : read(key, index));
+  });
+  if (total > MAX_MEMBERS) {
+    own(out, "...", note(walk, `${total - MAX_MEMBERS} more`));
+  }
+  return out;
+}
+
+/** Sets an own data property, so a key such as `__proto__` is recorded as a key, not passed to the prototype setter. */
+function own(out: Record<string, unknown>, key: string, value: unknown): void {
+  Object.defineProperty(out, key, { value, enumerable: true, writable: true, configurable: true });
+}
+
+function safe(value: unknown, walk: Walk, depth: number): unknown {
+  if (typeof value === "string") {
+    return redactText(value);
+  }
+  if (typeof value === "function") {
+    return note(walk, `[Function ${(dataOf(value, "name") as string | undefined) || "anonymous"}]`);
+  }
+  if (typeof value === "undefined") {
+    return note(walk, "undefined");
+  }
+  if (typeof value === "bigint" || typeof value === "symbol") {
+    return note(walk, redactText(String(value)));
+  }
+  if (typeof value === "number" && walk.json && !Number.isFinite(value)) {
+    return String(value);
+  }
+  if (typeof value !== "object" || value === null) {
+    return value;
+  }
+  if (value instanceof Date) {
+    const time = Date.prototype.getTime.call(value);
+    return note(walk, Number.isNaN(time) ? "Invalid Date" : new Date(time).toISOString());
+  }
+  if (value instanceof RegExp) {
+    return note(walk, redactText(String(value)));
+  }
+  if (typeof dataOf(value, "asymmetricMatch") === "function") {
+    return note(walk, redactText(String(value)));
+  }
+  if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) {
+    return note(walk, `[${value.byteLength} bytes]`);
+  }
+  if (walk.seen.has(value)) {
+    return note(walk, "[Circular]");
+  }
+  if (depth >= MAX_DEPTH || walk.nodes >= MAX_NODES) {
+    return note(walk, Array.isArray(value) ? "[Array]" : "[Object]");
+  }
+  walk.seen.add(value);
+  walk.nodes += 1;
+  try {
+    return Array.isArray(value) || value instanceof Set ? listed(value, walk, depth) : named(value, walk, depth);
+  } finally {
+    walk.seen.delete(value);
+  }
+}
+
+/** `text` cut to `limit` bytes of UTF-8, never in the middle of a character. */
+export function cap(text: string, limit: number): { readonly text: string; readonly truncated: boolean } {
+  const bytes = Buffer.from(text, "utf8");
+  if (bytes.length <= limit) {
+    return { text, truncated: false };
+  }
+  let end = limit;
+  while (end > 0 && ((bytes[end] as number) & 0xc0) === 0x80) {
+    end -= 1;
+  }
+  return { text: bytes.subarray(0, end).toString("utf8"), truncated: true };
+}
+
+const written = (value: unknown, breakLength: number): string =>
+  redactText(
+    inspect(safe(value, { json: false, seen: new Set(), nodes: 0 }, 0), {
+      depth: Infinity,
+      breakLength,
+      maxArrayLength: Infinity,
+      maxStringLength: Infinity,
+    })
+  );
+
+/** A value as text, cut to 2 KB; `undefined` when reading it threw. */
+export function comparedValue(value: unknown): { readonly actual: string; readonly truncated?: true } | undefined {
+  try {
+    const { text, truncated } = cap(written(value, 80), VALUE_LIMIT);
+    return { actual: text, ...(truncated ? { truncated: true as const } : {}) };
+  } catch {
+    return undefined;
+  }
+}
+
+/** The arguments of a matcher on one short line, for a passing row to read as a sentence. */
+export function expectedText(args: readonly unknown[]): string | undefined {
+  try {
+    const shown = args
+      // A class is named (`toBeInstanceOf(Date)`); a callback says nothing a reader can use.
+      .map((arg) => {
+        if (typeof arg !== "function") {
+          return written(arg, Infinity);
+        }
+        const name = String(dataOf(arg, "name") ?? "");
+        return /^[A-Z]/.test(name) ? redactText(name) : undefined;
+      })
+      .filter((text): text is string => text !== undefined);
+    if (shown.length === 0) {
+      return undefined;
+    }
+    const line = shown.join(", ").replace(/\s*\n\s*/g, " ");
+    const { text, truncated } = cap(line, EXPECTED_LIMIT);
+    return truncated ? `${text}…` : text;
+  } catch {
+    return undefined;
+  }
+}
+
+/** One side of a failure's diff as JSON: the value itself, redacted, or text when it is too large to carry. */
+export function diffValue(value: unknown): unknown {
+  try {
+    const out = safe(value, { json: true, seen: new Set(), nodes: 0 }, 0);
+    const json = JSON.stringify(out);
+    return json === undefined || Buffer.byteLength(json) <= DIFF_LIMIT ? out : `${cap(json, DIFF_LIMIT).text}…`;
+  } catch {
+    return "[unreadable]";
+  }
+}
+
+export function messageText(message: string, limit = MESSAGE_LIMIT): string {
+  const { text, truncated } = cap(redactText(message), limit);
+  return truncated ? `${text}…` : text;
+}
+
+/** The headings of the expected table and how many rows it has. */
+export function tableSummary(expected: unknown): { readonly columns: string[]; readonly rows: number } | undefined {
+  try {
+    const table = expected as { raw?: () => string[][]; hashes?: () => object[] };
+    if (typeof table.raw === "function") {
+      const [header = [], ...rows] = table.raw();
+      return { columns: header.map((name) => redactText(String(name))), rows: rows.length };
+    }
+    const rows = typeof table.hashes === "function" ? table.hashes() : (expected as object[]);
+    const columns = new Set(rows.flatMap((row) => Object.keys(row)));
+    return { columns: [...columns].map(redactText), rows: rows.length };
+  } catch {
+    return undefined;
+  }
+}

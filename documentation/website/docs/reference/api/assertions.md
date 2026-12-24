@@ -1810,6 +1810,33 @@ The matchers that test one value with nothing to compare it with (`toBeDefined`,
 
 A call that cannot be judged (a subject that is not an array for `toMatchTable`, a date that is not a date) throws the matcher's `EnsureError` instead of returning a verdict, so it fails with and without `.not`.
 
+## What is recorded
+
+Each assertion made through `ensure` in a step or a hook is recorded on it, as an attachment of media type `application/vnd.autometa.assertion+json` ([the record](../technical/messages.md)). The [report](../technical/report.md) lists them under the step. Outside a run nothing is recorded.
+
+| Assertion | Row |
+| --- | --- |
+| A matcher, built in or made with `defineMatcher` | one row; what the matcher asserts inside itself is not listed |
+| `ensure.soft` and the assertions of an `ensure.all` block | one row each, mode `soft` |
+| `ensure.eventually` and `poll` | one row, mode `polled`, with the number of attempts and, when a later attempt passed, what the last failed one failed with |
+| A status step of the built-in HTTP steps (`the status is 201`, a `succeeded` step, a mapped step's `status`) | one row, "status is 201" |
+| `each()` | one row, "48 of 50 passed", listing up to 20 failures |
+| `map`, `pluck`, `prop` | a row only when one fails |
+
+A step keeps at most 200 rows. One more row then says how many were left out; failures are kept up to 400.
+
+**A passing row never holds the value that was checked,** with one exception: `compared`. A comparison (`toBe`, `toEqual`, `toContain`, the number, string and date matchers) keeps the value it compared, up to 2 KB and marked when it was cut, and a table matcher keeps the table's columns and row count. A matcher of your own keeps no `compared`, since its subject may be a whole response.
+
+**A failing row** holds the message and the expected and actual values.
+
+**A poll that passed keeps no value of an earlier attempt.** Its last failure is the matcher's sentence without the values, or, for a matcher of your own, only its name; a producer that threw is named by the kind of error.
+
+**No getter is called** to write a record: a property with one reads `[Getter]`, so recording changes nothing in what is under test.
+
+**What is never recorded:** [declared secrets](../../how-to/http-and-apis/mask-secrets.md) are masked, and so are the values of `authorization`, `proxy-authorization`, `cookie` and `set-cookie` keys. The assertions of the built-in HTTP body, attribute and header steps, and of their `check` escape, are recorded **without values**, because those steps mask fields by name and the step's error is where the masked comparison is shown.
+
+The field masks of an HTTP client do not reach an assertion you write yourself. Declare a value as a secret when it must not appear in a report.
+
 ## Negation
 
 All standard assertions can be negated using the `.not` property.

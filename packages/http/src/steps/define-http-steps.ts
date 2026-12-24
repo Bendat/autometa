@@ -1,4 +1,5 @@
 import { ensure, type StandardSchemaLike } from "@autometa/assertions";
+import { withoutValues } from "@autometa/assertions/internal";
 import { plainValue } from "@autometa/gherkin";
 import { defineStepPack, docStringOf, readPack, response, tableOf, type AnyNode, type PackMeta, type ParameterType, type ParamMap, type Requires, type StateHandle, type StepInfo, type StepOptions, type StepPack, type StepWorld } from "@autometa/suite-tree";
 import {
@@ -53,6 +54,7 @@ import {
   type StatusClass,
   type StatusInput,
 } from "./status";
+import { recordStatus } from "./status-record";
 import {
   applyTableToBody,
   docStringOnWorld,
@@ -1320,6 +1322,9 @@ function buildHttpStepsPack(
         // A request made as setup must succeed, so that it fails here and not at a later check (D-171). The response is
         // stored and recorded first: the failure shows the exchange, and a soft node's later steps can still read it.
         const mustSucceed = action.def.mustSucceed ?? stepInfo?.type === "context";
+        if (mustSucceed) {
+          recordStatus(effectiveSucceeds, res, stepCtx?.assertionMode);
+        }
         if (mustSucceed && !matchesStatus(res.status, effectiveSucceeds)) {
           const exchange = stepCtx ? getExchange(stepCtx.raw, phrase) : undefined;
           const why =
@@ -1436,6 +1441,9 @@ function buildHttpStepsPack(
             maskedComparison(error, () => ({ matcher: "toEqual", actual: subject.data, shown: shownSubject(res, site, masking), expected }), masking)
           );
 
+        if (check.parsedStatus !== undefined) {
+          recordStatus(check.parsedStatus, res, stepCtx?.assertionMode);
+        }
         if (check.parsedStatus !== undefined && !matchesStatus(res.status, check.parsedStatus)) {
           await reportFailure(
             `must have status ${describeStatus(check.parsedStatus)}`,
@@ -1448,7 +1456,7 @@ function buildHttpStepsPack(
             const actualValue = res.headers[headerName.toLowerCase()];
             const expectedValue = compileExpectedTemplate(rawExpected, "matches", templateCtx, markerCtx);
             try {
-              ensure(actualValue).toEqual(expectedValue);
+              withoutValues(() => ensure(actualValue).toEqual(expectedValue));
             } catch (error) {
               await reportFailure(
                 `header "${headerName}" mismatch`,
@@ -1471,7 +1479,7 @@ function buildHttpStepsPack(
           const expectedBody = compileExpectedTemplate(check.def.matches, "matches", templateCtx, markerCtx);
           try {
             comparable(check.def.matches);
-            ensure(subject.data).toEqual(expectedBody);
+            withoutValues(() => ensure(subject.data).toEqual(expectedBody));
           } catch (error) {
             await reportFailure(
               `${bodyName} must match expected payload`,
@@ -1484,7 +1492,7 @@ function buildHttpStepsPack(
           const expectedSubset = compileExpectedTemplate(check.def.contains, "contains", templateCtx, markerCtx);
           try {
             comparable(check.def.contains);
-            ensure(subject.data).toEqual(expectedSubset);
+            withoutValues(() => ensure(subject.data).toEqual(expectedSubset));
           } catch (error) {
             await reportFailure(
               `${bodyName} must contain expected values`,
@@ -1503,7 +1511,8 @@ function buildHttpStepsPack(
             ...(message !== undefined ? { message } : {}),
           });
           try {
-            await check.def.check(res, escapeCtx);
+            // What the check asserts about the response is masked by the step's failure only, so records carry no value.
+            await withoutValues(() => check.def.check?.(res, escapeCtx));
           } catch (error) {
             const carried = message === undefined || site === undefined ? undefined : { site, message };
             await reportFailure(
@@ -1792,6 +1801,7 @@ export const httpOutcomeSteps: StepPack<
             ? (exchange?.succeeds ?? parseStatusInput("2xx"))
             : (exchange?.fails ?? parseStatusInput("4xx"));
 
+      recordStatus(expectedStatus, res, stepCtx.assertionMode);
       if (!matchesStatus(res.status, expectedStatus)) {
         await reportCheckFailure(stepCtx, {
           phrase,

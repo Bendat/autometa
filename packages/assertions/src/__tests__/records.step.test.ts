@@ -1,0 +1,493 @@
+import { beforeAll, describe, expect, it } from "vitest";
+
+// The real executor, imported from source on purpose: a record takes the path an attachment takes.
+import { createAttachmentScope } from "../../../executor/src/attachments";
+import { runInStepScope } from "../../../executor/src/step-scope";
+import { registerSecrets } from "../../../env/src/redact";
+import { registerTestListener } from "../../../events/src/listener";
+import { EnsureError, ensure, extendEnsure } from "../index";
+import { unrecorded, withoutValues } from "../internal";
+
+interface Row {
+  version: number;
+  matcher: string;
+  label?: string;
+  mode: string;
+  passed: boolean;
+  source?: string;
+  expected?: string;
+  compared?: { actual?: string; truncated?: boolean; columns?: string[]; rows?: number };
+  attempts?: number;
+  lastFailure?: string;
+  folded?: { checked: number; failed: number; total: number; failures?: { index: number; message: string }[] };
+  failure?: { message: string; expected?: unknown; actual?: unknown };
+  withheld?: boolean;
+  omitted?: { passed: number; failed?: number };
+}
+
+const attached: Row[] = [];
+
+beforeAll(() => {
+  registerTestListener({
+    onAttachment: ({ event }) => {
+      if (event.mediaType === "application/vnd.autometa.assertion+json") {
+        attached.push(JSON.parse(event.body) as Row);
+      }
+    },
+  });
+  registerSecrets({ TILL_PIN: "correct-horse-battery" });
+});
+
+/** The records of one step, and what it ended with. */
+async function step(run: () => unknown): Promise<{ rows: Row[]; error: unknown }> {
+  attached.length = 0;
+  const scope = createAttachmentScope({ pickle: { feature: {}, scenario: {} } as never, step: { id: "s" } as never });
+  let error: unknown;
+  try {
+    await runInStepScope(() => scope.run(run));
+  } catch (caught) {
+    error = caught;
+  }
+  return { rows: [...attached], error };
+}
+
+describe("an assertion in a step", () => {
+  it("records a passing check: matcher, label, mode, place and the expected value", async () => {
+    const { rows } = await step(() => {
+      ensure(201, { label: "status" }).toBe(201);
+    });
+    expect(rows).toEqual([
+      {
+        version: 1,
+        matcher: "toBe",
+        label: "status",
+        mode: "hard",
+        passed: true,
+        source: expect.stringMatching(/records\.step\.test\.ts:\d+$/),
+        expected: "201",
+        compared: { actual: "201" },
+      },
+    ]);
+  });
+
+  it("never holds the value of a passing check outside `compared`, and only for a matcher that compares values", async () => {
+    const { rows } = await step(() => {
+      ensure("Flat White").toBeDefined();
+      ensure("Flat White").toBeTruthy();
+      ensure("Flat White").not.toBe("Mocha");
+    });
+    expect(rows.map((row) => row.matcher)).toEqual(["toBeDefined", "toBeTruthy", "not.toBe"]);
+    expect(JSON.stringify(rows.slice(0, 2))).not.toContain("Flat White");
+    expect(rows[2]?.compared).toEqual({ actual: "'Flat White'" });
+  });
+
+  it("sums a table check up as its columns and row count", async () => {
+    const { rows } = await step(() => {
+      ensure([{ drink: "Latte", price: 4 }]).toMatchTable([{ drink: "Latte" }]);
+    });
+    expect(rows[0]?.compared).toEqual({ columns: ["drink"], rows: 1 });
+    expect(rows[0]?.expected).toBeUndefined();
+  });
+
+  it("cuts a compared value at 2 KB and says so", async () => {
+    const { rows } = await step(() => {
+      const note = "é".repeat(3000);
+      ensure(note).toBe(note);
+    });
+    expect(rows[0]?.compared?.truncated).toBe(true);
+    expect(Buffer.byteLength(rows[0]?.compared?.actual ?? "")).toBeLessThanOrEqual(2048);
+    expect(rows[0]?.compared?.actual).not.toContain("�");
+  });
+
+  it("redacts secrets and credential headers, before it cuts", async () => {
+    const { rows } = await step(() => {
+      const long = `${"x".repeat(2040)}correct-horse-battery`;
+      ensure(long).toBe(long);
+      ensure({ request: { headers: { Authorization: "Bearer abc" } }, status: 200 }).toMatchObject({ status: 200 });
+    });
+    expect(JSON.stringify(rows)).not.toContain("correct-");
+    expect(JSON.stringify(rows)).not.toContain("Bearer abc");
+  });
+
+  it("records a failure with its message and a redacted diff", async () => {
+    const { rows, error } = await step(() => {
+      ensure({ pin: "correct-horse-battery", total: 9.5 }, { label: "bill" }).toEqual({ pin: "0000", total: 10 });
+    });
+    expect(error).toBeInstanceOf(EnsureError);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ matcher: "toEqual", passed: false, mode: "hard" });
+    expect(rows[0]?.failure?.message).toContain("Expected values to be deeply equal");
+    expect(rows[0]?.failure?.expected).toEqual({ pin: "0000", total: 10 });
+    expect(JSON.stringify(rows)).not.toContain("correct-horse-battery");
+  });
+
+  it("records soft failures in order, then fails the step at its end", async () => {
+    const { rows, error } = await step(() => {
+      ensure.soft(1).toBe(2);
+      ensure.soft(3).toBe(3);
+      ensure.soft("a").toBe("b");
+    });
+    expect((error as Error).name).toBe("EnsureAggregateError");
+    expect(rows.map((row) => [row.mode, row.passed])).toEqual([
+      ["soft", false],
+      ["soft", true],
+      ["soft", false],
+    ]);
+    expect(rows[0]?.source).toMatch(/records\.step\.test\.ts:\d+$/);
+  });
+
+  it("records what ensure.all collects as soft", async () => {
+    const { rows } = await step(() =>
+      ensure.all(() => {
+        ensure(1).toBe(2);
+        ensure(1).toBe(1);
+      })
+    );
+    expect(rows.map((row) => [row.mode, row.passed])).toEqual([
+      ["soft", false],
+      ["soft", true],
+    ]);
+  });
+
+  it("folds each() into one row listing the failures", async () => {
+    const { rows } = await step(() => {
+      ensure.soft([1, 2, 3, 4], { label: "prices" }).each((price) => price.toBeLessThan(3));
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      matcher: "each",
+      label: "prices",
+      passed: false,
+      folded: { checked: 4, failed: 2, total: 4, failures: [{ index: 2 }, { index: 3 }] },
+    });
+    expect(rows[0]?.source).toMatch(/records\.step\.test\.ts:\d+$/);
+  });
+
+  it("says how far a hard each() got", async () => {
+    const { rows } = await step(() => {
+      ensure([1, 2, 3]).each((price) => price.toBe(1));
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.folded).toMatchObject({ checked: 2, failed: 1, total: 3 });
+  });
+
+  it("records a passing each() and a failing navigation", async () => {
+    const { rows } = await step(() => {
+      ensure([1, 2]).each((price) => price.toBeGreaterThan(0));
+      ensure.soft({ a: 1 }).prop("a").toBe(1);
+      ensure.soft(1 as unknown as { a: number }).prop("a");
+    });
+    expect(rows.map((row) => [row.matcher, row.passed])).toEqual([
+      ["each", true],
+      ["toBe", true],
+      ["prop", false],
+    ]);
+    expect(rows[0]?.folded).toEqual({ checked: 2, failed: 0, total: 2 });
+  });
+
+  it("records one row for a poll, with its attempts and the last failure", async () => {
+    let brewed = 0;
+    const { rows } = await step(() =>
+      ensure.eventually(() => ++brewed, { attempts: 5, interval: 0 }).toBe(3)
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ matcher: "toBe", mode: "polled", passed: true, attempts: 3, expected: "3" });
+    expect(rows[0]?.lastFailure).toContain("Expected values to be strictly equal");
+    expect(rows[0]?.source).toMatch(/records\.step\.test\.ts:\d+$/);
+  });
+
+  it("records a poll that gave up", async () => {
+    const { rows } = await step(() => ensure.soft.eventually(() => 1, { attempts: 2, interval: 0 }).toBe(3));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ mode: "polled", passed: false, attempts: 2, failure: { expected: 3, actual: 1 } });
+  });
+
+  it("records resolves and rejects once each", async () => {
+    const { rows } = await step(async () => {
+      await ensure(Promise.resolve(4)).resolves.toBe(4);
+      await ensure(Promise.reject(new Error("no beans"))).rejects.toThrow("beans");
+      await ensure.soft(Promise.resolve(4)).resolves.toBe(5);
+    });
+    expect(rows.map((row) => [row.matcher, row.mode, row.passed])).toEqual([
+      ["resolves.toBe", "hard", true],
+      ["rejects.toThrow", "hard", true],
+      ["resolves.toBe", "soft", false],
+    ]);
+    expect(rows[0]?.compared).toEqual({ actual: "4" });
+    expect(rows[2]?.source).toMatch(/records\.step\.test\.ts:\d+$/);
+  });
+
+  it("records a custom matcher like a built-in, without its subject, and not what it asserts itself", async () => {
+    const till = extendEnsure({
+      matchers: {
+        toBeHot(cup: { temperature: number }) {
+          ensure(cup.temperature).toBeGreaterThan(60);
+        },
+      },
+    });
+    const { rows } = await step(() => {
+      (till({ temperature: 70 }) as unknown as { toBeHot(): void }).toBeHot();
+      (till({ temperature: 20 }) as unknown as { toBeHot(): void }).toBeHot();
+    });
+    expect(rows.map((row) => [row.matcher, row.passed])).toEqual([
+      ["toBeHot", true],
+      ["toBeHot", false],
+    ]);
+    expect(rows[0]?.compared).toBeUndefined();
+  });
+
+  it("does not record the checks a matcher runs on each element", async () => {
+    const { rows } = await step(() => {
+      ensure([1, 5]).toSatisfyAny((price) => price.toBeGreaterThan(4));
+    });
+    expect(rows.map((row) => row.matcher)).toEqual(["toSatisfyAny"]);
+  });
+
+  it("lists 200 rows a step, then counts the rest", async () => {
+    const { rows } = await step(() => {
+      for (let cup = 0; cup < 250; cup += 1) {
+        ensure(cup).toBe(cup);
+      }
+      ensure.soft(1).toBe(2);
+    });
+    expect(rows).toHaveLength(202);
+    expect(rows[200]).toMatchObject({ matcher: "toBe", passed: false });
+    expect(rows[201]).toMatchObject({ matcher: "omitted", passed: true, omitted: { passed: 50 } });
+  });
+
+  it("keeps values out of a record when asked, and records nothing when asked", async () => {
+    const { rows } = await step(() => {
+      withoutValues(() => {
+        ensure.soft("hidden-by-name").toBe("hidden-by-name");
+        ensure.soft("hidden-by-name").toBe("other");
+      });
+      unrecorded(() => ensure(1).toBe(1));
+    });
+    expect(rows.map((row) => [row.passed, row.withheld])).toEqual([
+      [true, true],
+      [false, true],
+    ]);
+    expect(JSON.stringify(rows)).not.toContain("hidden-by-name");
+    expect(rows[0]?.source).toBeUndefined();
+  });
+
+  it("records nothing outside a step", () => {
+    attached.length = 0;
+    ensure(1).toBe(1);
+    expect(attached).toEqual([]);
+  });
+});
+
+describe("a failure's stack", () => {
+  it("still reaches the caller's line, however many frames recording adds", () => {
+    const limit = Error.stackTraceLimit;
+    Error.stackTraceLimit = 5;
+    let stack = "";
+    try {
+      ensure(1).toBe(2);
+    } catch (error) {
+      stack = (error as Error).stack ?? "";
+    } finally {
+      Error.stackTraceLimit = limit;
+    }
+    expect(stack).toContain("records.step.test");
+  });
+});
+
+describe("a passed poll", () => {
+  it("keeps the last failure's sentence and none of the values an earlier attempt saw", async () => {
+    let asked = 0;
+    const { rows } = await step(() =>
+      ensure.eventually(() => (++asked === 1 ? { password: "swordfish", state: "brewing" } : { state: "ready" }), { attempts: 3, interval: 0 }).toMatchObject({ state: "ready" })
+    );
+    expect(rows[0]).toMatchObject({ passed: true, attempts: 2 });
+    expect(rows[0]?.lastFailure).toContain("toMatchObject");
+    expect(JSON.stringify(rows)).not.toContain("swordfish");
+    expect(JSON.stringify(rows)).not.toContain("brewing");
+  });
+
+  it("does not repeat the words of a producer that threw, or of a matcher that could say anything", async () => {
+    let asked = 0;
+    const { rows } = await step(() =>
+      ensure.eventually(() => {
+        if (++asked === 1) {
+          throw new TypeError("bad token swordfish");
+        }
+        return 1;
+      }, { attempts: 3, interval: 0 }).toBe(1)
+    );
+    expect(rows[0]?.lastFailure).toBe("the producer threw TypeError");
+    expect(JSON.stringify(rows)).not.toContain("swordfish");
+  });
+});
+
+describe("the top of a failure's stack", () => {
+  const top = (error: unknown): string =>
+    ((error as Error).stack ?? "").split("\n").find((line) => line.trimStart().startsWith("at ")) ?? "";
+
+  it("is the caller's line, hard, soft, or inside each()", async () => {
+    const hard = await step(() => {
+      ensure(1).toBe(2);
+    });
+    expect(top(hard.error)).toContain("records.step.test");
+    const soft = await step(() => {
+      ensure.soft(1).toBe(2);
+    });
+    expect(top((soft.error as { failures?: unknown[] } | undefined)?.failures?.[0] ?? soft.error ?? {})).not.toContain("record/assertion");
+    const each = await step(() => {
+      ensure([1]).each((item) => item.toBe(2));
+    });
+    expect(top(each.error)).toContain("records.step.test");
+  });
+});
+
+describe("the frames of a failed matcher", () => {
+  const stackUnder = async (setting: string | undefined): Promise<string> => {
+    const before = process.env["AUTOMETA_STACK"];
+    if (setting === undefined) {
+      delete process.env["AUTOMETA_STACK"];
+    } else {
+      process.env["AUTOMETA_STACK"] = setting;
+    }
+    const limit = Error.stackTraceLimit;
+    Error.stackTraceLimit = 10;
+    try {
+      const { error } = await step(() => {
+        ensure(1).toBe(2);
+      });
+      return (error as Error).stack ?? "";
+    } finally {
+      Error.stackTraceLimit = limit;
+      if (before === undefined) {
+        delete process.env["AUTOMETA_STACK"];
+      } else {
+        process.env["AUTOMETA_STACK"] = before;
+      }
+    }
+  };
+
+  it("are cut by default", async () => {
+    const stack = await stackUnder(undefined);
+    expect(stack).not.toContain("assertToBe");
+    expect(stack).toContain("records.step.test");
+  });
+
+  it("are all kept under AUTOMETA_STACK=full", async () => {
+    const stack = await stackUnder("full");
+    expect(stack).toContain("assertToBe");
+    expect(stack).toContain("records.step.test");
+  });
+});
+
+describe("rendering a recorded value", () => {
+  /** An object whose getter counts how often it is read, in an object, an array and a map. */
+  function counting() {
+    let reads = 0;
+    const lazy = {
+      get next() {
+        return ++reads;
+      },
+      set ignored(_value: number) {
+        // nothing to keep
+      },
+    };
+    const list = [0];
+    Object.defineProperty(list, 0, { enumerable: true, get: () => ++reads });
+    return { lazy, list, reads: () => reads };
+  }
+
+  it("never calls a getter, and says there is one", async () => {
+    const { lazy, list, reads } = counting();
+    const subjects = [lazy, list, new Map([["held", lazy]]), new Set([lazy])];
+    const passed = await step(() => {
+      for (const subject of subjects) {
+        ensure(subject).toBe(subject);
+      }
+    });
+    expect(reads()).toBe(0);
+    // A failing matcher reads the getter itself, to print what it received. Recording the failure adds no read to those.
+    expect(() => unrecorded(() => ensure(lazy).toBe(1))).toThrow();
+    const printing = reads();
+    const failed = await step(() => {
+      ensure(lazy).toBe(1);
+    });
+    expect(reads() - printing).toBe(printing);
+    expect(passed.rows[0]?.compared?.actual).toContain("next: [Getter]");
+    expect(passed.rows[0]?.compared?.actual).toContain("ignored: [Setter]");
+    expect(passed.rows[1]?.compared?.actual).toContain("[Getter]");
+    expect(JSON.stringify(failed.rows[0]?.failure?.actual)).toContain("[Getter]");
+  });
+
+  it("keeps an own __proto__ key, so two payloads that differ only there still show apart", async () => {
+    const admin = JSON.parse('{"__proto__":{"admin":true}}') as unknown;
+    const guest = JSON.parse('{"__proto__":{"admin":false}}') as unknown;
+    const failed = await step(() => {
+      ensure(admin).toEqual(guest);
+    });
+    const failure = failed.rows[0]?.failure;
+    expect(JSON.stringify(failure?.actual)).toContain('"__proto__":{"admin":true}');
+    expect(JSON.stringify(failure?.expected)).toContain('"__proto__":{"admin":false}');
+    const passed = await step(() => {
+      ensure(admin).toBe(admin);
+    });
+    expect(passed.rows[0]?.compared?.actual).toContain("__proto__");
+  });
+
+  it("reads no member past the hundred it shows", async () => {
+    const asked = new Map<string | symbol, number>();
+    const wide: Record<string, unknown> = {};
+    for (let index = 0; index < 101; index += 1) {
+      wide[`k${index}`] = index;
+    }
+    const last = new Proxy(wide, {
+      getOwnPropertyDescriptor(target, key) {
+        asked.set(key, (asked.get(key) ?? 0) + 1);
+        return Reflect.getOwnPropertyDescriptor(target, key);
+      },
+    });
+    const { rows } = await step(() => {
+      ensure(last).toBe(last);
+    });
+    expect(rows[0]?.compared?.actual).toBeDefined();
+    // Listing the keys asks each whether it is listed. A shown one is asked once more for its value; the one past the
+    // hundred is not, so it is asked half as often.
+    expect(asked.get("k100")).toBe((asked.get("k0") as number) / 2);
+  });
+});
+
+describe("a poll whose values are withheld", () => {
+  it("says only which matcher did not pass, not what it was asked for", async () => {
+    let asked = 0;
+    const { rows } = await step(() =>
+      withoutValues(() =>
+        ensure
+          .eventually((): object => (++asked === 1 ? {} : { "bob-secret-token": 1 }), { attempts: 3, interval: 0 })
+          .toHaveProperty("bob-secret-token")
+      )
+    );
+    expect(rows[0]).toMatchObject({ passed: true, attempts: 2, withheld: true, lastFailure: "toHaveProperty did not pass" });
+    expect(JSON.stringify(rows)).not.toContain("bob-secret-token");
+  });
+});
+
+describe("a poll that gave up on a comparison", () => {
+  const poll = () => ensure.eventually(() => ({ n: 1 }), { attempts: 1 }).toEqual({ n: 2 });
+
+  it("records the same diff as the assertion made once, with its attempts", async () => {
+    const once = await step(() => ensure({ n: 1 }).toEqual({ n: 2 }));
+    const polled = await step(poll);
+    const failure = polled.rows[0]?.failure;
+    expect(once.rows[0]?.failure).toMatchObject({ expected: { n: 2 }, actual: { n: 1 } });
+    expect(failure?.expected).toEqual(once.rows[0]?.failure?.expected);
+    expect(failure?.actual).toEqual(once.rows[0]?.failure?.actual);
+    expect(failure?.message).toContain("did not pass after 1 attempt");
+    expect(polled.rows[0]?.attempts).toBe(1);
+  });
+
+  it("still records no value where values are withheld", async () => {
+    const { rows } = await step(() => withoutValues(poll));
+    expect(rows[0]).toMatchObject({ passed: false, attempts: 1, withheld: true });
+    expect(Object.keys(rows[0]?.failure ?? {})).toEqual(["message"]);
+    expect(JSON.stringify(rows)).not.toMatch(/"n"|n: \d/);
+  });
+});
