@@ -308,6 +308,8 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM3604`](#am3604) | error | `@autometa/project`, `@autometa/cli` | emitted |
 | [`AM3605`](#am3605) | error | `@autometa/cli` | emitted |
 | [`AM3606`](#am3606) | error | `@autometa/cli` | emitted |
+| [`AM3607`](#am3607) | error | `@autometa/cli` | emitted |
+| [`AM3608`](#am3608) | error | `@autometa/cli` | emitted |
 | [`AM4101`](#am4101) | error | `@autometa/http` | emitted |
 | [`AM4102`](#am4102) | error | `@autometa/http` | emitted |
 | [`AM4103`](#am4103) | error | `@autometa/http` | retired |
@@ -4600,6 +4602,42 @@ AM3606: perf.thresholds.steps names "I order a {string}", which is not the expre
 **Triggered by.** A renamed scenario or step, a scenario named without its feature (`Order a drink` for `Ordering › Order a drink`), or a step named by its text (`I order an "espresso"`) and not its expression.
 
 **Fix.** Copy the name from the message, or from the summary of a load.
+
+### `AM3607` {#am3607}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2.
+
+**Meaning.** `autometa perf --workers <n>` asks for more worker processes than the load has virtual users: a closed model's `vus`, or an open model's `maxVus`. Each worker carries one user at least, so the extra ones would have nothing to do. Nothing is sent.
+
+**Emitted by.** `@autometa/cli` (`packages/cli/src/commands/perf.ts`).
+
+**Message.**
+
+```text
+AM3607: --workers 4 is more workers than the load has virtual users (2): each worker carries one at least. Use fewer workers, or more users.
+```
+
+**Triggered by.** `--workers` raised for a bigger machine while `--vus` (or the environment's model) stayed small.
+
+**Fix.** Lower `--workers`, or raise `--vus`.
+
+### `AM3608` {#am3608}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 1.
+
+**Meaning.** One of a load's worker processes ended before it said its share was done: it crashed, ran out of memory, or was killed. The other workers are stopped, and the load has no figures to judge.
+
+**Emitted by.** `@autometa/cli` (`packages/cli/src/perf/pool.ts`).
+
+**Message.**
+
+```text
+AM3608: Worker 2 of the load ended before its share was done (exit code 134).
+```
+
+**Triggered by.** A worker that runs out of memory (exit code 134), a suite that calls `process.exit`, or a worker killed from outside.
+
+**Fix.** Read what the worker wrote before it ended, above the message. For memory, carry fewer virtual users in each worker: use more workers, or fewer users.
 
 ## AM41xx: HTTP request building
 

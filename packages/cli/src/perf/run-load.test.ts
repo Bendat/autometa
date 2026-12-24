@@ -249,6 +249,34 @@ export default defineConfig({
     expect(phases).toEqual(["set-up", "smoke", "warm-up", "load", "tear-down"]);
   });
 
+  it("runs a worker's share: no smoke gate, a late start, and its figures sent a second at a time", { timeout: 60_000 }, async () => {
+    const { load } = await register(`Feature: The café under load
+
+  @perf
+  Scenario: Read the menu
+    When I read the menu
+`);
+    const phases: string[] = [];
+    const windows: { iterations: number; reads: number }[] = [];
+    const started = performance.now();
+    const outcome = await runLoad({
+      load,
+      smoke: false,
+      offsetMs: 150,
+      model: { kind: "closed", vus: 1, durationMs: 2300, pacingMs: 100 },
+      onPhase: (phase) => void phases.push(phase),
+      onWindow: (window) => void windows.push({ iterations: window.iterations, reads: window.figures.scenarios[0]?.latency.count ?? 0 }),
+    });
+    if (outcome.kind !== "ran") throw new Error("the smoke gate ran");
+    expect(phases).toEqual(["set-up", "load", "tear-down"]);
+    expect(performance.now() - started).toBeGreaterThanOrEqual(2400);
+    // Each second's figures went to onWindow and were forgotten; the outcome holds only what came after the last one.
+    expect(windows.length).toBeGreaterThanOrEqual(2);
+    const sent = windows.reduce((sum, window) => sum + window.reads, 0);
+    expect(sent + (outcome.figures.scenarios[0]?.latency.count ?? 0)).toBe(windows.reduce((sum, w) => sum + w.iterations, 0) + outcome.iterations);
+    expect(sent + (outcome.figures.scenarios[0]?.latency.count ?? 0)).toBeGreaterThan(15);
+  });
+
   it("runs an open load on its schedule", { timeout: 60_000 }, async () => {
     const { load } = await register(`Feature: The café under load
 

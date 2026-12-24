@@ -1515,6 +1515,7 @@ A scenario is in the load when it or its feature carries `@perf` or any `@perf:`
 | `--duration <duration>` | How long the load runs, with a unit: `30s`, `5m`. A closed model runs for it in place of `iterations`. |
 | `--iterations <n>` | A closed model's iterations for each virtual user, in place of `duration`. |
 | `--seed <n>` | The seed the mix is picked with. Default: 1, so two loads of a suite run the same sequence. |
+| `--workers <n>` | How many processes carry the load. Default: 1, this process. Each [worker](../../how-to/running/run-a-load-test.md#carry-more-users-with-workers) drives its share of the model with its own clock; the figures and the thresholds are of the whole load. No more workers than virtual users ([AM3607](./error-codes.md#am3607)). |
 | `--format messages[:path]` | Writes the load's [Messages stream](./messages.md), by default to `reports/run.ndjson`, relative to the project: the head and the [run record](./messages.md#the-run-record) as any run writes them, then the warm-up iteration of each scenario as its test cases, with their ordinary results (a smoke failure shows with its steps), then the load-summary record as an attachment of the test run, then `testRunFinished`, `success: false` when a threshold failed or the load was stopped. The load's iterations are never test cases. Once only. |
 | `--format json:<path>` | Writes the [load-summary record](./messages.md#autometa-media-types) to the path, relative to the project: the model as run, a latency histogram per scenario, step and HTTP operation, the error groups and each threshold's outcome, redacted. Written when the load ran, whether it passed or not; not when it did not start. Repeatable. Any other format is refused before the load starts. |
 | `--dry-run` | Print the environment, model, limits and mix, and send nothing. |
@@ -1526,8 +1527,8 @@ An override that does not fit the model is a usage error with exit code 2: `--ra
 | Code | When |
 | --- | --- |
 | `0` | The load ran its course. |
-| `1` | A scenario failed its untimed run, or a feature could not be loaded. |
-| `2` | A usage error, or AM3601 to AM3606. |
+| `1` | A scenario failed its untimed run, a feature could not be loaded, or a worker ended before its share was done ([AM3608](./error-codes.md#am3608)). |
+| `2` | A usage error, or AM3601 to AM3607. |
 | `8` | A threshold failed: the load ran, and a bound on it was not met. With none declared, the run's error rate must stay below 1%. |
 | `130` | Stopped with Ctrl-C: no iteration starts after it, those running end, and the figures so far are printed. |
 

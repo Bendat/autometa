@@ -1,0 +1,65 @@
+/**
+ * What `autometa perf` and its worker processes say to each other (design performance-mode PF38, PF26). Plain JSON over
+ * Node's IPC channel. Internal: it is not API. A worker is started with `AUTOMETA_PERF_WORKER=1`, so the entry knows
+ * which protocol it speaks, and a worker of another version refuses the load (AM3503).
+ */
+import type { RunBundle } from "../runtime/standalone-features";
+import type { SerializedError } from "../runtime/workers/protocol";
+import type { GeneratorSummary } from "./generator-health";
+import type { LoadFigures } from "./measurements";
+import type { OpenModelSummary } from "./driver";
+import type { LoadModel } from "./run-load";
+
+export const PERF_PROTOCOL_VERSION = 1;
+
+/** The environment variable that makes the worker entry a load's worker. */
+export const PERF_WORKER_ENV_VAR = "AUTOMETA_PERF_WORKER";
+
+/** What a worker is handed once: where the project is, what the main process compiled, and its share of the load. */
+export interface LoadWorkerInit {
+  /** The worker's number, from 1. */
+  readonly number: number;
+  readonly cwd: string;
+  /** The config file, absolute, and how the main process read it. */
+  readonly configPath: string;
+  readonly environment: string;
+  readonly tags?: string;
+  readonly groups?: readonly string[];
+  readonly modules?: readonly string[];
+  /** The feature files the main process registered, absolute. */
+  readonly featureFiles: readonly string[];
+  /** The main process's bundle, which the worker imports instead of compiling the project again. */
+  readonly bundle?: RunBundle;
+  /** The scenarios of the load by full name, and their weights: the worker finds the same ones. */
+  readonly mix: readonly { readonly scenario: string; readonly weight: number }[];
+  /** The worker's share of the model, and how long after the start its schedule starts. */
+  readonly model: LoadModel;
+  readonly offsetMs: number;
+  readonly seed: number;
+  readonly warmUpMs: number;
+}
+
+/** What a worker ran, sent when its share is done: its last window's figures, the rest having gone as windows. */
+export interface LoadWorkerDone {
+  readonly figures: LoadFigures;
+  readonly iterations: number;
+  readonly arrivals?: OpenModelSummary;
+  readonly generator?: GeneratorSummary;
+}
+
+export type LoadMainMessage =
+  | { readonly type: "load"; readonly version: number; readonly init: LoadWorkerInit }
+  /** Every worker is ready: start the share now. */
+  | { readonly type: "start" }
+  /** Start no more iterations: a stop, a refused target, Ctrl-C. */
+  | { readonly type: "abort" };
+
+export type LoadWorkerMessage =
+  | { readonly type: "ready"; readonly version: number }
+  /** What the worker measured in the last second (PF26). */
+  | { readonly type: "window"; readonly figures: LoadFigures; readonly iterations: number }
+  /** A request to an origin the load does not list was refused (PF35): the main process stops the load. */
+  | { readonly type: "refused"; readonly error: SerializedError }
+  | { readonly type: "done"; readonly done: LoadWorkerDone }
+  /** The worker could not run its share: the project did not load the same, or its set-up threw. */
+  | { readonly type: "failed"; readonly error: SerializedError };

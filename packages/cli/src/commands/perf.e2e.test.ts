@@ -10,7 +10,7 @@ import { validateRecord } from "@autometa/messages/testing";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AM3601 } from "../perf/targets";
-import { AM3603, AM3605, runPerf } from "./perf";
+import { AM3603, AM3605, AM3607, runPerf } from "./perf";
 import { UsageError } from "./run";
 
 /** Where the project under load reads the café's URL, and the URL of a service the load does not list. */
@@ -51,6 +51,14 @@ let tills = 0;
 When("I use a flaky till", ({ ensure }) => {
   tills += 1;
   ensure(tills === 1 || tills % 2 === 1).toBe(true);
+});
+let payments = 0;
+// The first payment of a process goes to the café, the rest elsewhere: the main process's smoke iteration passes, and a
+// worker's second iteration is the one refused.
+When("I sometimes pay elsewhere", async ({ http, ensure }) => {
+  payments += 1;
+  const url = payments === 1 ? process.env.PERF_TEST_CAFE + "/menu" : process.env.PERF_TEST_ELSEWHERE + "/pay";
+  ensure((await (payments === 1 ? http.route("menu").get() : fetch(url))).status).toBe(200);
 });
 When("I pay elsewhere", async ({ ensure }) => {
   ensure((await fetch(process.env.PERF_TEST_ELSEWHERE + "/pay")).status).toBe(200);
@@ -334,6 +342,76 @@ export default defineConfig({
     const refusal = await refusalOf(perf());
     expect(refusal).toMatchObject({ code: AM3601, exitCode: 2 });
     expect(refusal?.message).toContain(`A request went to ${elsewhere.url}`);
+    expect(elsewhere.hits()).toBe(before);
+  });
+
+  it("shares the load between worker processes and adds up what each measured (PF38)", { timeout: 120_000 }, async () => {
+    project(
+      `Feature: The café under load
+
+  @perf
+  Scenario: Read the menu
+    When I read the menu
+`,
+      `{ targets: [process.env.PERF_TEST_CAFE as string], model: { kind: "closed", vus: 3, iterations: 4 } }`
+    );
+    const before = cafe.hits();
+    const { exitCode } = await perf({ workers: 2, formats: ["json:reports/load.json"] });
+    expect(exitCode).toBe(0);
+    expect(lines).toContain("Workers: 2, each with its share of the model; worker k picks with seed 1 + k − 1");
+    // The smoke iteration here, then 3 users × 4 iterations between the two workers.
+    expect(cafe.hits() - before).toBe(13);
+    expect(lines.find((line) => line.includes(" iterations in "))).toMatch(/^12 iterations in /);
+    const record = JSON.parse(readFileSync(join(dir, "reports", "load.json"), "utf8")) as { scenarios: { latency: { count: number } }[] };
+    expect(record.scenarios[0]?.latency.count).toBe(12);
+  });
+
+  it("stops every worker on Ctrl-C, and keeps what they measured", { timeout: 120_000 }, async () => {
+    project(
+      `Feature: The café under load
+
+  @perf
+  Scenario: Read the menu
+    When I read the menu
+`,
+      `{ targets: [process.env.PERF_TEST_CAFE as string], model: { kind: "closed", vus: 2, duration: "60s", pacing: "50ms" } }`
+    );
+    const interrupt = new AbortController();
+    // Once both workers have sent a window, the load is running in both.
+    const started = Date.now();
+    const timer = setInterval(() => {
+      if (liveLines.length >= 2 || Date.now() - started > 60_000) interrupt.abort();
+    }, 100);
+    const { exitCode } = await perf({ workers: 2, interrupt: interrupt.signal });
+    clearInterval(timer);
+    expect(exitCode).toBe(130);
+    expect(Date.now() - started).toBeLessThan(60_000);
+    expect(lines.find((line) => line.includes(" iterations in "))).toMatch(/^[1-9]\d* iterations in /);
+  });
+
+  it("refuses more workers than the load has virtual users", { timeout: 60_000 }, async () => {
+    project(`Feature: The café under load
+
+  @perf
+  Scenario: Read the menu
+    When I read the menu
+`);
+    expect(await refusalOf(perf({ workers: 3 }))).toMatchObject({ code: AM3607, exitCode: 2 });
+  });
+
+  it("stops every worker when one sends to an origin the load does not list", { timeout: 120_000 }, async () => {
+    project(
+      `Feature: The café under load
+
+  @perf
+  Scenario: Pay
+    When I sometimes pay elsewhere
+`,
+      `{ targets: [process.env.PERF_TEST_CAFE as string], model: { kind: "closed", vus: 2, iterations: 50, pacing: "20ms" } }`
+    );
+    const before = elsewhere.hits();
+    const refusal = await refusalOf(perf({ workers: 2 }));
+    expect(refusal).toMatchObject({ code: AM3601, exitCode: 2 });
     expect(elsewhere.hits()).toBe(before);
   });
 

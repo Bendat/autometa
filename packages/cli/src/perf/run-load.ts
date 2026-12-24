@@ -37,6 +37,24 @@ export interface RunLoadOptions {
   readonly watch?: { readonly everyMs: number; readonly check: (soFar: RanLoad) => void };
   /** Called once a second during the measured load with the figures so far: the live line (PF31). */
   readonly onTick?: (soFar: RanLoad) => void;
+  /**
+   * Whether the smoke gate runs. Default: `true`. A worker process's share of a load runs without it (PF38): the main
+   * process has run the gate once, for the whole load.
+   */
+  readonly smoke?: boolean;
+  /** How long after the set-up the model starts, in ms: a worker's share starts staggered so arrivals interleave. */
+  readonly offsetMs?: number;
+  /**
+   * Called once a second during the measured load with what was measured since the last call, which is then forgotten
+   * here: how a worker sends its figures to the main process (PF26). With it, the outcome's figures and iterations are
+   * only those after the last call, and `onTick` and `watch` see only the current second's.
+   */
+  readonly onWindow?: (window: { readonly figures: LoadFigures; readonly iterations: number }) => void;
+  /**
+   * Runs the warm-up and the measured load somewhere else, after the set-up and smoke gate here, and before the
+   * tear-down: worker processes (PF38). What it returns is the load's figures.
+   */
+  readonly drive?: () => Promise<Omit<RanLoad, "kind" | "seed" | "stopped">>;
   /** For tests: how the generator measures itself. Default: the event loop's delay and the process's CPU. */
   readonly health?: () => GeneratorHealth;
   /** For tests: the dispatcher to listen on. Default: the shared event bus. */
@@ -109,16 +127,26 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
   options.onPhase?.("set-up");
   await load.setUp();
   try {
-    options.onPhase?.("smoke");
-    // The smoke gate: each scenario once, untimed. One that fails here would fail every iteration.
-    const failures: SmokeFailure[] = [];
-    for (const { scenario } of mix) {
-      // eslint-disable-next-line no-await-in-loop -- one at a time, before any load
-      const result = await load.iterate(scenario, { vu: 0, timed: false });
-      if ("error" in result) failures.push({ scenario: scenario.fullName, error: result.error });
+    if (options.smoke !== false) {
+      options.onPhase?.("smoke");
+      // The smoke gate: each scenario once, untimed. One that fails here would fail every iteration.
+      const failures: SmokeFailure[] = [];
+      for (const { scenario } of mix) {
+        // eslint-disable-next-line no-await-in-loop -- one at a time, before any load
+        const result = await load.iterate(scenario, { vu: 0, timed: false });
+        if ("error" in result) failures.push({ scenario: scenario.fullName, error: result.error });
+      }
+      if (failures.length > 0) {
+        return { kind: "smoke-failed", failures };
+      }
     }
-    if (failures.length > 0) {
-      return { kind: "smoke-failed", failures };
+    if (options.drive) {
+      options.onPhase?.("load");
+      const driven = await options.drive();
+      return { kind: "ran", ...driven, seed, stopped: options.signal?.aborted === true };
+    }
+    if (options.offsetMs !== undefined && options.offsetMs > 0) {
+      await clock.sleep(options.offsetMs);
     }
 
     const weighted = mix.map(({ scenario, weight }) => ({ item: scenario, weight }));
@@ -143,6 +171,8 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
     const stop = measurements.listen(options.dispatcher);
     const pick = createPicker(weighted, seed);
     let iterations = 0;
+    // What has gone to onWindow already.
+    let sent = 0;
     const driver = {
       clock,
       ...(options.signal ? { signal: options.signal } : {}),
@@ -169,6 +199,10 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
         await Promise.race([clock.sleep(HEALTH_WINDOW_MS), done]);
         if (finished) return;
         health.tick();
+        if (options.onWindow) {
+          options.onWindow({ figures: measurements.drain(), iterations: iterations - sent });
+          sent = iterations;
+        }
         options.onTick?.({ kind: "ran", figures: measurements.figures(), wallMs: clock.now() - started, iterations, seed, stopped: false });
       }
     })();
@@ -200,7 +234,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       kind: "ran",
       figures: measurements.figures(),
       wallMs: clock.now() - started,
-      iterations,
+      iterations: iterations - sent,
       ...(arrivals ? { arrivals } : {}),
       seed,
       stopped: options.signal?.aborted === true,

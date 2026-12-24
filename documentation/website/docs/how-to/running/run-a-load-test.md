@@ -247,6 +247,31 @@ thresholds: {
 
 From a minute in, the bound is checked once a second on the figures so far, the same figures the verdict at the end uses. The load stops only when the bound has failed on every check for 15 seconds, so one slow second (a pause, a p99 over a handful of calls) does not stop it, and a check it passes starts the count again. When it stops, no new iteration starts, the figures so far are printed with a line that names the bound and how long it had been failing, and the command exits with `8`. `abortOnFail: true` takes a 30 second delay and a 10 second hold. A scenario or step that the load does not have is refused before the load starts ([AM3606](../../reference/technical/error-codes.md#am3606)). The metrics and their units are in the [configuration reference](../../reference/technical/configuration.md#perf).
 
+## Carry more users with workers
+
+One process carries many virtual users, since a user spends most of its time waiting on the network. When the summary says the load generator may be the bottleneck, spread the load over more processes with `--workers`:
+
+```bash
+pnpm exec autometa perf -e load --workers 4
+```
+
+The header says so:
+
+```text
+Workers: 4, each with its share of the model; worker k picks with seed 1 + k − 1
+```
+
+What changes, and what does not:
+
+- **Each worker carries a share of the model.** A closed model's users are split as evenly as can be: 10 users over 4 workers is 3, 3, 2 and 2. An open model's rate, `maxVus` and `maxQueued` are divided between them, and each worker starts a fraction of an arrival later than the one before, so their arrivals interleave.
+- **The figures are of the whole load.** Each worker sends what it measured once a second; the summary, the live line, the thresholds and `abortOnFail` all read the sum.
+- **The smoke iteration runs once**, in the main process, before any worker starts.
+- **Each worker runs the set-up of its own.** A `beforeAll` hook and a worker-scope fixture run once in each worker, and once in the main process for the smoke iteration: with `--workers 4`, five times.
+- **The mix is picked per worker.** Worker k picks with the seed plus k − 1, so `--workers 1` picks exactly the sequence a load without workers does. The weights hold over the whole load; the order of scenarios depends on the worker count.
+- **Each worker keeps to the targets.** A request a worker sends to an origin `perf.targets` does not list stops every worker, as it would stop a load without them.
+
+A load cannot have more workers than virtual users ([AM3607](../../reference/technical/error-codes.md#am3607)). A worker that ends before its share is done stops the load ([AM3608](../../reference/technical/error-codes.md#am3608)).
+
 ## Exit codes
 
 | Code | When |

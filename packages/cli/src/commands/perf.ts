@@ -10,7 +10,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 import { DiagnosticError } from "@autometa/errors";
-import { loadEnvPool, redact, registerEnvironmentSecrets, registerMaskNames, registerPoolSecrets } from "@autometa/env";
+import { redact, registerEnvironmentSecrets } from "@autometa/env";
 import { loadSummaryAttachment } from "@autometa/messages";
 import { parseDurationString } from "@autometa/executor";
 import { installDefaultTransport } from "@autometa/http/default-transport";
@@ -26,7 +26,10 @@ import { loadSummaryOf } from "../perf/load-summary";
 import { describeModel, formatDuration, resolveLoadModel, type ModelOverrides } from "../perf/model";
 import { liveLine } from "../perf/live-line";
 import { DEFAULT_SEED, runLoad, type LoadModel, type RanLoad } from "../perf/run-load";
+import { registerLoadSecrets } from "../perf/secrets";
+import { runPooledLoad } from "../perf/pool";
 import { selectLoad } from "../perf/selection";
+import { mostWorkers } from "../perf/split";
 import { stepDefinitionsOf, stepExpressionsOf } from "../perf/step-definitions";
 import { summaryLines } from "../perf/summary";
 import { installTargetGuard, type TargetRefusal } from "../perf/targets";
@@ -50,6 +53,8 @@ import { INTERRUPTED_EXIT_CODE, UsageError } from "./run";
 export const AM3603 = "AM3603";
 /** No scenario is tagged for the load. Exit code 2. */
 export const AM3605 = "AM3605";
+/** The code of a load given more workers than it has virtual users. */
+export const AM3607 = "AM3607";
 
 /** How often a bound with `abortOnFail` is checked while the load runs. */
 const THRESHOLD_CHECK_MS = 1000;
@@ -67,6 +72,11 @@ export interface PerfCommandOptions extends ModelOverrides {
   readonly groups?: readonly string[];
   readonly modules?: readonly string[];
   readonly seed?: number;
+  /**
+   * `--workers`: how many processes carry the load (PF38). Default `1`, this process. Each worker drives its share of
+   * the model, picking with the seed plus its place (the first worker with the seed itself).
+   */
+  readonly workers?: number;
   /** `--dry-run`: print what the load would run, and run nothing. */
   readonly dryRun?: boolean;
   /**
@@ -131,16 +141,19 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
   if (perf === undefined) {
     throw noLoad(environment, options.environment !== undefined);
   }
-  const redactNames = executorConfig.reporting?.redact ?? [];
-  if (redactNames.length > 0) {
-    registerPoolSecrets(redactNames, loadEnvPool({ root: dirname(filePath), environment }));
-  }
-  if (executorConfig.reporting?.mask) {
-    registerMaskNames(executorConfig.reporting.mask);
-  }
+  registerLoadSecrets(executorConfig, filePath, environment);
 
   const { model, warmUpMs, limits } = resolveLoadModel(perf, options);
   const seed = options.seed ?? DEFAULT_SEED;
+  const workers = options.workers ?? 1;
+  if (workers > mostWorkers(model)) {
+    throw new DiagnosticError(
+      AM3607,
+      `--workers ${workers} is more workers than the load has virtual users (${mostWorkers(model)}): each worker carries one at least. ` +
+        "Use fewer workers, or more users.",
+      { exitCode: 2 }
+    );
+  }
   const outputs = outputsOf(options.formats ?? []);
 
   const projectRoot = resolveProjectRoot(filePath);
@@ -193,6 +206,9 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
   write(`Limits: ${limits.vus} virtual users, ${limits.rate} a second, ${formatDuration(limits.durationMs)}`);
   const transportName = perf.transport ?? "undici";
   write(`Transport: ${transportName} (a client given its own transport keeps it)`);
+  if (workers > 1) {
+    write(`Workers: ${workers}, each with its share of the model; worker k picks with seed ${seed} + k − 1`);
+  }
   const test = executorConfig.test;
   if ((test?.retries ?? 0) > 0 || (test?.repeat ?? 1) > 1) {
     write("Retries and repeats do not apply to a load: each iteration runs once.");
@@ -256,6 +272,12 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
   const terminal = options.live === undefined && process.stderr.isTTY === true;
   const live = options.live ?? (terminal ? (line: string) => void process.stderr.write(`\r\x1b[2K${line}`) : undefined);
   let previous: RanLoad | undefined;
+  const tickLive = (soFar: RanLoad): void => {
+    live?.(liveLine({ soFar, ...(previous ? { previous } : {}), vus: vusOf(model), ...plannedOf(model) }));
+    previous = soFar;
+  };
+  // A worker's refused request (PF35), as the guard of this process would have thrown it.
+  let pooledRefusal: Error | undefined;
   const interrupt = options.interrupt === undefined ? sigint() : { signal: options.interrupt, dispose: () => undefined };
   const onInterrupt = () => stop.abort();
   interrupt.signal.addEventListener("abort", onInterrupt, { once: true });
@@ -269,15 +291,44 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
       signal: stop.signal,
       definitionOf: stepDefinitionsOf(registered.plans),
       ...(watch ? { watch } : {}),
-      onTick: (soFar: RanLoad) => {
-        live?.(liveLine({ soFar, ...(previous ? { previous } : {}), vus: vusOf(model), ...plannedOf(model) }));
-        previous = soFar;
-      },
+      onTick: tickLive,
       ...(stream ? { onPhase: (phase: string) => stream?.record(phase !== "warm-up" && phase !== "load") } : {}),
+      ...(workers > 1
+        ? {
+            drive: () =>
+              runPooledLoad({
+                workers,
+                init: {
+                  cwd,
+                  configPath: filePath,
+                  environment,
+                  ...(options.tags !== undefined ? { tags: options.tags } : {}),
+                  ...(options.groups ? { groups: options.groups } : {}),
+                  ...(options.modules ? { modules: options.modules } : {}),
+                  featureFiles,
+                  ...(registered.bundle ? { bundle: registered.bundle } : {}),
+                  mix: mix.map(({ scenario, weight }) => ({ scenario: scenario.fullName, weight })),
+                  warmUpMs,
+                },
+                model,
+                seed,
+                signal: stop.signal,
+                onTick: tickLive,
+                ...(watch ? { watch } : {}),
+                onRefused: (error) => {
+                  pooledRefusal ??= error;
+                  stop.abort();
+                },
+              }),
+          }
+        : {}),
     });
     if (terminal) process.stderr.write("\r\x1b[2K");
     if (refusal !== undefined) {
       throw refusal.error;
+    }
+    if (pooledRefusal !== undefined) {
+      throw pooledRefusal;
     }
     if (outcome.kind === "smoke-failed") {
       write("The load did not start: a scenario failed its warm-up iteration, so every iteration would fail.");
@@ -412,6 +463,7 @@ export function registerPerfCommand(program: Command): Command {
     .option("--duration <duration>", "How long the load runs: 30s, 5m", duration)
     .option("--iterations <n>", "A closed model's iterations for each virtual user", positiveInteger("--iterations"))
     .option("--seed <n>", "The seed the mix is picked with (default 1)", nonNegativeInteger)
+    .option("--workers <n>", "How many processes carry the load, each with its share of the model (default 1)", positiveInteger("--workers"))
     .option("--format <format>", "json:<path> writes the load-summary record to the path, relative to the project", collect, [] as string[])
     .option("--dry-run", "Print the load's environment, model and mix, and send nothing")
     .action(
@@ -428,6 +480,7 @@ export function registerPerfCommand(program: Command): Command {
           duration?: string;
           iterations?: number;
           seed?: number;
+          workers?: number;
           format?: string[];
           dryRun?: boolean;
         }
@@ -445,6 +498,7 @@ export function registerPerfCommand(program: Command): Command {
             ...(flags.duration !== undefined ? { duration: flags.duration } : {}),
             ...(flags.iterations !== undefined ? { iterations: flags.iterations } : {}),
             ...(flags.seed !== undefined ? { seed: flags.seed } : {}),
+            ...(flags.workers !== undefined ? { workers: flags.workers } : {}),
             ...(flags.format && flags.format.length > 0 ? { formats: flags.format } : {}),
             ...(flags.dryRun ? { dryRun: true } : {}),
           });
