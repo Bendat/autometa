@@ -156,7 +156,10 @@ export interface AssertionRecord {
       readonly message: string;
     }[];
   };
-  /** The record carries no value: what made it masks them in its own failure (`@autometa/http`'s steps). */
+  /**
+   * A value was kept off the record: it holds none (an `@autometa/http` mapping's `check` escape), or shows a mask in the
+   * place of some (a header or body step whose client masks them).
+   */
   readonly withheld?: boolean;
   /**
    * The step made more assertions than it lists (200): this record stands for the rest. Its `matcher` is `omitted`, and

@@ -318,35 +318,78 @@ export function recordedEach<R>(
   return result;
 }
 
-/** A check made outside `ensure`, such as an HTTP status step: its subject and words are the caller's. */
-export interface Check {
-  readonly label: string;
-  readonly mode: "hard" | "soft";
-  /** What was expected, as a passing row says it. */
-  readonly expected: string;
-  /** Present when the check failed. Nothing here is masked beyond declared secrets, so pass no value a mask hides. */
-  readonly failure?: { readonly message: string; readonly actual: unknown };
+/** The two sides of a {@link Check}, as they may be shown: the caller has applied its own masks to both. */
+export interface CheckValues {
+  readonly expected?: unknown;
+  readonly actual?: unknown;
+  /** Whether a mask hid something on either side: the row then says values were withheld, and shows the masks. */
+  readonly withheld?: boolean;
 }
 
-/** Records a {@link Check} as a `toBe` row. */
-export function recordCheck({ label, mode, expected, failure }: Check): void {
-  if (failure === undefined ? !wantsPass() : !isRecording()) {
+/** A check made outside `ensure`, such as an HTTP status or header step: its subject and words are the caller's. */
+export interface Check {
+  /** The kind of check, such as `status`, `header` or `body`: the row's matcher. */
+  readonly matcher: string;
+  readonly label: string;
+  readonly mode: "hard" | "soft";
+  readonly passed: boolean;
+  /** What was expected, as the row says it. Default: the expected value of `values`, as text. */
+  readonly expected?: string;
+  /** Said before the expected text of `values`, such as "at least ". */
+  readonly expectedPrefix?: string;
+  /**
+   * Read only when a row is written. Declared secrets are masked in what it gives, and nothing else is: pass no value a
+   * mask hides. When it throws, the row holds no value.
+   */
+  readonly values?: () => CheckValues;
+  /** Whether the row holds no value at all, because the caller cannot say what may be shown. */
+  readonly withheld?: true;
+  /** A failed check's message. */
+  readonly message?: string;
+}
+
+function valuesOf(values: Check["values"]): CheckValues | undefined {
+  if (values === undefined) {
+    return undefined;
+  }
+  try {
+    return values();
+  } catch {
+    // Recording never takes the place of the check: a row with no value says the check ran.
+    return { withheld: true };
+  }
+}
+
+/** Records a {@link Check}. */
+export function recordCheck(check: Check): void {
+  const { matcher, label, mode, passed, message } = check;
+  if (passed ? !wantsPass() : !isRecording()) {
     return;
   }
+  const values = valuesOf(check.values);
+  const text = values?.expected === undefined ? undefined : expectedText([values.expected]);
+  const expected = check.expected ?? (text === undefined ? undefined : `${check.expectedPrefix ?? ""}${text}`);
+  const compared = passed && values?.actual !== undefined ? comparedValue(values.actual) : undefined;
   record({
-    matcher: "toBe",
+    matcher,
     label: redactText(label),
     mode,
-    passed: failure === undefined,
-    expected: redactText(expected),
-    ...(failure !== undefined
-      ? {
+    passed,
+    ...(expected !== undefined ? { expected: redactText(expected) } : {}),
+    ...(compared !== undefined ? { compared } : {}),
+    ...(check.withheld || values?.withheld ? { withheld: true as const } : {}),
+    ...(passed
+      ? {}
+      : {
           failure: {
-            message: messageText(failure.message),
-            expected: redactText(expected),
-            actual: diffValue(failure.actual),
+            message: messageText(message ?? ""),
+            ...(values?.expected !== undefined
+              ? { expected: diffValue(values.expected) }
+              : expected !== undefined
+                ? { expected: redactText(expected) }
+                : {}),
+            ...(values !== undefined && "actual" in values ? { actual: diffValue(values.actual) } : {}),
           },
-        }
-      : {}),
+        }),
   });
 }

@@ -49,7 +49,7 @@ A step that failed opens on its own. Its soft assertions are listed in the order
       ✓ currency is 'GBP'              soft
 ```
 
-The built-in HTTP status steps list their check too, as *status is 201*.
+The HTTP steps list their checks too, one row for the status, each header and the body, naming the response they read: *status of the order*, *header "content-type" of the response*, *body of the order*. A row holds the expected and received values with the client's [mask rules](../http-and-apis/mask-secrets.md) applied, so a masked field shows `‹masked›`, and the row then says values were withheld. A `check` of your own in a mapping records its assertions with no values.
 
 ## Name a row
 
