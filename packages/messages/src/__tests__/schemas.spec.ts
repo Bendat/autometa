@@ -72,6 +72,9 @@ const LOAD_SUMMARY: LoadSummaryRecord = {
       definition: "I order an {string}",
       setUp: false,
       latency: HISTOGRAM,
+      totalMs: 30.5,
+      meanMs: 15.25,
+      operations: [{ key: "createOrder", count: 2, totalMs: 22 }],
       errors: 0,
     },
   ],
@@ -145,12 +148,14 @@ describe("record schemas", () => {
         ...LOAD_SUMMARY,
         model: { kind: "ramp" },
         scenarios: [{ ...LOAD_SUMMARY.scenarios[0], latency: { count: 1 } }],
+        steps: [{ ...LOAD_SUMMARY.steps[0], operations: [{ key: "createOrder" }] }],
         thresholds: [{ target: "suite", metric: "p95", bound: "< 1s", passed: true }],
       })
     ).toEqual(
       expect.arrayContaining([
         expect.stringContaining("/model"),
         expect.stringContaining("/scenarios/0/latency"),
+        expect.stringContaining("/steps/0/operations/0"),
         expect.stringContaining("/thresholds/0/target"),
       ])
     );

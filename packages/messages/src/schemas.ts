@@ -253,7 +253,7 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
       type: "array",
       items: {
         type: "object",
-        required: ["scenario", "index", "keyword", "text", "setUp", "latency", "errors"],
+        required: ["scenario", "index", "keyword", "text", "setUp", "latency", "totalMs", "meanMs", "operations", "errors"],
         properties: {
           scenario: { type: "string" },
           index: { type: "integer", minimum: 0 },
@@ -262,6 +262,16 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
           definition: { type: "string" },
           setUp: { type: "boolean" },
           latency: histogramSchema,
+          totalMs: { type: "number", minimum: 0 },
+          meanMs: { type: "number", minimum: 0 },
+          operations: {
+            type: "array",
+            items: {
+              type: "object",
+              required: ["key", "count", "totalMs"],
+              properties: { key: { type: "string" }, count: { type: "integer", minimum: 0 }, totalMs: { type: "number", minimum: 0 } },
+            },
+          },
           errors: { type: "integer", minimum: 0 },
         },
       },

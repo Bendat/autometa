@@ -315,7 +315,16 @@ export interface LoadSummaryRecord {
     readonly definition?: string;
     /** The definition says `{ perf: "setup" }`. */
     readonly setUp: boolean;
+    /** The step's wall time, iteration by iteration. */
     readonly latency: LoadHistogram;
+    /** The step's wall time over every iteration, and its mean, in ms. */
+    readonly totalMs: number;
+    readonly meanMs: number;
+    /**
+     * The HTTP calls made in this step, by operation key: how many, and how long in all as the client timed them. The
+     * step's `totalMs` less theirs is its time outside requests (test code, fixtures, assertions, waits).
+     */
+    readonly operations: readonly { readonly key: string; readonly count: number; readonly totalMs: number }[];
     readonly errors: number;
   }[];
   /** Per operation: `operationId`, else `METHOD template`, else the step and method. */

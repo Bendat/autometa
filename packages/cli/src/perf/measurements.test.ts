@@ -145,6 +145,32 @@ describe("what a load measures", () => {
     expect(operations.createOrder?.latency.count).toBe(1);
   });
 
+  it("keeps each step's wall time, and its calls' time by operation, so its time outside requests can be told", async () => {
+    const dispatcher = EventDispatcher.create();
+    const measurements = new LoadMeasurements({ definitionOf });
+    const stop = measurements.listen(dispatcher);
+    const { load, scenario } = scenarioSending(dispatcher, [
+      stepEvent("step.started", 1, "When ", "I order an espresso", "order"),
+      exchange({ method: "POST", operationId: "createOrder", status: 201, durationMs: 28 }),
+      exchange({ method: "POST", operationId: "payOrder", status: 200, durationMs: 12 }),
+      stepCompleted(1, "When ", "I order an espresso", "order", 43),
+      stepEvent("step.started", 2, "Then ", "the order can be looked up", "lookup"),
+      exchange({ method: "GET", template: "/orders/{id}", status: 200, durationMs: 3 }),
+      exchange({ method: "GET", template: "/orders/{id}", status: 200, durationMs: 4 }),
+      stepCompleted(2, "Then ", "the order can be looked up", "lookup", 9),
+    ]);
+    await load.iterate(scenario, { vu: 1, timed: true });
+    await load.iterate(scenario, { vu: 1, timed: true });
+    stop();
+    const [order, lookup] = measurements.figures().steps;
+    expect(order).toMatchObject({ totalMs: 86, meanMs: 43 });
+    expect(order?.operations).toEqual([
+      { key: "createOrder", count: 2, totalMs: 56 },
+      { key: "payOrder", count: 2, totalMs: 24 },
+    ]);
+    expect(lookup?.operations).toEqual([{ key: "GET /orders/{id}", count: 4, totalMs: 14 }]);
+  });
+
   it("counts an exchange recorded outside any iteration as unattributed", async () => {
     const dispatcher = EventDispatcher.create();
     const measurements = new LoadMeasurements();

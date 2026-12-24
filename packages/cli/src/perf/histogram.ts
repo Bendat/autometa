@@ -61,6 +61,11 @@ export class LatencyHistogram {
     return this._count;
   }
 
+  /** The sum of the values recorded, in ms. */
+  get sum(): number {
+    return this._sum;
+  }
+
   /** The smallest value recorded, or `undefined`. */
   get min(): number | undefined {
     return this._count === 0 ? undefined : this._min;

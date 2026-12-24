@@ -28,7 +28,7 @@ const outcome: Extract<LoadOutcome, { kind: "ran" }> = {
       { scenario: ORDER, latency: histogram(100, 100, 400), service: histogram(1), errors: 6, late: 1 },
       { scenario: MENU, latency: histogram(10), service: histogram(1), errors: 0, late: 0 },
     ],
-    steps: [{ scenario: ORDER, index: 0, keyword: "When", text: 'I order an "espresso"', definition: "I order an {string}", setUp: false, latency: histogram(50), errors: 6 }],
+    steps: [{ scenario: ORDER, index: 0, keyword: "When", text: 'I order an "espresso"', definition: "I order an {string}", setUp: false, latency: histogram(50), totalMs: 300, meanMs: 50, operations: [{ key: "createOrder", count: 9, totalMs: 200 }], errors: 6 }],
     operations: [{ key: "createOrder", latency: histogram(40), outcomes: { "201": 3, "503": 6 } }],
     errors: { "Ordering › Order a drink › When I order an {string}: Error: busy": 6 },
     unattributed: 0,

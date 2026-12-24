@@ -37,8 +37,24 @@ export interface StepFigures {
   readonly definition?: string;
   /** The definition says `{ perf: "setup" }`. */
   readonly setUp: boolean;
+  /** The step's wall time, iteration by iteration. */
   readonly latency: LatencyHistogramJSON;
+  /** The step's wall time over every iteration, and its mean. */
+  readonly totalMs: number;
+  readonly meanMs: number;
+  /**
+   * The HTTP calls made in this step, by operation: how many and how long in all, as the client timed them. The step's
+   * time less theirs is its time outside requests: test code, fixtures, assertions, waits.
+   */
+  readonly operations: readonly StepOperationFigures[];
   readonly errors: number;
+}
+
+/** An operation's calls within one step. */
+export interface StepOperationFigures {
+  readonly key: string;
+  readonly count: number;
+  readonly totalMs: number;
 }
 
 export interface OperationFigures {
@@ -123,6 +139,10 @@ export class LoadMeasurements {
   private readonly failedSteps = new WeakMap<Iteration, string>();
   /** The iterations that are inside a set-up step now: their HTTP calls are not tabled. */
   private readonly inSetUp = new WeakSet<Iteration>();
+  /** The step each iteration is in now, by its key, so a call is counted under the step that made it. */
+  private readonly inStep = new WeakMap<Iteration, string>();
+  /** Per step key, per operation: calls and their time. */
+  private readonly stepOperations = new Map<string, Map<string, { count: number; totalMs: number }>>();
   private unattributed = 0;
   private readonly definitionOf: (definitionId: string) => StepDefinitionInfo | undefined;
 
@@ -140,12 +160,16 @@ export class LoadMeasurements {
       {
         onStepStarted: ({ event }) => {
           const iteration = currentIteration();
-          if (iteration && this.definitionFor(event.metadata)?.setUp) this.inSetUp.add(iteration);
+          if (!iteration) return;
+          if (this.definitionFor(event.metadata)?.setUp) this.inSetUp.add(iteration);
+          const index = typeof event.metadata?.index === "number" ? event.metadata.index : -1;
+          this.inStep.set(iteration, `${iteration.scenario}\u0000${index}`);
         },
         onStepCompleted: ({ event }) => {
           const iteration = currentIteration();
           if (!iteration) return;
           this.inSetUp.delete(iteration);
+          this.inStep.delete(iteration);
           if (!iteration.timed) return;
           const failed = event.metadata?.status === "failed";
           const where = `${iteration.scenario} › ${event.step.keyword.trim()} ${event.step.text}`;
@@ -187,6 +211,18 @@ export class LoadMeasurements {
             this.operationEntries.set(key, entry);
           }
           entry.latency.record(Math.max(0, record.durationMs));
+          const step = this.inStep.get(iteration);
+          if (step !== undefined) {
+            let calls = this.stepOperations.get(step);
+            if (!calls) {
+              calls = new Map();
+              this.stepOperations.set(step, calls);
+            }
+            const call = calls.get(key) ?? { count: 0, totalMs: 0 };
+            call.count += 1;
+            call.totalMs += Math.max(0, record.durationMs);
+            calls.set(key, call);
+          }
           const outcome = record.status !== undefined ? String(record.status) : (record.error?.type ?? "no response");
           entry.outcomes.set(outcome, (entry.outcomes.get(outcome) ?? 0) + 1);
         },
@@ -226,9 +262,9 @@ export class LoadMeasurements {
         errors: entry.errors,
         late: entry.late,
       })),
-      steps: [...this.stepEntries.values()]
-        .sort((a, b) => (a.scenario === b.scenario ? a.index - b.index : 0))
-        .map((entry) => ({
+      steps: [...this.stepEntries]
+        .sort(([, a], [, b]) => (a.scenario === b.scenario ? a.index - b.index : 0))
+        .map(([stepKey, entry]) => ({
           scenario: entry.scenario,
           index: entry.index,
           keyword: entry.keyword,
@@ -236,6 +272,9 @@ export class LoadMeasurements {
           ...(entry.definition !== undefined ? { definition: entry.definition } : {}),
           setUp: entry.setUp,
           latency: entry.latency.toJSON(),
+          totalMs: entry.latency.sum,
+          meanMs: entry.latency.count > 0 ? entry.latency.sum / entry.latency.count : 0,
+          operations: [...(this.stepOperations.get(stepKey) ?? [])].map(([key, call]) => ({ key, count: call.count, totalMs: call.totalMs })),
           errors: entry.errors,
         })),
       operations: [...this.operationEntries].map(([key, entry]) => ({
