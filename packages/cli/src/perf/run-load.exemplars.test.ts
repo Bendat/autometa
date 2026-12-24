@@ -1,10 +1,11 @@
 // The iterations a load hands on for its exemplars (design performance-mode PF22): their place on the load's clock, the
 // error group each failure is counted under, and nothing of the smoke pass or the warm-up.
 import { EventDispatcher, type TestEvent } from "@autometa/events";
-import { describe, expect, it } from "vitest";
+import { installConsoleCapture, isConsoleCaptured, releaseConsoleCapture } from "@autometa/executor/internal";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { ExemplarRecorder } from "./exemplar-recorder";
-import { createLoadRuntime } from "./load-runtime";
+import { createLoadRuntime, currentIteration } from "./load-runtime";
 import { runLoad } from "./run-load";
 
 const pickle = {
@@ -67,5 +68,36 @@ describe("a load's exemplar candidates", () => {
       expect(exemplar.startMs + exemplar.serviceMs).toBeLessThanOrEqual(6 + outcome.wallMs + 20);
       expect(exemplar.view.attempts[0]?.status).toBe(exemplar.outcome);
     }
+  });
+});
+
+describe("a load's console", () => {
+  afterEach(() => releaseConsoleCapture());
+
+  /** Whether the console was captured in each iteration, by the virtual user running it: `0` is the smoke pass. */
+  const capturedBy = async (): Promise<Array<readonly [vu: number | undefined, captured: boolean]>> => {
+    const seen: Array<readonly [number | undefined, boolean]> = [];
+    const load = createLoadRuntime();
+    load.runtime.suite("Café", () => {
+      load.runtime.test("Order a coffee", async () => {
+        seen.push([currentIteration()?.vu, isConsoleCaptured()]);
+        await new Promise((resolve) => setTimeout(resolve, 2));
+      });
+    });
+    await runLoad({ load, model: { kind: "closed", vus: 1, iterations: 3 }, warmUpMs: 5 });
+    return seen;
+  };
+
+  it("is left to the terminal in the smoke pass, and captured in the warm-up and the load (PF23)", async () => {
+    // As the executor does at registration, for a runtime that owns the console.
+    installConsoleCapture();
+    const [smoke, ...measured] = await capturedBy();
+    expect(smoke).toEqual([0, false]);
+    expect(measured.length).toBeGreaterThan(3);
+    expect(new Set(measured.map(([, captured]) => captured))).toEqual(new Set([true]));
+  });
+
+  it("is never captured when the run left it alone", async () => {
+    expect(new Set((await capturedBy()).map(([, captured]) => captured))).toEqual(new Set([false]));
   });
 });

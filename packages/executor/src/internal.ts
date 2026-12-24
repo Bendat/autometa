@@ -8,7 +8,7 @@ export { withStringGroups } from "@autometa/test-builder";
 export type { StepArgumentMatcher } from "./scenario-runner";
 export { reportProcessHookFailure } from "./hook-failure";
 export type { FailedProcessHook } from "./hook-failure";
-export { releaseConsoleCapture } from "./console-capture";
+export { installConsoleCapture, isConsoleCaptured, releaseConsoleCapture } from "./console-capture";
 export { runHookScope } from "./step-scope";
 export { currentHostFixtures, runWithHostFixtures } from "./host-fixtures";
 export type { HostFixtures } from "./host-fixtures";

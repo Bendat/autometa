@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 
 import { LOAD_SUMMARY_SCHEMA, type LoadExemplar, type LoadSummaryRecord } from "@autometa/messages";
 import { validateRecord } from "@autometa/messages/testing";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { runPerf } from "./perf";
 
@@ -135,6 +135,8 @@ export default defineConfig({
   const itemsOf = (exemplar: LoadExemplar) => exemplar.view.attempts.flatMap((attempt) => attempt.items);
 
   it.each([1, 2])("keeps them in the record and the report, masked, with %i worker(s)", { timeout: 180_000 }, async (workers) => {
+    // What reaches the terminal: the capture passes on to the method that was there when it was installed.
+    const terminal = vi.spyOn(console, "log").mockImplementation(() => undefined);
     const { exitCode } = await runPerf({
       cwd: dir,
       environment: "load",
@@ -144,6 +146,10 @@ export default defineConfig({
       live: () => undefined,
       interrupt: new AbortController().signal,
     });
+    // The untimed smoke pass prints as it always did; the load, in this process or a worker's, prints nothing (PF23).
+    const printed = terminal.mock.calls.filter(([line]) => String(line).startsWith("console till"));
+    terminal.mockRestore();
+    expect(printed).toHaveLength(1);
     // The load failed its default error-rate threshold, which is what it is here to do.
     expect(exitCode).toBe(8);
 

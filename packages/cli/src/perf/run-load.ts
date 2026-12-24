@@ -4,6 +4,7 @@
  * Nothing here reads config or the command line: the caller hands it the registered scenarios and the model.
  */
 import type { EventDispatcher } from "@autometa/events";
+import { installConsoleCapture, isConsoleCaptured, releaseConsoleCapture } from "@autometa/executor/internal";
 
 import { createPicker, runClosed, runOpen, type DriverClock, type OpenModelSummary } from "./driver";
 import type { ExemplarRecorder } from "./exemplar-recorder";
@@ -213,6 +214,20 @@ export function warmUpModel(model: LoadModel, ms: number): LoadModel {
   return { ...model, stages };
 }
 
+/**
+ * Runs the smoke pass with its console output on the terminal, as before any load: capture is the load's alone (PF23),
+ * whose iterations would bury the terminal. A run that left the console alone is left alone.
+ */
+async function onTheTerminal<T>(smoke: () => Promise<T>): Promise<T> {
+  const captured = isConsoleCaptured();
+  if (captured) releaseConsoleCapture();
+  try {
+    return await smoke();
+  } finally {
+    if (captured) installConsoleCapture();
+  }
+}
+
 export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
   const { load, signal } = options;
   const clock = options.clock ?? realClock;
@@ -237,12 +252,15 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
     if (options.smoke !== false) {
       options.onPhase?.("smoke");
       // The smoke gate: each scenario once, untimed. One that fails here would fail every iteration.
-      const failures: SmokeFailure[] = [];
-      for (const { scenario } of mix) {
-        // eslint-disable-next-line no-await-in-loop -- one at a time, before any load
-        const result = await load.iterate(scenario, { vu: 0, timed: false });
-        if ("error" in result) failures.push({ scenario: scenario.fullName, error: result.error });
-      }
+      const failures = await onTheTerminal(async () => {
+        const failed: SmokeFailure[] = [];
+        for (const { scenario } of mix) {
+          // eslint-disable-next-line no-await-in-loop -- one at a time, before any load
+          const result = await load.iterate(scenario, { vu: 0, timed: false });
+          if ("error" in result) failed.push({ scenario: scenario.fullName, error: result.error });
+        }
+        return failed;
+      });
       if (failures.length > 0) {
         return { kind: "smoke-failed", failures };
       }

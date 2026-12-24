@@ -376,7 +376,7 @@ POST http://127.0.0.1:4000/orders
 
 An example is masked like every other output, in the process that ran the iteration, so neither the record nor the report holds a declared secret or a masked header or field. It is still a copy of real requests and responses: treat a load's record and report as you treat a functional run's.
 
-**A load's logs and console output are kept only in its examples.** A step's `log` and `console.log` calls print nothing while the load runs, which would cost the generator time and bury the progress line.
+**A load's logs and console output are kept only in its examples.** In the warm-up and the load, a step's `log` and `console.log` calls print nothing: printing would cost the generator time and bury the progress line. The untimed pass before the load, which runs each scenario once, prints its console output as it always did, so you can debug a scenario with `console.log` there. That output is printed as written, without masking.
 
 ### Read the load over time
 
