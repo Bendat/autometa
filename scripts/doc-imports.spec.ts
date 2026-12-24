@@ -30,6 +30,7 @@ const ALLOWED: ReadonlySet<string> = new Set([
   "@autometa/autometa/openapi",
   "@autometa/autometa/gherkin",
   "@autometa/autometa/http/steps",
+  "@autometa/autometa/http/undici",
   "@autometa/autometa/http/envelopes",
   "@autometa/vitest-plugins",
   "@autometa/jest-transformer",

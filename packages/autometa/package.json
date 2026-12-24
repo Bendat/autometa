@@ -211,6 +211,17 @@
       },
       "default": "./dist/http-envelopes.js"
     },
+    "./http/undici": {
+      "import": {
+        "types": "./dist/http-undici.d.ts",
+        "default": "./dist/http-undici.js"
+      },
+      "require": {
+        "types": "./dist/http-undici.d.cts",
+        "default": "./dist/http-undici.cjs"
+      },
+      "default": "./dist/http-undici.js"
+    },
     "./env": {
       "import": {
         "types": "./dist/env.d.ts",
@@ -353,6 +364,9 @@
       "http/envelopes": [
         "dist/http-envelopes.d.ts"
       ],
+      "http/undici": [
+        "dist/http-undici.d.ts"
+      ],
       "env": [
         "dist/env.d.ts"
       ],
@@ -368,6 +382,14 @@
       "openapi/runner": [
         "dist/openapi-runner.d.ts"
       ]
+    }
+  },
+  "peerDependencies": {
+    "undici": "^7.0.0"
+  },
+  "peerDependenciesMeta": {
+    "undici": {
+      "optional": true
     }
   }
 }
