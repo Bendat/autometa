@@ -33,7 +33,13 @@ export interface AssertionEntry {
     readonly total?: number;
     readonly failures?: readonly FoldedFailure[];
   };
-  readonly failure?: { readonly message: string; readonly expected?: unknown; readonly actual?: unknown };
+  readonly failure?: {
+    readonly message: string;
+    readonly expected?: unknown;
+    readonly actual?: unknown;
+    /** A limit left part of `expected` or `actual` out. */
+    readonly lossy?: true;
+  };
   readonly withheld?: true;
   /** A secret, a credential or a field a mask rule names was masked in a value the record holds. */
   readonly masked?: true;

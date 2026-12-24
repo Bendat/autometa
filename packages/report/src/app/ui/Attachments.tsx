@@ -9,6 +9,8 @@ import {
 } from "react-json-view-lite";
 import "react-json-view-lite/dist/index.css";
 
+import { diffText } from "../failure-text.js";
+import { logLabel } from "../format.js";
 import { hopTarget, redirectCount, textOf, type RedirectHop } from "../text.js";
 
 import {
@@ -87,12 +89,8 @@ export function DiffView({
   expected: unknown;
   actual: unknown;
 }) {
-  const text = (value: unknown): string =>
-    typeof value === "string"
-      ? value
-      : JSON.stringify(value, null, 2) ?? String(value);
   const structured = typeof expected === "object" || typeof actual === "object";
-  const parts = structured ? diffLines(text(expected), text(actual)) : [];
+  const parts = structured ? diffLines(diffText(expected), diffText(actual)) : [];
   return (
     <div role="group" aria-label="Expected versus actual">
       <div class="diff-key">
@@ -112,8 +110,8 @@ export function DiffView({
       <pre class="diff">
         {!structured && (
           <>
-            <div class="d">{`- ${text(expected)}`}</div>
-            <div class="a">{`+ ${text(actual)}`}</div>
+            <div class="d">{`- ${diffText(expected)}`}</div>
+            <div class="a">{`+ ${diffText(actual)}`}</div>
           </>
         )}
         {parts.map((part, index) =>
@@ -294,7 +292,8 @@ function Expander({
   open,
   children,
 }: {
-  summary: ComponentChildren;
+  /** What the line says of the attachment; without it, the name of its type. */
+  summary?: ComponentChildren;
   mediaType: string;
   open?: boolean | undefined;
   children: ComponentChildren;
@@ -305,10 +304,12 @@ function Expander({
         <span class="chev">
           <Icon name="chevron" size={12} />
         </span>
-        {summary}
-        <span class="mt">
-          {mediaType.replace("application/vnd.autometa.", "autometa/")}
-        </span>
+        {summary ?? <span title={mediaType}>{logLabel(mediaType)}</span>}
+        {summary !== undefined && (
+          <span class="mt" title={mediaType}>
+            {logLabel(mediaType)}
+          </span>
+        )}
       </summary>
       <div class="body">{children}</div>
     </details>
@@ -375,7 +376,7 @@ export function AttachmentView({
         href={dataUri(attachment)}
         download={attachment.fileName ?? "attachment"}
       >
-        Download {attachment.fileName ?? type}
+        Download {attachment.fileName ?? logLabel(type)}
       </a>
     );
   }
@@ -383,7 +384,9 @@ export function AttachmentView({
     <Expander
       mediaType={type}
       open={open}
-      summary={<span>{attachment.fileName ?? type}</span>}
+      summary={
+        attachment.fileName ? <span>{attachment.fileName}</span> : undefined
+      }
     >
       {body}
     </Expander>
@@ -418,50 +421,36 @@ const assertionOf = (attachment: Attachment | undefined): AssertionRow | undefin
 };
 
 /**
- * A step's or hook's evidence in the order it was made: one quiet line for each attachment, and a row for each assertion.
- * The rows are behind their count, closed unless the step or hook went wrong. An exchange's text is shown inside its
- * record.
+ * A step's or hook's evidence: a row for each assertion, directly under their count, then one quiet line for each other
+ * attachment, in the order it was made. The rows are closed unless the step or hook went wrong. An exchange's text is
+ * shown inside its record.
  */
 export function Attachments({
   ids,
   attachments,
   broke = false,
+  said,
 }: {
   ids: readonly string[];
   attachments: Record<string, Attachment>;
   broke?: boolean;
+  /** The error the step or hook already shows, which a row does not say again. */
+  said?: string | undefined;
 }) {
   const [open, setOpen] = useState(broke);
   useEffect(() => setOpen(broke), [broke]);
   const items = ids
     .map((id) => attachments[id])
     .filter((attachment): attachment is Attachment => attachment !== undefined);
-  const assertions: AssertionRow[] = [];
+  const assertions: { id: string; row: AssertionRow }[] = [];
   const shown: ComponentChildren[] = [];
-  let rows: ComponentChildren[] = [];
-  const endRows = (): void => {
-    if (rows.length > 0) {
-      shown.push(
-        <ul class="asserts" key={`rows-${shown.length}`} aria-label="Assertions">
-          {rows}
-        </ul>
-      );
-      rows = [];
-    }
-  };
   for (let at = 0; at < items.length; at += 1) {
     const attachment = items[at] as Attachment;
     const next = items[at + 1];
-    const assertion = assertionOf(attachment);
-    if (assertion) {
-      assertions.push(assertion);
-      if (open) {
-        rows.push(<AssertionLine key={attachment.id} row={assertion} />);
-      }
-      continue;
-    }
-    endRows();
-    if (isTranscriptOf(attachment, next)) {
+    const row = assertionOf(attachment);
+    if (row) {
+      assertions.push({ id: attachment.id, row });
+    } else if (isTranscriptOf(attachment, next)) {
       shown.push(
         <AttachmentView
           key={attachment.id}
@@ -476,27 +465,33 @@ export function Attachments({
       );
     }
   }
-  endRows();
   return (
     <>
       {assertions.length > 0 && (
-        <AssertionCount rows={assertions} open={open} toggle={() => setOpen(!open)} />
+        <>
+          <AssertionCount
+            rows={assertions.map(({ row }) => row)}
+            open={open}
+            toggle={() => setOpen(!open)}
+          />
+          {open && (
+            <ul class="asserts" aria-label="Assertions">
+              {assertions.map(({ id, row }) => (
+                <AssertionLine key={id} row={row} said={said} />
+              ))}
+            </ul>
+          )}
+        </>
       )}
       {shown}
     </>
   );
 }
 
-/** The expected and actual of the first failed assertion record among a step's attachments, if a writer sent one. */
-export function failedAssertion(
+/** The assertion records among a step's or hook's attachments, in the order they were made. */
+export function assertionRows(
   ids: readonly string[],
   attachments: Record<string, Attachment>
-): { expected: unknown; actual: unknown } | undefined {
-  for (const id of ids) {
-    const failure = assertionOf(attachments[id]);
-    if (failure && !failure.passed && failure.failure && "expected" in failure.failure && "actual" in failure.failure) {
-      return { expected: failure.failure.expected, actual: failure.failure.actual };
-    }
-  }
-  return undefined;
+): AssertionRow[] {
+  return ids.flatMap((id) => assertionOf(attachments[id]) ?? []);
 }

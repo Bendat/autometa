@@ -429,7 +429,12 @@ export function Overview() {
     ? "Run passed"
     : "Run failed";
   const environment: [string, string][] = [
-    ["Autometa", current.meta.implementation],
+    [
+      "Autometa",
+      [current.meta.implementation, current.meta.cli && `cli ${current.meta.cli}`]
+        .filter(Boolean)
+        .join(", "),
+    ],
     ["Runtime", current.meta.runtime],
     ["Operating system", current.meta.os],
     ["CPU", current.meta.cpu],

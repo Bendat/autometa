@@ -227,4 +227,27 @@ export function Disclosure({
   );
 }
 
+/** A table as Gherkin writes it: the headings, then the rows. */
+export function GherkinTable({ rows }: { rows: string[][] }) {
+  return (
+    <table class="gt">
+      <tbody>
+        {rows.map((cells, at) => (
+          <tr key={at}>
+            {cells.map((cell, column) =>
+              at === 0 ? (
+                <th key={column} scope="col">
+                  {cell}
+                </th>
+              ) : (
+                <td key={column}>{cell}</td>
+              )
+            )}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 export { StatusMark };

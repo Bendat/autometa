@@ -1,11 +1,12 @@
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join as joinPath, resolve as resolvePath } from "node:path";
+import { readFileSync } from "node:fs";
+import { resolve as resolvePath } from "node:path";
 
 import type { Command } from "commander";
 import { DiagnosticError } from "@autometa/errors";
 import { formatDiagnostic, loadProject } from "@autometa/project";
 
 import { reportCommandError } from "../utils/report-command-error";
+import { releaseManifest } from "../version";
 
 /** The code for "`@autometa/openapi` is not installed". */
 export const AM4412 = "AM4412";
@@ -42,22 +43,18 @@ const UMBRELLA_IMPORT = "@autometa/autometa/openapi";
 /**
  * The package generated code imports from: `@autometa/autometa/openapi` when `@autometa/autometa` is installed for the project
  * (found by walking up from the project root, as Node does, and with an `./openapi` export), else `@autometa/openapi`, because
- * `@autometa/cli` also supports a project that installs it with `@autometa/openapi` and not the umbrella. The folders are
- * read, not resolved with `require.resolve`: that would also find a package a package manager hoisted somewhere the project
- * cannot import from (`NODE_PATH` under a pnpm shim), and that is the one answer this must not give.
+ * `@autometa/cli` also supports a project that installs it with `@autometa/openapi` and not the umbrella. A package hoisted
+ * somewhere the project cannot import from (`NODE_PATH` under a pnpm shim) is not found: that is the one answer this must
+ * not give (see `releaseManifest`).
  */
 export const resolveRuntimeImport = (root: string): string => {
-  for (let dir = resolvePath(root); ; dir = dirname(dir)) {
-    const manifest = joinPath(dir, "node_modules", "@autometa", "autometa", "package.json");
-    if (existsSync(manifest)) {
-      try {
-        const { exports } = JSON.parse(readFileSync(manifest, "utf8")) as { exports?: Record<string, unknown> };
-        return exports && typeof exports === "object" && "./openapi" in exports ? UMBRELLA_IMPORT : STANDALONE_IMPORT;
-      } catch {
-        return STANDALONE_IMPORT;
-      }
-    }
-    if (dirname(dir) === dir) return STANDALONE_IMPORT;
+  const manifest = releaseManifest(root);
+  if (manifest === undefined) return STANDALONE_IMPORT;
+  try {
+    const { exports } = JSON.parse(readFileSync(manifest, "utf8")) as { exports?: Record<string, unknown> };
+    return exports && typeof exports === "object" && "./openapi" in exports ? UMBRELLA_IMPORT : STANDALONE_IMPORT;
+  } catch {
+    return STANDALONE_IMPORT;
   }
 };
 

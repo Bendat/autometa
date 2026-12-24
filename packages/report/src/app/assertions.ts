@@ -1,4 +1,5 @@
 // The words of an assertion record, as a step lists it: "status is 201", "total is '10.00' (got '9.5')".
+import { isUnnamed } from "./failure-text.js";
 
 /** What the report reads of `application/vnd.autometa.assertion+json` (`AssertionRecord` in `@autometa/messages`). */
 export interface AssertionRow {
@@ -8,7 +9,15 @@ export interface AssertionRow {
   passed: boolean;
   source?: string;
   expected?: string;
-  compared?: { actual?: string; truncated?: boolean; columns?: string[]; rows?: number };
+  compared?: {
+    actual?: string;
+    truncated?: boolean;
+    columns?: string[];
+    /** How many rows a table check expected. */
+    rows?: number;
+    /** The compared cells of a table check, a row each, under `columns`. */
+    cells?: string[][];
+  };
   attempts?: number;
   lastFailure?: string;
   folded?: {
@@ -17,8 +26,11 @@ export interface AssertionRow {
     total?: number;
     failures?: { index: number; matcher: string; label?: string; message: string }[];
   };
-  failure?: { message: string; expected?: unknown; actual?: unknown };
+  failure?: { message: string; expected?: unknown; actual?: unknown; lossy?: boolean };
+  /** The record holds no value. */
   withheld?: boolean;
+  /** A mask hid something in a value the record holds. */
+  masked?: boolean;
   omitted?: { passed: number; failed?: number };
 }
 
@@ -43,6 +55,10 @@ const VERBS: Record<string, string> = {
   toSatisfyAll: "all satisfy",
   toSatisfyAny: "has one that satisfies",
   toThrow: "throws",
+  // The checks of a mapped HTTP step, named for what they check.
+  status: "is",
+  header: "is",
+  body: "is",
 };
 
 const spaced = (name: string): string =>
@@ -134,13 +150,17 @@ export function sentenceOf(row: AssertionRow): string {
   const got = gotOf(row);
   return [
     row.label ?? "value",
-    phraseOf(row.matcher),
+    isUnnamed(row.matcher) ? "" : phraseOf(row.matcher),
     row.expected,
   ]
     .filter(Boolean)
     .join(" ")
     .concat(tableText(row), got === undefined ? "" : ` (got ${got})`);
 }
+
+/** What a row says of values it keeps back: all of them, or the ones a mask hid. */
+export const keptBack = (row: AssertionRow): "values masked" | "values withheld" | undefined =>
+  row.withheld ? "values withheld" : row.masked ? "values masked" : undefined;
 
 /** How many assertions the rows stand for. */
 export const countOf = (rows: readonly AssertionRow[]): number =>

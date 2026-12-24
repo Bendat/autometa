@@ -21,7 +21,7 @@ interface Row {
   attempts?: number;
   lastFailure?: string;
   folded?: { checked: number; failed: number; total: number; failures?: { index: number; message: string }[] };
-  failure?: { message: string; expected?: unknown; actual?: unknown };
+  failure?: { message: string; expected?: unknown; actual?: unknown; lossy?: boolean };
   withheld?: boolean;
   masked?: boolean;
   omitted?: { passed: number; failed?: number };
@@ -671,5 +671,59 @@ describe("the compared table", () => {
   it("has no cells for a subject that is no list, and is left out when the table cannot be read", () => {
     expect(tableCompared([{ drink: "Latte" }], "Latte")).toEqual({ columns: ["drink"], rows: 1 });
     expect(tableCompared(undefined, [])).toBeUndefined();
+  });
+});
+
+describe("a failure whose recorded values were cut", () => {
+  const long = (last: number): number[] => [...Array.from({ length: 100 }, (_, index) => index), last];
+  const deep = (leaf: string): unknown => ({ a: { b: { c: { d: { e: { f: { g: leaf } } } } } } });
+  const wide = (last: number): Record<string, number> =>
+    Object.fromEntries(Array.from({ length: 101 }, (_, index) => [`key${index}`, index === 100 ? last : index]));
+  const many = (last: string): string[] => [...Array.from({ length: 20 }, () => "x".repeat(1000)), last];
+  const unreadable = new Proxy(
+    {},
+    {
+      ownKeys: () => {
+        throw new Error("no keys");
+      },
+    }
+  );
+
+  it.each([
+    ["more members than are recorded", long(1), long(2)],
+    ["more keys than are recorded", wide(1), wide(2)],
+    ["a larger Set than is recorded", new Set(long(101)), new Set(long(102))],
+    ["a larger Map than is recorded", new Map(Object.entries(wide(1))), new Map(Object.entries(wide(2)))],
+    ["more depth than is recorded", deep("one"), deep("two")],
+    ["more bytes than are recorded", many("one"), many("two")],
+  ])("is marked lossy: %s", async (_, actual, expected) => {
+    const { rows } = await step(() => {
+      ensure(actual).toEqual(expected);
+    });
+
+    expect(rows[0]?.failure?.lossy).toBe(true);
+  });
+
+  it("is marked lossy when a side cannot be read", async () => {
+    const { rows } = await step(() => {
+      recordCheck({
+        matcher: "body",
+        label: "body",
+        mode: "hard",
+        passed: false,
+        message: "the body differs",
+        values: () => ({ expected: {}, actual: unreadable }),
+      });
+    });
+
+    expect(rows[0]?.failure).toMatchObject({ actual: "[unreadable]", lossy: true });
+  });
+
+  it("is not marked when both sides are recorded whole", async () => {
+    const { rows } = await step(() => {
+      ensure({ total: 1, lines: [1, 2] }).toEqual({ total: 2, lines: [1, 2] });
+    });
+
+    expect(rows[0]?.failure).not.toHaveProperty("lossy");
   });
 });

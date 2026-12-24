@@ -173,6 +173,11 @@ export interface AssertionRecord {
     readonly message: string;
     readonly expected?: unknown;
     readonly actual?: unknown;
+    /**
+     * A limit (members, depth or size) left part of `expected` or `actual` out, so the two may read the same where the
+     * values differ: `message` is then what says how.
+     */
+    readonly lossy?: boolean;
   };
 }
 
@@ -255,6 +260,11 @@ export interface RunRecord {
   readonly version: 1;
   /** The environment (profile) the run used: `-e`, `AUTOMETA_ENVIRONMENT`, the config's selector, or `default`. */
   readonly environment: string;
+  /**
+   * The CLI's version, when `meta.implementation` names the release (`@autometa/autometa`) the project is on. The two can
+   * differ. Absent when the project does not install the release, and `meta` then names the CLI's.
+   */
+  readonly cli?: string;
 }
 
 /** The body and media type of an attachment that carries one of Autometa's records. */

@@ -108,7 +108,7 @@ export const ASSERTION_SCHEMA: RecordSchema = {
     failure: {
       type: "object",
       required: ["message"],
-      properties: { message: { type: "string" }, expected: {}, actual: {} },
+      properties: { message: { type: "string" }, expected: {}, actual: {}, lossy: { type: "boolean" } },
     },
   },
 };
@@ -175,6 +175,7 @@ export const RUN_SCHEMA: RecordSchema = {
   properties: {
     version: { const: 1 },
     environment: { type: "string" },
+    cli: { type: "string" },
   },
 };
 
