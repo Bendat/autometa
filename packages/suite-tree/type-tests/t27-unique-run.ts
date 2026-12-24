@@ -1,5 +1,5 @@
 // Claim 27 (U1): the world has `run` (the run's id and the worker's number, read-only, on every world) and `unique` (integers and
-// ids, on a scenario's world only). Both names are reserved: a fixture of either is a compile error.
+// ids, on every world of worker scope or narrower). Both names are reserved: a fixture of either is a compile error.
 import type { Assert, Equal } from './schema';
 import { fixture, type RunInfo, type Unique } from '@autometa/suite-tree';
 import { root, Before, Given } from './suite';
@@ -20,6 +20,14 @@ Given('a step', ({ run, unique }) => {
   unique.id(5);
 });
 Before(({ unique }) => { void unique.int(); });
+root.BeforeAll(({ unique }) => { void unique.int(); });
+root.AfterAll(({ unique }) => { void unique.int(); });
+root.BeforeFeature(({ unique }) => { void unique.int(); });
+root.AfterFeature(({ unique }) => { void unique.int(); });
+root.BeforeRule(({ unique }) => { void unique.int(); });
+root.AfterRule(({ unique }) => { void unique.int(); });
+// @ts-expect-error  a run is not one worker's: its hook has no `unique`
+root.BeforeRun(({ unique }) => { void unique; });
 
 const ofRun = root.group('run-identity', {
   fixtures() {
@@ -27,8 +35,16 @@ const ofRun = root.group('run-identity', {
       forRun: fixture(({ run }) => ({ started: run.id }), { scope: 'run' }),
       forWorker: fixture(({ run }) => run.worker, { scope: 'worker' }),
       forScenario: fixture(({ unique }) => unique.id('order')),
-      // @ts-expect-error  `unique` belongs to one scenario: a worker's factory does not have it
-      forWorkerToo: fixture(({ unique }) => unique.id(), { scope: 'worker' }),
+      forWorkerToo: fixture(({ unique }) => {
+        type _u = Assert<Equal<typeof unique, Unique>>;
+        return unique.id('seed');
+      }, { scope: 'worker' }),
+      forFeature: fixture(({ unique }) => {
+        type _u = Assert<Equal<typeof unique, Unique>>;
+        return unique.int('seed');
+      }, { scope: 'feature' }),
+      // @ts-expect-error  a run is not one worker's: its factory has no `unique`
+      forRunToo: fixture(({ unique }) => unique.id(), { scope: 'run' }),
     };
   },
 });

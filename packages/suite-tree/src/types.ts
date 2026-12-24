@@ -686,11 +686,12 @@ export interface RunInfo {
   readonly worker: number;
 }
 /**
- * `unique` of a scenario: values no other worker of the run, and no other scenario, makes. Without a name every call makes a
- * new value; with one the first call makes it and every later call of the scenario, in a step, a hook or a fixture, reads it.
+ * `unique`: values no other call of the run makes, in any worker. Without a name every call makes a new value; with one the
+ * first call makes it and every later call of the same scope (the scenario, rule, feature or worker the world is for), in a
+ * step, a hook or a fixture, reads it. Scopes do not share names.
  */
 export interface Unique {
-  /** An integer from 1 to 2^31 - 1. A name makes the integer for that name (`unique.int("order")` is one integer all scenario long). */
+  /** An integer from 1 to 2^31 - 1. A name makes the integer for that name (`unique.int("order")` is one integer as long as the scope lasts). */
   int(name?: string): number;
   /**
    * A text, `<run>-<worker>-<proc>-<count>`, safe in a URL and a database key: the run's id, the worker's number in decimal (as `run.worker`), five random
@@ -713,10 +714,13 @@ export interface HostWorld {}
 export type PlaywrightFixtureName = 'page' | 'context';
 /** On the world of `BeforeRule` and `AfterRule` only: scenario and step worlds do not carry the rule they belong to. */
 export type RuleMembers = { readonly rule: RuleInfo };
-export type ScenarioMembers<S extends Spec, Sc extends ScenarioInfo = ScenarioInfo> = HostWorld & {
-  readonly state: StateOf<S['state']>;
-  /** Integers and ids that no other worker of the run makes, and that a name holds for the rest of the scenario. */
+/** On every world of worker scope or narrower: a worker's, a feature's, a rule's, a scenario's, a step's. Not the run's. */
+export type UniqueMembers = {
+  /** Integers and ids that no other worker of the run makes, and that a name holds for as long as the world's scope lasts. */
   readonly unique: Unique;
+};
+export type ScenarioMembers<S extends Spec, Sc extends ScenarioInfo = ScenarioInfo> = HostWorld & UniqueMembers & {
+  readonly state: StateOf<S['state']>;
   readonly scenario: Sc;
   readonly attach: (name: string, data: unknown, options?: AttachOptions) => void;
   readonly skip: (reason: string) => never;
@@ -735,7 +739,7 @@ export type StepMembers<St extends StepInfo = StepInfo> = {
 
 /** The world a fixture factory receives (E1): the same world, minus the per-step members. Narrower scopes lose `state`. */
 export type FactoryWorld<S extends Spec, Sc extends Scope, ScInfo extends ScenarioInfo = ScenarioInfo> =
-  Flat<BaseWorld<S, Sc> & (Sc extends 'scenario' | 'feature' ? FeatureMembers : {}) & (Sc extends 'scenario' ? ScenarioMembers<S, ScInfo> : {}) & LayerGuard<S>>;
+  Flat<BaseWorld<S, Sc> & (Sc extends 'worker' | 'feature' ? UniqueMembers : {}) & (Sc extends 'scenario' | 'feature' ? FeatureMembers : {}) & (Sc extends 'scenario' ? ScenarioMembers<S, ScInfo> : {}) & LayerGuard<S>>;
 /** The world a step handler receives, and `this` in a `function` handler (E1, D-23). */
 export type WorldOf<N extends AnyNode> = StepWorld<N['~spec']>;
 export type StepWorld<S extends Spec, St extends StepInfo = StepInfo> = Flat<BaseWorld<S, 'scenario'> & FeatureMembers & ScenarioMembers<S> & StepMembers<St>>;

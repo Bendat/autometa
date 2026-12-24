@@ -89,7 +89,7 @@ const sidebars = {
     {
       type: "category",
       label: "Assertions",
-      items: ["how-to/assertions/assertion-plugins"],
+      items: ["how-to/assertions/assertion-plugins", "how-to/assertions/domain-matchers"],
     },
     {
       type: "category",

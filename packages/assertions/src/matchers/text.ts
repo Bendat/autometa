@@ -1,6 +1,7 @@
 import { type MatcherContext, shouldFail } from "../core/context";
 import { capped, plural, showExpected, showReceived } from "../core/describe";
-import { buildFailureMessage } from "../core/messages";
+import { buildFailureBody, buildFailureMessage } from "../core/messages";
+import { type AssertionCheckVerdict, attempt, refuse, settle } from "../core/verdict";
 import { isMatcherValue } from "./asymmetric";
 
 /**
@@ -23,29 +24,23 @@ export type TextMatcherName =
   | "toBeEmail"
   | "toBeURL";
 
-function requireString<T>(ctx: MatcherContext<T>, matcher: TextMatcherName): string {
-  if (typeof ctx.value !== "string") {
-    ctx.fail(matcher, {
-      message: buildFailureMessage(matcher, "Expected value to be a string", { actual: ctx.value }),
-      actual: ctx.value,
+function stringValue(value: unknown, matcher: TextMatcherName): string {
+  if (typeof value !== "string") {
+    refuse(matcher, {
+      message: buildFailureMessage(matcher, "Expected value to be a string", { actual: value }),
+      actual: value,
     });
   }
-  return ctx.value as unknown as string;
+  return value as string;
 }
 
-function requireStringArgument<T>(
-  ctx: MatcherContext<T>,
-  matcher: TextMatcherName,
-  name: string,
-  argument: unknown
-): string {
+function requireStringArgument(matcher: TextMatcherName, name: string, argument: unknown): void {
   if (typeof argument !== "string") {
-    ctx.fail(matcher, {
+    refuse(matcher, {
       message: buildFailureMessage(matcher, `Expected ${name} to be a string`, { actual: argument }),
       actual: argument,
     });
   }
-  return argument as string;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -53,72 +48,77 @@ function requireStringArgument<T>(
 // ---------------------------------------------------------------------------------------------
 
 /** `toStartWith(prefix)`. The failure shows the characters the string does start with. */
-export function assertToStartWith<T>(ctx: MatcherContext<T>, prefix: string): void {
-  const value = requireString(ctx, "toStartWith");
-  requireStringArgument(ctx, "toStartWith", "the prefix", prefix);
-  if (!shouldFail(value.startsWith(prefix), ctx.negated)) {
-    return;
-  }
-  ctx.fail("toStartWith", {
-    message: buildFailureMessage(
-      "toStartWith",
-      ctx.negated
-        ? "Expected string not to start with the prefix, but it does"
-        : "Expected string to start with the prefix",
-      {
-        expected: prefix,
-        actual: value,
-        extra: ctx.negated ? [] : [`It starts with ${showReceived(value.slice(0, Math.max(prefix.length, 1)))}.`],
-      }
-    ),
+export function checkToStartWith(actual: unknown, prefix: string): AssertionCheckVerdict {
+  const value = stringValue(actual, "toStartWith");
+  requireStringArgument("toStartWith", "the prefix", prefix);
+  return {
+    pass: value.startsWith(prefix),
+    message: (negated) =>
+      buildFailureBody(
+        negated
+          ? "Expected string not to start with the prefix, but it does"
+          : "Expected string to start with the prefix",
+        {
+          expected: prefix,
+          actual: value,
+          extra: negated ? [] : [`It starts with ${showReceived(value.slice(0, Math.max(prefix.length, 1)))}.`],
+        }
+      ),
     expected: prefix,
     actual: value,
-  });
+  };
+}
+
+export function assertToStartWith<T>(ctx: MatcherContext<T>, prefix: string): void {
+  settle(ctx, "toStartWith", () => checkToStartWith(ctx.value, prefix));
 }
 
 /** `toEndWith(suffix)`. The failure shows the characters the string does end with. */
-export function assertToEndWith<T>(ctx: MatcherContext<T>, suffix: string): void {
-  const value = requireString(ctx, "toEndWith");
-  requireStringArgument(ctx, "toEndWith", "the suffix", suffix);
-  if (!shouldFail(value.endsWith(suffix), ctx.negated)) {
-    return;
-  }
-  const tail = value.slice(Math.max(0, value.length - Math.max(suffix.length, 1)));
-  ctx.fail("toEndWith", {
-    message: buildFailureMessage(
-      "toEndWith",
-      ctx.negated
-        ? "Expected string not to end with the suffix, but it does"
-        : "Expected string to end with the suffix",
-      {
-        expected: suffix,
-        actual: value,
-        extra: ctx.negated ? [] : [`It ends with ${showReceived(tail)}.`],
-      }
-    ),
+export function checkToEndWith(actual: unknown, suffix: string): AssertionCheckVerdict {
+  const value = stringValue(actual, "toEndWith");
+  requireStringArgument("toEndWith", "the suffix", suffix);
+  return {
+    pass: value.endsWith(suffix),
+    message: (negated) =>
+      buildFailureBody(
+        negated
+          ? "Expected string not to end with the suffix, but it does"
+          : "Expected string to end with the suffix",
+        {
+          expected: suffix,
+          actual: value,
+          extra: negated ? [] : [`It ends with ${showReceived(value.slice(Math.max(0, value.length - Math.max(suffix.length, 1))))}.`],
+        }
+      ),
     expected: suffix,
     actual: value,
-  });
+  };
+}
+
+export function assertToEndWith<T>(ctx: MatcherContext<T>, suffix: string): void {
+  settle(ctx, "toEndWith", () => checkToEndWith(ctx.value, suffix));
 }
 
 /** `toEqualIgnoringCase(expected)`: equal once both are lower-cased. */
-export function assertToEqualIgnoringCase<T>(ctx: MatcherContext<T>, expected: string): void {
-  const value = requireString(ctx, "toEqualIgnoringCase");
-  requireStringArgument(ctx, "toEqualIgnoringCase", "the expected value", expected);
-  if (!shouldFail(value.toLowerCase() === expected.toLowerCase(), ctx.negated)) {
-    return;
-  }
-  ctx.fail("toEqualIgnoringCase", {
-    message: buildFailureMessage(
-      "toEqualIgnoringCase",
-      ctx.negated
-        ? "Expected strings to differ, ignoring case, but they are equal"
-        : "Expected strings to be equal, ignoring case",
-      { expected, actual: value }
-    ),
+export function checkToEqualIgnoringCase(actual: unknown, expected: string): AssertionCheckVerdict {
+  const value = stringValue(actual, "toEqualIgnoringCase");
+  requireStringArgument("toEqualIgnoringCase", "the expected value", expected);
+  return {
+    pass: value.toLowerCase() === expected.toLowerCase(),
+    message: (negated) =>
+      buildFailureBody(
+        negated
+          ? "Expected strings to differ, ignoring case, but they are equal"
+          : "Expected strings to be equal, ignoring case",
+        { expected, actual: value }
+      ),
     expected,
     actual: value,
-  });
+  };
+}
+
+export function assertToEqualIgnoringCase<T>(ctx: MatcherContext<T>, expected: string): void {
+  settle(ctx, "toEqualIgnoringCase", () => checkToEqualIgnoringCase(ctx.value, expected));
 }
 
 /**
@@ -130,31 +130,33 @@ export function collapseWhitespace(text: string): string {
 }
 
 /** `toEqualIgnoringWhitespace(expected)`: equal once each run of whitespace is one space. */
-export function assertToEqualIgnoringWhitespace<T>(ctx: MatcherContext<T>, expected: string): void {
-  const value = requireString(ctx, "toEqualIgnoringWhitespace");
-  requireStringArgument(ctx, "toEqualIgnoringWhitespace", "the expected value", expected);
+export function checkToEqualIgnoringWhitespace(actual: unknown, expected: string): AssertionCheckVerdict {
+  const value = stringValue(actual, "toEqualIgnoringWhitespace");
+  requireStringArgument("toEqualIgnoringWhitespace", "the expected value", expected);
   const left = collapseWhitespace(value);
   const right = collapseWhitespace(expected);
-  if (!shouldFail(left === right, ctx.negated)) {
-    return;
-  }
-  ctx.fail("toEqualIgnoringWhitespace", {
-    message: buildFailureMessage(
-      "toEqualIgnoringWhitespace",
-      ctx.negated
-        ? "Expected strings to differ, ignoring whitespace, but they are equal"
-        : "Expected strings to be equal, ignoring whitespace (each run of whitespace counts as one space)",
-      {
-        expected,
-        actual: value,
-        extra: ctx.negated
-          ? []
-          : [`Compared as:\n  expected: ${showExpected(right)}\n  received: ${showReceived(left)}`],
-      }
-    ),
+  return {
+    pass: left === right,
+    message: (negated) =>
+      buildFailureBody(
+        negated
+          ? "Expected strings to differ, ignoring whitespace, but they are equal"
+          : "Expected strings to be equal, ignoring whitespace (each run of whitespace counts as one space)",
+        {
+          expected,
+          actual: value,
+          extra: negated
+            ? []
+            : [`Compared as:\n  expected: ${showExpected(right)}\n  received: ${showReceived(left)}`],
+        }
+      ),
     expected,
     actual: value,
-  });
+  };
+}
+
+export function assertToEqualIgnoringWhitespace<T>(ctx: MatcherContext<T>, expected: string): void {
+  settle(ctx, "toEqualIgnoringWhitespace", () => checkToEqualIgnoringWhitespace(ctx.value, expected));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -190,18 +192,18 @@ function splitLines(text: string): string[] {
  * the exact text, a RegExp, or a matcher value (`is.stringContaining("ok")`). One trailing line
  * break is ignored. The failure names each line that differs, by number.
  */
-export function assertToMatchLines<T>(
-  ctx: MatcherContext<T>,
+export function checkToMatchLines(
+  actual: unknown,
   expected: readonly LineExpectation[]
-): void {
-  const value = requireString(ctx, "toMatchLines");
+): AssertionCheckVerdict {
+  const value = stringValue(actual, "toMatchLines");
   const invalid = Array.isArray(expected)
     ? expected.findIndex(
         (line) => typeof line !== "string" && !(line instanceof RegExp) && !isMatcherValue(line)
       )
     : -2;
   if (invalid !== -1) {
-    ctx.fail("toMatchLines", {
+    refuse("toMatchLines", {
       message: buildFailureMessage(
         "toMatchLines",
         invalid === -2
@@ -228,38 +230,38 @@ export function assertToMatchLines<T>(
     }
   }
 
-  if (!shouldFail(differing.length === 0, ctx.negated)) {
-    return;
-  }
-  if (ctx.negated) {
-    ctx.fail("toMatchLines", {
-      message: buildFailureMessage(
-        "toMatchLines",
-        `Expected the string not to match these ${plural(expected.length, "line")}, but it does.`,
-        { expected, actual: value }
-      ),
-      expected,
-      actual: value,
-    });
-  }
-
-  const { shown, more } = capped(differing);
-  const details = shown.map((line) =>
-    [
-      `  line ${line.number}`,
-      `    - expected: ${line.expected === undefined ? "(no line)" : showExpected(line.expected)}`,
-      `    + received: ${line.received === undefined ? "(no line)" : showReceived(line.received)}`,
-    ].join("\n")
-  );
-  ctx.fail("toMatchLines", {
-    message: buildFailureMessage(
-      "toMatchLines",
-      `The string does not have the expected lines: expected ${plural(expected.length, "line")}, received ${plural(lines.length, "line")}, and ${differing.length} differ${differing.length === 1 ? "s" : ""}.`,
-      { extra: [[...details, ...(more ? [`  ${more}`] : [])].join("\n")] }
-    ),
+  return {
+    pass: differing.length === 0,
+    message: (negated) => {
+      if (negated) {
+        return buildFailureBody(
+          `Expected the string not to match these ${plural(expected.length, "line")}, but it does.`,
+          { expected, actual: value }
+        );
+      }
+      const { shown, more } = capped(differing);
+      const details = shown.map((line) =>
+        [
+          `  line ${line.number}`,
+          `    - expected: ${line.expected === undefined ? "(no line)" : showExpected(line.expected)}`,
+          `    + received: ${line.received === undefined ? "(no line)" : showReceived(line.received)}`,
+        ].join("\n")
+      );
+      return buildFailureBody(
+        `The string does not have the expected lines: expected ${plural(expected.length, "line")}, received ${plural(lines.length, "line")}, and ${differing.length} differ${differing.length === 1 ? "s" : ""}.`,
+        { extra: [[...details, ...(more ? [`  ${more}`] : [])].join("\n")] }
+      );
+    },
     expected,
     actual: value,
-  });
+  };
+}
+
+export function assertToMatchLines<T>(
+  ctx: MatcherContext<T>,
+  expected: readonly LineExpectation[]
+): void {
+  settle(ctx, "toMatchLines", () => checkToMatchLines(ctx.value, expected));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -279,7 +281,7 @@ interface Format {
 }
 
 function assertFormat<T>(ctx: MatcherContext<T>, format: Format): void {
-  const value = requireString(ctx, format.matcher);
+  const value = attempt(ctx, () => stringValue(ctx.value, format.matcher));
   const problem = format.check(value);
   if (!shouldFail(problem === undefined, ctx.negated)) {
     return;

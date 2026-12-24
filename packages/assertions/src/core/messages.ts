@@ -29,8 +29,11 @@ export function buildFailureMessage(
   baseMessage: string,
   options: FailureMessageOptions = {}
 ): string {
-  const header = `${MATCHER_CALL}.${matcher}(expected)\n${baseMessage}`;
+  return `${MATCHER_CALL}.${matcher}(expected)\n${buildFailureBody(baseMessage, options)}`;
+}
 
+/** A failure message without its matcher call line: what a check's `message` answers. */
+export function buildFailureBody(baseMessage: string, options: FailureMessageOptions = {}): string {
   const values: string[] = [];
   if (Object.prototype.hasOwnProperty.call(options, "expected")) {
     values.push(`Expected: ${printExpected(options.expected)}`);
@@ -58,7 +61,7 @@ export function buildFailureMessage(
     blocks.push(options.diff);
   }
 
-  return [header, ...blocks].join("\n\n");
+  return [baseMessage, ...blocks].join("\n\n");
 }
 
 /**

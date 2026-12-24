@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 
 import { fmtMs, STATUS_LABEL } from "../format.js";
 import { STATUSES, type Status } from "../../model/types.js";
+import { nodeOptions, pickedText, tagOptions } from "../picker.js";
 import {
   density,
   expanded,
@@ -28,6 +29,9 @@ import {
 import { MiniBar } from "./bits.js";
 import { Icon, StatusMark } from "./icons.js";
 import { Marks } from "./Marks.js";
+import { Picker } from "./Picker.js";
+
+const ANY_NODE = "Any group or module";
 
 const rowHeight = (): number => (density.value === "compact" ? 26 : 34);
 const hashFor = (row: Row): string =>
@@ -69,10 +73,10 @@ export function Toolbar() {
   if (!current) {
     return null;
   }
-  const tags = tagCounts.value.slice(0, 40);
   const active =
     fStatuses.value.size + fTags.value.size + (fNode.value ? 1 : 0);
-  const nodes = (current.nodes ?? []).filter((node) => node.kind !== "root");
+  const nodes = nodeOptions(current.nodes ?? []);
+  const picked = fNode.value ? pickedText(nodes, fNode.value) : undefined;
   // The default "passed hidden" filter is told by one line, not an open panel.
   const [open, setOpen] = useState(active > 0 && !filterIsDefault.peek());
   useEffect(() => {
@@ -162,52 +166,25 @@ export function Toolbar() {
             )}
           </div>
           <div class="chips">
-            <label class="sr" for="tagsel">
-              Filter by tag
-            </label>
-            <select
-              id="tagsel"
-              class="chip"
-              value=""
-              onChange={(event) => {
-                const select = event.target as HTMLSelectElement;
-                if (select.value) {
-                  fTags.value = new Set([...fTags.value, select.value]);
-                }
-                select.value = "";
-              }}
-            >
-              <option value="">Add a tag…</option>
-              {tags.map(([tag, count]) => (
-                <option key={tag} value={tag}>
-                  {tag} ({count})
-                </option>
-              ))}
-            </select>
+            <Picker
+              id="tagpick"
+              label="Filter by tag"
+              text="Add a tag…"
+              search="Search tags"
+              options={tagOptions(tagCounts.value, fTags.value)}
+              onPick={(tag) => (fTags.value = new Set([...fTags.value, tag]))}
+            />
             {hasGroups.value && (
-              <>
-                <label class="sr" for="nodesel">
-                  Filter by group or module
-                </label>
-                <select
-                  id="nodesel"
-                  class="chip"
-                  value={fNode.value ?? ""}
-                  onChange={(event) =>
-                    (fNode.value =
-                      (event.target as HTMLSelectElement).value || null)
-                  }
-                >
-                  <option value="">Any group or module</option>
-                  {nodes.map((node) => (
-                    <option key={node.id} value={node.id}>
-                      {node.kind === "module"
-                        ? `\u00a0\u00a0${node.id}`
-                        : node.id}
-                    </option>
-                  ))}
-                </select>
-              </>
+              <Picker
+                id="nodepick"
+                label="Filter by group or module"
+                text={picked ?? ANY_NODE}
+                search="Search by title or id"
+                any={ANY_NODE}
+                current={fNode.value ?? undefined}
+                options={nodes}
+                onPick={(id) => (fNode.value = id || null)}
+              />
             )}
             {[...fTags.value].map((tag) => (
               <button

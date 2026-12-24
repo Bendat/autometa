@@ -293,7 +293,7 @@ Step 2 exits with `8` when the gate fails (see [OpenAPI coverage](../../how-to/h
 For each spec the tab shows:
 
 - **The gate**, when the document carries one: whether it passed, what it asked for, and each reason it failed, as the command wrote them.
-- **Two rings.** Operations called over the operations in the spec, and declared statuses seen over the declared statuses (a class such as `4XX` is one status; `default` is not counted, as in the command). Beside them, one ranked list of what the document marks not covered, "Not covered yet": operations never called, and declared statuses never seen, each with a *Show* link that opens the operation (the first five, then *Show N more*). The operations are listed there once and not again in the figure's caption.
+- **Two rings.** Operations called over the operations in the spec, and declared statuses seen over the declared statuses (a class such as `4XX` is one status; `default` is not counted, as in the command). The status ring has a **Statuses** legend: how many were seen, how many not seen, and how many came back that the spec doesn't declare (a link to those findings). Beside them, one ranked list of what the document marks not covered, "Not covered yet": operations never called, and declared statuses never seen, each with a *Show* link that opens the operation (the first five, then *Show N more*). The operations are listed there once and not again in the figure's caption.
 - **The operations**, one row each: the method and path, the exchanges and scenarios counted for it, and its statuses as small marks. A filled mark is a declared status that was seen. A dashed, grey mark is declared and was not seen: it is named "404 not seen" in its tooltip and to a screen reader, and the key under the table says it once, so the words are not repeated on every mark. A diamond is a status that came back and the operation does not declare. An operation that was never called has no marks, only *never called*; its declared statuses are in the row, opened. A row opens to the statuses with their exchange counts (for `4XX`, the statuses that were seen), and the scenarios named behind its findings.
 - **Seen, but not in the spec.** The three findings the document can hold: a call that matched no operation (with the steps that made it), a status an operation does not declare, and a match that took the tie-break between two templates. A scenario a finding names is a link to that scenario's page in the report, when the run holds it.
 - **About this document** (the exchanges and scenarios counted, the spec's hash) and **Not counted**: calls recorded against another version of the spec, or by a client with no spec, which the command never mixes in.
@@ -703,11 +703,41 @@ The report makes one point from the files it is given. If the suite is cut into 
 
 **The overview** answers one question: does anything need attention? A run where nothing fails says so in one line, and stops there. A run with problems lists them under *Needs attention*, by cause (many scenarios failing for one reason are one row), by feature, or by group. A feature that failed before its scenarios ran (such as [AM2506](./error-codes.md#am2506)) is listed there as well, so a run that did not run never looks green. *About this run* holds the environment, the slowest scenarios and the step totals, collapsed.
 
-**The tree** has the groups and modules (with `--project`; each has [a page of its own](#groups-and-modules)), the features, their Rules, outlines with their Examples and rows, and the scenarios. It starts with what did not pass; *Show all* lists everything. Search, status and tag filters narrow it, and the arrow keys move through it.
+**The tree** has the groups and modules (with `--project`; each has [a page of its own](#groups-and-modules)), the features, their Rules, outlines with their Examples and rows, and the scenarios. It starts with what did not pass; *Show all* lists everything. Search, status, tag and group or module filters narrow it (see [Filters on the Features tab](#filters-on-the-features-tab)), and the arrow keys move through it.
 
 **On a phone** (a window 760 px wide or less), the overview stacks: the pass-rate ring, then the headline, then the trend. A row under *Needs attention* gives its name the full width, with the count and the bar under it. The tree leaves out each feature's tags and its small bar and keeps the counts, so a name stays readable. The *Features* tab is one column: tap a scenario (or a group, module or feature, for its page) to open it in place of the tree, and *Back to features*, or the browser's back gesture, returns to the tree where you left it; the chevron opens and closes a folder without leaving the list. With a keyboard there, the arrows move a highlight, Enter opens the row's page, and Space, → and ← open and close folders. The header's tabs scroll sideways, with the current one kept in view.
 
 **A scenario** is shown as Gherkin: the Background (a feature's or a Rule's) and the steps with their keywords, parameters, data tables and doc strings, then the hooks that ran before and after. A failed step shows its error, the stack trace, and where its step definition is. Attachments sit under the step that made them, and an HTTP exchange is shown as a request line (method, route, status, duration) that opens to its record and the transcript Autometa attached after it.
+
+### Filters on the Features tab
+
+The filter button beside the search box opens the filter bar: a chip for each status in the run, **Add a tag…**, and, when the report has [groups and modules](#groups-and-modules), **Any group or module**. The last two open a list with its own search box.
+
+**Add a tag…** lists each tag not yet chosen, the most used first, with the number of scenarios that carry it. Typing keeps the tags that contain what you typed, in any case: `smo` finds `@smoke`, and `owner:` finds `@owner:loans` and `@owner:members`. A chosen tag becomes a chip in the bar; press it to remove it. With several tags chosen, a scenario with any one of them is shown.
+
+**Any group or module** lists the project as a tree: each group, then its modules, one level in, and a module's own modules under it. A node shows its title, and its id beside it when the two differ:
+
+```text
+Any group or module
+City Library      library
+  Lending         library/loans
+    renewals      library/loans/renewals
+  members         library/members
+shop
+  basket          shop/basket
+```
+
+The search matches titles and ids, so `lend` and `library/lo` both find *Lending*. A match keeps the group or module it is under in the list, and the first match is the one Enter takes: for `renew`,
+
+```text
+City Library      library
+  Lending         library/loans
+    renewals      library/loans/renewals
+```
+
+Choosing a group or module shows its scenarios and those of everything under it. The button then says which one, by title, or by id when two share a title (`shop/orders` and `bakery/orders` are both `orders`). Open the list and choose **Any group or module** to lift the filter.
+
+With a keyboard, Enter, Space, ↓ or ↑ on either button opens its list with the search box focused. ↓ and ↑ move, Enter chooses, and Escape closes without a change; after Enter or Escape the focus is back on the button. Tab closes the list and moves on. A screen reader hears the number of matches as you type, and what a module is under.
 
 ### The seven statuses
 

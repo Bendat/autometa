@@ -333,6 +333,7 @@ export const GUIDE_DIR = join(repoRoot, "documentation", "website", "docs", "gui
  */
 export const DOCS_DIR = join(repoRoot, "documentation", "website", "docs");
 export const CHECKED_PAGES: readonly string[] = [
+  "how-to/assertions/domain-matchers.md",
   "how-to/checking/check-the-environment.md",
   "how-to/ci-and-reporting/build-a-report.md",
   "how-to/ci-and-reporting/github-actions.md",
@@ -361,6 +362,7 @@ export const LANDING_PAGES: readonly string[] = ["components/landing/panes.mdx"]
 
 /** The blocks of those pages that show code no example has: the page's path from the docs folder, `#`, the block's title. */
 export const CHECKED_FILE_NONE_ALLOWED: readonly string[] = [
+  "how-to/assertions/domain-matchers.md#src/steps/orders.steps.ts",
   "how-to/http-and-apis/technical-http-steps.md#a feature of your own",
   "how-to/running/jest.md#autometa.config.ts",
   "how-to/running/playwright.md#autometa.config.ts",

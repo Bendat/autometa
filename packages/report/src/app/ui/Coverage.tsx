@@ -140,36 +140,38 @@ function Hero({
                 ? "–"
                 : `${Math.round(statuses.percent)}%`}
             </Donut>
-            <ul class="cv-legend">
-              <li>
-                <i class="k cv-seen-bg" aria-hidden="true" />
-                <b>{statuses.covered}</b> of {statuses.total} declared statuses
-                seen
-              </li>
-              <li>
-                <i class="k cv-none-bg" aria-hidden="true" />
-                <b>{statuses.total - statuses.covered}</b> not seen
-              </li>
-              {findings > 0 && (
+            <div class="cv-legend-box">
+              <h4 class="cv-legend-h">Statuses</h4>
+              <ul class="cv-legend">
                 <li>
-                  <i class="k cv-warn-bg" aria-hidden="true" />
-                  <a
-                    href="#cv-findings"
-                    onClick={(event) => {
-                      event.preventDefault();
-                      (event.currentTarget as HTMLElement)
-                        .closest(".cv-spec")
-                        ?.querySelector(".cv-findings")
-                        ?.scrollIntoView({
-                          behavior: reducedMotion() ? "auto" : "smooth",
-                        });
-                    }}
-                  >
-                    <b>{findings}</b> seen but not in the spec
-                  </a>
+                  <i class="k cv-seen-bg" aria-hidden="true" />
+                  <b>{statuses.covered}</b> seen
                 </li>
-              )}
-            </ul>
+                <li>
+                  <i class="k cv-none-bg" aria-hidden="true" />
+                  <b>{statuses.total - statuses.covered}</b> not seen
+                </li>
+                {findings > 0 && (
+                  <li>
+                    <i class="k cv-warn-bg" aria-hidden="true" />
+                    <a
+                      href="#cv-findings"
+                      onClick={(event) => {
+                        event.preventDefault();
+                        (event.currentTarget as HTMLElement)
+                          .closest(".cv-spec")
+                          ?.querySelector(".cv-findings")
+                          ?.scrollIntoView({
+                            behavior: reducedMotion() ? "auto" : "smooth",
+                          });
+                      }}
+                    >
+                      <b>{findings}</b> not in the spec
+                    </a>
+                  </li>
+                )}
+              </ul>
+            </div>
           </div>
         </div>
       </div>
