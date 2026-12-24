@@ -1,5 +1,5 @@
 import { pollUntil } from "@autometa/assertions";
-import { guardRequest } from "./request-guard";
+import { guardRequest, isRefusedRequest } from "./request-guard";
 import { AutomationError } from "@autometa/errors";
 import { HTTPBuilderError } from "./builder-errors";
 import {
@@ -1891,7 +1891,8 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
         const raw = await this.transport
           .send(request, attemptOptions)
           .catch((cause) => {
-            throw new HTTPTransportError(request, cause);
+            // A redirect the request guard refused is the guard's error, as a refused first request is.
+            throw isRefusedRequest(cause) ? cause : new HTTPTransportError(request, cause);
           });
 
         received = raw.data;

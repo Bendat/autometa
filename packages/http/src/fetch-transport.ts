@@ -1,6 +1,7 @@
 import { HTTPBuilderError } from "./builder-errors";
 import type { HTTPRequest } from "./http-request";
 import { CREDENTIAL_HEADER_NAMES, maskingFor } from "./masking";
+import { guardRequest } from "./request-guard";
 import { MAX_REDIRECTS, REDIRECT_STATUSES, redirectMode, type RedirectHop, type RedirectMode } from "./redirects";
 import type { HTTPTransport } from "./transport";
 import type { HTTPAdditionalOptions, StatusCode } from "./types";
@@ -135,6 +136,8 @@ export function createFetchTransport(
         hops.push(hop);
         next(fetchOptions, response.status, url, target, request);
         url = target;
+        // A hop goes wherever the server said: a load refuses an origin it does not list before anything is sent there.
+        guardRequest(() => target, String(fetchOptions.method), first);
         response = await fetchImpl(url, fetchOptions);
       }
 

@@ -22,14 +22,22 @@ const ELSEWHERE_URL_VARIABLE = "PERF_TEST_ELSEWHERE";
 const packageDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const workRoot = join(packageDir, ".conformance", "perf-command");
 
-/** Counts what reaches it: the café on one loopback port, "elsewhere" on another. */
-const startServer = async (): Promise<{ server: Server; url: string; hits: () => number; agents: () => Set<string> }> => {
+/**
+ * Counts what reaches it: the café on one loopback port, "elsewhere" on another. `/moved` redirects to where `movedTo`
+ * says.
+ */
+const startServer = async (movedTo?: () => string): Promise<{ server: Server; url: string; hits: () => number; agents: () => Set<string> }> => {
   let hits = 0;
   // Node's fetch sends "user-agent: node"; undici's request() sends none: what each request came by.
   const agents = new Set<string>();
   const server = createServer((request, response) => {
     hits += 1;
     agents.add(request.headers["user-agent"] ?? "(none)");
+    if (request.url === "/moved" && movedTo) {
+      response.writeHead(302, { location: movedTo() });
+      response.end();
+      return;
+    }
     response.writeHead(200, { "content-type": "application/json" });
     response.end(JSON.stringify({ items: ["espresso"] }));
   });
@@ -77,6 +85,12 @@ When("I sometimes pay elsewhere", async ({ http, ensure }) => {
 When("I pay elsewhere", async ({ ensure }) => {
   ensure((await fetch(process.env.PERF_TEST_ELSEWHERE + "/pay")).status).toBe(200);
 });
+When("I order where the till has moved", async ({ http, ensure }) => {
+  ensure((await http.route("moved").get()).status).toBe(200);
+});
+When("I fetch where the till has moved", async ({ ensure }) => {
+  ensure((await fetch(process.env.PERF_TEST_CAFE + "/moved")).status).toBe(200);
+});
 Then("the café is closed", ({ ensure }) => {
   ensure("open").toBe("closed");
 });
@@ -100,7 +114,7 @@ describe("autometa perf", () => {
 
   beforeAll(async () => {
     rmSync(workRoot, { recursive: true, force: true });
-    cafe = await startServer();
+    cafe = await startServer(() => `${elsewhere.url}/pay`);
     elsewhere = await startServer();
   });
   afterAll(async () => {
@@ -361,6 +375,23 @@ export default defineConfig({
     const refusal = await refusalOf(perf());
     expect(refusal).toMatchObject({ code: AM3601, exitCode: 2 });
     expect(refusal?.message).toContain(`A request went to ${elsewhere.url}`);
+    expect(elsewhere.hits()).toBe(before);
+  });
+
+  it.each([
+    ["a client", "I order where the till has moved"],
+    ["a direct fetch", "I fetch where the till has moved"],
+  ])("refuses a redirect to an unlisted origin, from %s, before anything reaches it", { timeout: 60_000 }, async (_from, step) => {
+    project(`Feature: The café under load
+
+  @perf
+  Scenario: The till has moved
+    When ${step}
+`);
+    const before = elsewhere.hits();
+    const refusal = await refusalOf(perf());
+    expect(refusal).toMatchObject({ code: AM3601, exitCode: 2 });
+    expect(refusal?.message).toContain(`A request was redirected from ${cafe.url} to ${elsewhere.url}, which`);
     expect(elsewhere.hits()).toBe(before);
   });
 

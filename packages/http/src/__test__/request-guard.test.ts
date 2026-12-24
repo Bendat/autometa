@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 
+import { createFetchTransport, type FetchLike } from "../fetch-transport";
 import { HTTP } from "../http";
 import type { HTTPRequest } from "../http-request";
 import { installRequestGuard, type GuardedRequest } from "../request-guard";
@@ -66,5 +67,31 @@ describe("the request guard", () => {
 
     expect(sent).toHaveLength(3);
     expect(outer).toHaveLength(1);
+  });
+
+  it("is asked about each redirect's hop, with where the call began, and a refused hop is never sent", async () => {
+    const seen: GuardedRequest[] = [];
+    uninstall = installRequestGuard(onlyTheCafe(seen));
+    const asked: string[] = [];
+    const redirecting: FetchLike = (url) => {
+      asked.push(url);
+      const location = url.endsWith("/menu") ? "/today" : "https://elsewhere.example.test/today";
+      return Promise.resolve({ status: 307, statusText: "", headers: new Headers({ location }) });
+    };
+    const client = HTTP.create({ transport: createFetchTransport(redirecting) })
+      .url("http://127.0.0.1:4000")
+      .retry({ attempts: 2 });
+
+    const thrown = await client.route("menu").post().catch((error: unknown) => error);
+
+    // The guard's own error, not a transport failure, so nothing retries it.
+    expect(thrown).toBeInstanceOf(Error);
+    expect((thrown as Error).message).toBe("refused: https://elsewhere.example.test");
+    expect(asked).toEqual(["http://127.0.0.1:4000/menu", "http://127.0.0.1:4000/today"]);
+    expect(seen.map((request) => `${request.method} ${request.url.href} ${request.redirectedFrom?.href ?? "-"}`)).toEqual([
+      "POST http://127.0.0.1:4000/menu -",
+      "POST http://127.0.0.1:4000/today http://127.0.0.1:4000/menu",
+      "POST https://elsewhere.example.test/today http://127.0.0.1:4000/menu",
+    ]);
   });
 });

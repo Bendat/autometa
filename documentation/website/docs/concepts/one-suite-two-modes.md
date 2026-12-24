@@ -184,9 +184,9 @@ A load above its [limits](../reference/technical/configuration.md#perf) does not
 
 ### Only the hosts you list
 
-A load multiplies whatever the suite does: one wrong base URL becomes thousands of requests to a service that is not yours, or to a payment provider. So `perf.targets` lists where a load may go, with no default, not even the local machine. Each request is checked before it is sent, whether it comes from an Autometa HTTP client or a direct call to `fetch`, and one refusal [stops the load](../reference/technical/error-codes.md#am3601).
+A load multiplies whatever the suite does: one wrong base URL becomes thousands of requests to a service that is not yours, or to a payment provider. So `perf.targets` lists where a load may go, with no default, not even the local machine. Each request is checked before it is sent, whether it comes from an Autometa HTTP client or a direct call to `fetch`, and so is each redirect it follows, hop by hop. One refusal [stops the load](../reference/technical/error-codes.md#am3601).
 
-The check covers HTTP. A database driver, a message broker's client or a raw socket is not checked. Nor should you rely on it for where a redirect leads: list only targets whose redirects you know.
+The check covers requests through `fetch` and Autometa's HTTP clients, redirects included. It does not cover `node:http`, `node:https` or other clients that open sockets themselves, such as a database driver or a message broker's client. A client given a transport of your own that follows redirects itself is checked before it sends, not at the redirects it follows.
 
 ## What a load leaves behind
 
