@@ -1,5 +1,6 @@
 import { pollUntil } from "@autometa/assertions";
 import { AutomationError } from "@autometa/errors";
+import { keepTraceparent, parseTraceparent, sentTraceparent, startRequestTrace } from "@autometa/tracing";
 import { HTTPBuilderError } from "./builder-errors";
 import {
   HTTPError,
@@ -18,6 +19,7 @@ import { withholdCredentials, writtenBy } from "./origin-credentials";
 import { redirectMode, type RedirectHop, type RedirectMode } from "./redirects";
 import { releaseBody, whenBodyDone } from "./release-body";
 import { writeAsSent, writeMessage } from "./write-message";
+import { currentLedgerContext } from "./ledger/context";
 import { refuseDuringIntrospection } from "./introspection";
 import { HTTPRequest, HTTPRequestBuilder, pathOf, placeholdersIn, routeLimit } from "./http-request";
 import type { HeaderPrimitive, ParamValue } from "./http-request";
@@ -59,6 +61,8 @@ interface CallState {
   readonly spec: HttpSpec | undefined;
   /** Requests whose plugins have started: the attempts the call made. */
   attempt: number;
+  /** The trace of the requests sent so far, when they carried one. */
+  trace?: { readonly traceId: string; readonly sampled: boolean; readonly startMs: number; readonly spanIds: string[] };
   /** The most recent attempt, and the response it got, when one arrived. */
   last?: {
     request: HTTPRequest<unknown>;
@@ -182,6 +186,18 @@ export interface HTTPClientConfig {
    * @defaultValue false
    */
   keepCredentials?: boolean;
+  /**
+   * Sends W3C trace context with every request, so the services' spans join a trace this run knows: a `traceparent`
+   * header with one trace id for each attempt of a scenario and a span id for each request. `false` sends none, for a
+   * client that calls a third party. A `traceparent` you set on a request is sent as you wrote it.
+   *
+   * Default: what the config's `tracing.propagate` says, else no trace context.
+   *
+   * ```ts
+   * const vendor = http.with({ baseUrl: "https://vendor.example", tracing: false });
+   * ```
+   */
+  tracing?: boolean;
 }
 
 /**
@@ -338,7 +354,7 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
    * ```
    */
   with(options: HTTPWithOptions = {}) {
-    const { baseUrl, headers, timeout, retry, spec, signal, transport, redirects, mask, parseAs, keepCredentials } = options;
+    const { baseUrl, headers, timeout, retry, spec, signal, transport, redirects, mask, parseAs, keepCredentials, tracing } = options;
     const lifetimes = signal ? [...this.lifetimes, signal] : this.lifetimes;
     const layers = clientMaskLayers(mask);
     if (redirects !== undefined) {
@@ -371,6 +387,9 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
         }
         if (parseAs !== undefined) {
           meta.parseAs(parseAs);
+        }
+        if (tracing !== undefined) {
+          meta.tracing(tracing);
         }
       },
       {
@@ -1756,6 +1775,7 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
             options: last.options,
             exchange: { key: call.key, attempt: call.attempt, ...(call.spec ? { spec: call.spec } : {}) },
             error,
+            ...traceOfCall(call),
             ...(last.response ? { response: last.response } : {}),
           });
         }
@@ -1802,9 +1822,6 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
     const maxRetries = retryPolicy?.attempts ?? 0;
 
     for (let retriesUsed = 0; ; ) {
-      // `call.key` is the same for every attempt, so a plugin can tell the attempts of one call
-      // from two calls.
-      const exchange = { key: call.key, attempt: retriesUsed + 1, ...(call.spec ? { spec: call.spec } : {}) };
       const attemptBuilder = baseBuilder.clone();
       await attemptBuilder.resolveDynamicHeaders();
       // The send boundary of a message: the body, the headers and the record of them come from this one reading.
@@ -1858,6 +1875,27 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
         throw new HTTPTransportError(request, reason);
       }
 
+      // Before the plugins and hooks, so that one that signs the request signs the trace headers too.
+      const scenario = currentLedgerContext();
+      const traced = startRequestTrace({
+        enabled: meta.tracing,
+        scope: scenario?.attempt ?? scenario?.pickle,
+        call: call.key,
+        headers: request.headers,
+        overrides: sendable["headers"],
+        ...(scenario?.pickle?.name === undefined
+          ? {}
+          : { scenario: { name: scenario.pickle.name, ...(scenario.pickle.uri ? { uri: scenario.pickle.uri } : {}) } }),
+      });
+      // `call.key` is the same for every attempt, so a plugin can tell the attempts of one call
+      // from two calls.
+      const exchange = {
+        key: call.key,
+        attempt: retriesUsed + 1,
+        ...(call.spec ? { spec: call.spec } : {}),
+        ...(traced ? { trace: traced } : {}),
+      };
+
       const written = writtenBy(request, attemptOptions);
       const requestContext: HTTPRequestContext = {
         request,
@@ -1884,11 +1922,25 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
             callHeaders: sendable["headers"],
           });
         }
-        const raw = await this.transport
-          .send(request, attemptOptions)
-          .catch((cause) => {
-            throw new HTTPTransportError(request, cause);
-          });
+        // Read after every plugin and hook, so the record holds what the server gets.
+        const traceparent = traced ? sentTraceparent(request.headers, sendable["headers"]) : undefined;
+        const wire = traceparent === undefined ? undefined : parseTraceparent(traceparent);
+        if (wire) {
+          call.trace ??= { traceId: wire.traceId, sampled: wire.sampled, startMs: performance.timeOrigin + performance.now(), spanIds: [] };
+          call.trace.spanIds.push(wire.spanId);
+        }
+        // While it is being sent, an instrumentation of the suite's own cannot add a second `traceparent` under it.
+        const release = traceparent === undefined ? undefined : keepTraceparent(traceparent);
+        let raw;
+        try {
+          raw = await this.transport
+            .send(request, attemptOptions)
+            .catch((cause) => {
+              throw new HTTPTransportError(request, cause);
+            });
+        } finally {
+          release?.();
+        }
 
         received = raw.data;
         response = this.buildResponse(raw, request);
@@ -1984,6 +2036,7 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
         options: attemptOptions,
         response: settledResponse,
         exchange,
+        ...traceOfCall(call),
       });
       return settledResponse;
     }
@@ -2230,6 +2283,11 @@ function refuseUnfilledPlaceholders(request: HTTPRequest<unknown>) {
         `Call .path({ ${names.join(": ..., ")}: ... }) before the verb.`
     );
   }
+}
+
+/** The call's trace for `onSettled`, when its requests carried one: a copy, so a plugin keeps what it was given. */
+function traceOfCall(call: CallState): { trace?: NonNullable<CallState["trace"]> } {
+  return call.trace ? { trace: { ...call.trace, spanIds: [...call.trace.spanIds] } } : {};
 }
 
 /**

@@ -59,6 +59,7 @@
     "@autometa/messages": "workspace:*",
     "@autometa/project": "workspace:*",
     "@autometa/suite-tree": "workspace:*",
+    "@autometa/tracing": "workspace:*",
     "commander": "^11.1.0",
     "esbuild": "^0.28.2",
     "fast-glob": "^3.3.2",

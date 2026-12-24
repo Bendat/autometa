@@ -85,7 +85,8 @@
     "@autometa/assertions": "workspace:*",
     "@autometa/errors": "workspace:*",
     "@autometa/gherkin": "workspace:*",
-    "@autometa/status-codes": "workspace:*"
+    "@autometa/status-codes": "workspace:*",
+    "@autometa/tracing": "workspace:*"
   },
   "peerDependencies": {
     "@autometa/env": "workspace:*",

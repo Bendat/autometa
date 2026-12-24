@@ -1,8 +1,9 @@
 import type { ExecutorConfig } from "@autometa/config";
-import { loadEnvPool, registerEnvironmentSecrets, registerMaskNames, registerPoolSecrets } from "@autometa/env";
+import { loadEnvPool, registerEnvironmentSecrets, registerMaskNames, registerPoolSecrets, runIdentity } from "@autometa/env";
 import { startWorkerMessages, type WorkerMessages } from "@autometa/messages";
 import type { ViewLocation } from "@autometa/messages/view";
 import type { FeatureHost } from "@autometa/project/runtime";
+import { registerTracing } from "@autometa/tracing";
 
 import { createCliRuntime, type ReportSink, type RuntimeSession } from "../cli-runtime";
 import { failedBeforeRun } from "../failed-before-run";
@@ -132,6 +133,7 @@ export function runWorker(channel: WorkerChannel, processUptimeMs: () => number)
     if (executorConfig.reporting?.mask) {
       registerMaskNames(executorConfig.reporting.mask);
     }
+    registerTracing(executorConfig.tracing, { runId: runIdentity().id });
     const locations = new Map<string, ViewLocation>();
     definitionLocations = locations;
     const created = createCliRuntime({

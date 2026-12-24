@@ -268,7 +268,7 @@ export function ledgerPlugin(): HTTPPlugin {
     // The call as a whole, once: after the last attempt, with the response that arrived (if one
     // did) and the number of attempts. `onResponse` and `onError` also fire for attempts that are
     // then retried, or before a later plugin throws, so they cannot say when the call is over.
-    async onSettled({ request, options, exchange, response, error }: HTTPSettledContext) {
+    async onSettled({ request, options, exchange, response, error, trace }: HTTPSettledContext) {
       const begun = started.get(exchange.key);
       if (begun === undefined) {
         return;
@@ -315,6 +315,7 @@ export function ledgerPlugin(): HTTPPlugin {
           : {}),
         ...(redirects.length > 0 ? { redirects } : {}),
         ...(revealed ? { revealed } : {}),
+        ...(trace ? { trace } : {}),
       };
       begun.slot.record = record;
       begun.slot.path = requestPathname(request);

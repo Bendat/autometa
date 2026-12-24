@@ -52,6 +52,7 @@
   },
   "devDependencies": {
     "@autometa/config": "workspace:*",
+    "@autometa/http": "workspace:*",
     "@autometa/suite-tree": "workspace:*",
     "@types/node": "^18.11.18",
     "eslint": "^8.37.0",

@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import { Command, InvalidArgumentError } from "commander";
 import { composeTagExpression, NO_EXCLUDE_ENV_VAR } from "@autometa/config";
 import { loadEnvPool, registerEnvironmentSecrets, registerMaskNames, registerPoolSecrets } from "@autometa/env";
+import { registerTracing } from "@autometa/tracing";
 import {
   ProjectError,
   checkUnknownKeys,
@@ -437,7 +438,10 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
 
   // AM2537: the run's id is made here, before anything starts, so the Messages stream, the workers and a native runner's
   // processes name the run the same way (`run.id` in a suite).
-  beginRunIdentity();
+  const run = beginRunIdentity();
+
+  // `tracing`: the headers the HTTP client adds, for requests made outside a feature too (a run hook's).
+  registerTracing(executorConfig.tracing, { runId: run.id });
 
   // AM1012: an unsupported or empty --format stops the run here, whatever runner follows.
   const formatSpecs = parseFormatSpecs(options.formats ?? []);

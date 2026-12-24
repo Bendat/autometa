@@ -432,6 +432,51 @@ export interface LoggingInput {
   groupSteps?: boolean | undefined;
 }
 
+/** The `tracing` block. */
+export interface TracingInput {
+  /**
+   * Send a W3C `traceparent` header on every request the `@autometa/http` client makes, one trace for each attempt of a
+   * scenario, so your services' traces can be found from the run. Default: `false`. A client's own `tracing: false` wins
+   * over it, and `tracing: true` turns it on for that client alone.
+   *
+   * @example
+   * tracing: { propagate: true }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#tracing-keys
+   */
+  propagate?: boolean | undefined;
+  /**
+   * The share of attempts whose `traceparent` asks your services to keep the trace (its sampled flag), from 0 to 1.
+   * Default: `1`, every attempt, which under load is as much tracing as your services have traffic.
+   *
+   * @example
+   * tracing: { propagate: true, sample: 0.1 }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#tracing-keys
+   */
+  sample?: number | undefined;
+  /**
+   * Also send a W3C `baggage` header naming the run and the scenario, for your services to copy onto their spans and
+   * logs. It leaves your test process, so it is sent only when asked. Default: `false`.
+   *
+   * @example
+   * tracing: { propagate: true, baggage: true }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#tracing-keys
+   */
+  baggage?: boolean | undefined;
+  /**
+   * Where your tracing backend shows a trace: an `http` or `https` URL holding `{traceId}`. Autometa Report links each
+   * exchange and scenario to it. Default: unset, so the report shows the trace ids without a link.
+   *
+   * @example
+   * tracing: { propagate: true, link: "https://traces.example/trace/{traceId}" }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#tracing-keys
+   */
+  link?: string | undefined;
+}
+
 /** The `reporting.terminal` block. */
 export interface TerminalInput {
   /**
@@ -773,6 +818,16 @@ export interface ExecutorConfigInput {
    * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#reporting-keys
    */
   reporting?: ReportingInput | undefined;
+  /**
+   * Distributed tracing: the headers the HTTP client adds so a run's requests can be followed into your services.
+   * Default: unset, so no header is added.
+   *
+   * @example
+   * tracing: { propagate: true, link: "https://traces.example/trace/{traceId}" }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#tracing-keys
+   */
+  tracing?: TracingInput | undefined;
   /**
    * The OpenAPI specs of the project, which `autometa generate openapi` writes typed code for. Default: unset.
    *

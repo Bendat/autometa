@@ -68,6 +68,7 @@ const PINNED_SUBPATHS: Readonly<Record<string, readonly string[]>> = {
   "@autometa/suite-tree": [".", "./internal"],
   "@autometa/test-builder": ["."],
   "@autometa/testrail-cucumber": ["."],
+  "@autometa/tracing": ["."],
   "@autometa/types": ["."],
   "@autometa/vitest-executor": ["."],
   "@autometa/vitest-plugins": ["."],

@@ -53,6 +53,12 @@ export class MetaConfig implements SchemaConfig, HTTPHooks {
   streamResponse = false;
   /** Milliseconds before an attempt is aborted; `undefined` for no timeout. */
   timeoutMs: number | undefined = undefined;
+  /**
+   * Whether requests carry trace context. It wins over the config's `tracing.propagate`.
+   *
+   * Default: `undefined`, so the config decides.
+   */
+  tracing?: boolean;
 
   constructor(init?: Partial<MetaConfig>) {
     Object.assign(this, init);
@@ -71,6 +77,7 @@ export class MetaConfigBuilder {
   private retryOptionsValue: HTTPRetryOptions | undefined;
   private streamResponseValue = false;
   private timeoutMsValue: number | undefined;
+  private tracingValue: boolean | undefined;
 
   /** Replaces every setting of this builder with a copy of the other's. */
   merge(builder: MetaConfigBuilder) {
@@ -86,6 +93,7 @@ export class MetaConfigBuilder {
       : undefined;
     this.streamResponseValue = builder.streamResponseValue;
     this.timeoutMsValue = builder.timeoutMsValue;
+    this.tracingValue = builder.tracingValue;
     return this;
   }
 
@@ -183,6 +191,12 @@ export class MetaConfigBuilder {
     return this;
   }
 
+  /** Sets whether requests carry trace context; `undefined` leaves it to the config. */
+  tracing(value: boolean | undefined) {
+    this.tracingValue = value;
+    return this;
+  }
+
   /** Returns a `MetaConfig` copy of the settings. */
   build() {
     const retry = this.retryOptionsValue
@@ -200,6 +214,7 @@ export class MetaConfigBuilder {
       ...(retry ? { retry } : {}),
       streamResponse: this.streamResponseValue,
       timeoutMs: this.timeoutMsValue,
+      ...(this.tracingValue === undefined ? {} : { tracing: this.tracingValue }),
     });
   }
 
@@ -214,6 +229,7 @@ export class MetaConfigBuilder {
       .retry(this.retryOptionsValue ?? null)
       .streamResponse(this.streamResponseValue)
       .timeout(this.timeoutMsValue)
+      .tracing(this.tracingValue)
       .setOnBeforeSend(this.onBeforeSendHooks)
       .setOnAfterReceive(this.onAfterReceiveHooks);
   }

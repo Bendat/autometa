@@ -9,7 +9,7 @@ import { sharedState } from "@autometa/errors";
 
 /** The part of the executor's attachment context the ledger reads. */
 export interface LedgerContext {
-  readonly pickle?: object & { readonly id: string };
+  readonly pickle?: object & { readonly id: string; readonly name?: string; readonly uri?: string };
   /** One object for each attempt of the scenario (a retry or a repetition shares the pickle but not this). Absent from a runner that has none. */
   readonly attempt?: object;
   readonly step?: { readonly id: string; readonly keyword: string; readonly text: string };

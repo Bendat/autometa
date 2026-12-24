@@ -65,6 +65,8 @@ export interface HttpExchangeRecord {
     /** Lower case. */
     readonly header: readonly string[];
   };
+  /** The trace of the call, when its requests carried a `traceparent`. */
+  readonly trace?: HttpExchangeTrace;
   /** The step the call was made from. Absent for a call made in a hook. */
   readonly step?: {
     readonly id: string;
@@ -97,6 +99,18 @@ export interface HttpExchangeRecord {
     readonly query?: readonly string[];
     readonly fields?: readonly string[];
   };
+}
+
+/** Where a call is in its trace: what its requests' `traceparent` headers said. */
+export interface HttpExchangeTrace {
+  /** 32 hex digits, shared by every request of one attempt of a scenario. */
+  readonly traceId: string;
+  /** The span id of each request sent, in order: one for each attempt. */
+  readonly spanIds: readonly string[];
+  /** The sampled flag of the requests. */
+  readonly sampled: boolean;
+  /** When the first of them was sent, in milliseconds since the epoch. */
+  readonly startMs: number;
 }
 
 /** One redirect hop in a record (see {@link HttpExchangeRecord.redirects}). */
@@ -177,6 +191,16 @@ export const HTTP_EXCHANGE_SCHEMA = {
     revealed: {
       type: "object",
       properties: { headers: nameList, query: nameList, fields: nameList },
+    },
+    trace: {
+      type: "object",
+      required: ["traceId", "spanIds", "sampled", "startMs"],
+      properties: {
+        traceId: { type: "string", pattern: "^[0-9a-f]{32}$" },
+        spanIds: { type: "array", items: { type: "string", pattern: "^[0-9a-f]{16}$" }, minItems: 1 },
+        sampled: { type: "boolean" },
+        startMs: { type: "number", minimum: 0 },
+      },
     },
   },
 } as const;

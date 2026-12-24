@@ -283,6 +283,11 @@ const mergeExecutorConfig = (
     result.reporting = mergeReporting(result.reporting, override.reporting);
   }
 
+  if (override.tracing !== undefined) {
+    // By key: a profile changes what it names and keeps the rest.
+    result.tracing = { ...result.tracing, ...override.tracing };
+  }
+
   if (override.openapi !== undefined) {
     result.openapi = mergeOpenApi(result.openapi, override.openapi);
   }
@@ -1154,6 +1159,7 @@ const cloneConfig = (config: ExecutorConfig): ExecutorConfig => ({
   builder: config.builder ? cloneBuilder(config.builder) : undefined,
   logging: config.logging ? cloneLogging(config.logging) : undefined,
   reporting: config.reporting ? cloneReporting(config.reporting) : undefined,
+  tracing: config.tracing ? { ...config.tracing } : undefined,
   openapi: config.openapi ? cloneOpenApi(config.openapi) : undefined,
   env: config.env ? structuredClone(config.env) : undefined,
 });

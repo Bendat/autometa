@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 
-import { loadEnvPool, registerEnvironmentSecrets, registerMaskNames, registerPoolSecrets, type MaskNames } from "@autometa/env";
+import { loadEnvPool, registerEnvironmentSecrets, registerMaskNames, registerPoolSecrets, runIdentity, type MaskNames } from "@autometa/env";
 import { parseGherkin, type SimpleFeature } from "@autometa/gherkin";
+import { registerTracing, type TracingConfig } from "@autometa/tracing";
 
 import { AM1015, AM2108, AM2506, ProjectError } from "../diagnostics";
 import { recordProjectRoot, type ProjectRootState } from "../project-root";
@@ -214,7 +215,11 @@ const openapiSpecsOf = (project: ProjectHandle): ProjectRootState["openapiSpecs"
  * the project's resolved config, so a worker has them without a second channel. A config that lists none reads no file.
  */
 const registerRedactedNames = (project: ProjectHandle): void => {
-  const config = project.model.config.data as { reporting?: { redact?: readonly string[]; mask?: MaskNames } } | undefined;
+  const config = project.model.config.data as
+    | { reporting?: { redact?: readonly string[]; mask?: MaskNames }; tracing?: TracingConfig }
+    | undefined;
+  // `tracing`: the headers the HTTP client adds. Registered even when the config has none, so another project's setting goes.
+  registerTracing(config?.tracing, { runId: runIdentity().id });
   // `reporting.mask` names headers, query parameters and JSON fields (never values): the HTTP client masks them in every exchange.
   if (config?.reporting?.mask) {
     registerMaskNames(config.reporting.mask);

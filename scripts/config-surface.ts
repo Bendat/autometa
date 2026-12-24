@@ -193,7 +193,7 @@ export function collectExamples(surface: readonly SurfaceEntry[], keys?: ConfigK
 
 /** Keys an example may start with that are written beside `default`, not inside it. */
 const DEFINITION_KEYS = new Set(["default", "environments", "environment"]);
-const SUITE_KEYS = new Set(["runner", "test", "roots", "modules", "events", "builder", "logging", "reporting", "openapi", "env"]);
+const SUITE_KEYS = new Set(["runner", "test", "roots", "modules", "events", "builder", "logging", "reporting", "tracing", "openapi", "env"]);
 
 const PRELUDE = `import { defineConfig } from "@autometa/autometa/config";\n`;
 const ROOTS = `roots: { features: ["features"], steps: ["src/suite.ts"] }`;

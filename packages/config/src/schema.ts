@@ -185,6 +185,27 @@ export const ReporterSchema = z
   })
   .optional();
 
+/** An `http` or `https` URL holding `{traceId}`: what `tracing.link` takes. */
+const isTraceLink = (value: string): boolean => /^https?:\/\/[^\s]+$/i.test(value) && value.includes("{traceId}");
+
+export const TracingSchema = z
+  .object({
+    propagate: z.boolean().optional(),
+    sample: z
+      .number()
+      .min(0, "tracing.sample takes a share between 0 and 1, such as 0.1 for one attempt in ten.")
+      .max(1, "tracing.sample takes a share between 0 and 1, such as 0.1 for one attempt in ten.")
+      .optional(),
+    baggage: z.boolean().optional(),
+    link: z
+      .string()
+      .refine(isTraceLink, {
+        message: 'tracing.link takes an http or https URL holding {traceId}, such as "https://traces.example/trace/{traceId}".',
+      })
+      .optional(),
+  })
+  .optional();
+
 /** A display title: what the report and the CLI show for a group or module (D-183). Never empty. */
 const TitleSchema = z.string().min(1, "a title must not be empty");
 
@@ -340,6 +361,7 @@ export const ExecutorConfigSchema = z.object({
   builder: BuilderConfigSchema.optional(),
   logging: LoggingSchema.optional(),
   reporting: ReporterSchema.optional(),
+  tracing: TracingSchema.optional(),
   openapi: OpenApiSchema.optional(),
   env: EnvConfigSchema.optional(),
 }).superRefine((value, ctx) => {
@@ -404,6 +426,7 @@ export const PartialExecutorConfigSchema = z.object({
   builder: BuilderConfigSchema.optional(),
   logging: LoggingSchema.optional(),
   reporting: ReporterSchema.optional(),
+  tracing: TracingSchema.optional(),
   openapi: PartialOpenApiSchema.optional(),
   env: EnvConfigSchema.optional(),
 });

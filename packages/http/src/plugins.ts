@@ -1,5 +1,6 @@
 import type { HTTPRequest } from "./http-request";
 import type { HTTPResponse } from "./http-response";
+import type { HttpExchangeTrace } from "./ledger/record";
 import type { HttpSpec } from "./spec";
 import type { HTTPAdditionalOptions } from "./types";
 
@@ -17,7 +18,25 @@ export interface HTTPExchangeInfo {
   readonly attempt: number;
   /** The OpenAPI spec the client was given (`HTTP.create({ spec })`, `withSpec`), when it has one. */
   readonly spec?: HttpSpec;
+  /**
+   * Where this attempt is in its trace, when the request is traced (`tracing: true`, or the config's
+   * `tracing.propagate`): the ids of the `traceparent` it carries.
+   */
+  readonly trace?: HTTPRequestTrace;
 }
+
+/** The trace ids one request carries. */
+export interface HTTPRequestTrace {
+  /** 32 hex digits, shared by every request of one attempt of a scenario. */
+  readonly traceId: string;
+  /** 16 hex digits, this request's own: the server's spans name it as their parent. */
+  readonly spanId: string;
+  /** The sampled flag: whether the services are asked to record the request. */
+  readonly sampled: boolean;
+}
+
+/** The trace of a whole call: every attempt it sent. The ledger records it as it is. */
+export type HTTPCallTrace = HttpExchangeTrace;
 
 /** What a plugin's `onRequest` is given, before an attempt is sent. Changing it changes what is sent. */
 export interface HTTPRequestContext<TOptions = HTTPAdditionalOptions> {
@@ -90,6 +109,8 @@ export interface HTTPSettledContext<TOptions = HTTPAdditionalOptions> {
   response?: HTTPResponse<unknown>;
   /** Present when the call failed, with the error the caller receives. */
   error?: unknown;
+  /** The trace of the call, when its requests carried one. */
+  trace?: HTTPCallTrace;
 }
 
 /**

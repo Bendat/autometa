@@ -52,6 +52,9 @@
       "path": "../status-codes/tsconfig.types.json"
     },
     {
+      "path": "../tracing/tsconfig.types.json"
+    },
+    {
       "path": "../env/tsconfig.types.json"
     },
     {
