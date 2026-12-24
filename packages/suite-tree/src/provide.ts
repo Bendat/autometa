@@ -388,7 +388,7 @@ export const providerOf = (value: unknown): Provider | undefined => {
 };
 
 const OPTION_KEYS: readonly string[] = ["deps", "scope"];
-const SCOPES: readonly string[] = ["run", "worker", "feature", "scenario"];
+const SCOPES: readonly string[] = ["run", "worker", "vu", "feature", "scenario"];
 
 function optionsOf(call: string, options: unknown): { deps?: unknown; scope?: unknown } {
   if (options === undefined) {

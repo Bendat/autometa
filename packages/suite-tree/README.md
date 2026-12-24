@@ -41,7 +41,7 @@ export const { Given, When, Then } = cafe;
 Slices 1 to 4 of the plan: nodes, steps and hooks on them, parameter types, table and doc-string types, matchers and
 facets, **state** (`slot<T>()`, `response<T>(phrase)`, `world.state`, `state.has(name)` and the handles
 `node.state.x.get()` and `.set(value)`), **fixtures** (`fixtures({ fixture, override, packageFixture, layers })`, read
-as `app.name`, with the scopes `run`, `worker`, `feature` and `scenario`, created on first read and torn down with
+as `app.name`, with the scopes `run`, `worker`, `vu` (one virtual user of a load), `feature` and `scenario`, created on first read and torn down with
 their scope), and **the executor that runs a tree**. A project written this way runs on the standalone runtime, Vitest,
 Jest and Playwright with no adapter of its own. A step receives its parameters and then a world (`ensure`, `is`,
 `log`, `attach`, `skip`, `signal`, `cleanup`, `scenario`, `step`, and `table` and `docString` when the step declares them); the hooks are `Before`,

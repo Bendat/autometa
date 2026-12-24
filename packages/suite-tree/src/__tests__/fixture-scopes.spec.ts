@@ -20,6 +20,7 @@ type Stores = Record<Scope, ScopeStore>;
 const storesOf = (names: Partial<Record<Scope, string>> = {}): Stores => ({
   run: new ScopeStore("run", names.run ?? "the run"),
   worker: new ScopeStore("worker", names.worker ?? "the worker"),
+  vu: new ScopeStore("vu", names.vu ?? "the virtual user"),
   feature: new ScopeStore("feature", names.feature ?? "the feature"),
   scenario: new ScopeStore("scenario", names.scenario ?? "the scenario"),
 });

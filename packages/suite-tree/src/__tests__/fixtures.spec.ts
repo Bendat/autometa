@@ -89,7 +89,7 @@ describe("the fixtures slot", () => {
     expect(failure(() => fixture(5 as never)).code).toBe("AM2502");
     expect(failure(() => packageFixture("x" as never)).code).toBe("AM2502");
     expect(failure(() => override(null as never)).code).toBe("AM2502");
-    expect(failure(() => fixture(() => 1, { scope: "global" as never })).message).toContain("run, worker, feature, scenario");
+    expect(failure(() => fixture(() => 1, { scope: "global" as never })).message).toContain("run, worker, vu, feature, scenario");
     expect(failure(() => fixture(() => 1, {} as never)).code).toBe("AM2502");
   });
 });

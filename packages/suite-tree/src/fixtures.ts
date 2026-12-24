@@ -27,13 +27,23 @@ import type {
   Spec,
 } from "./types";
 
-export const SCOPES: readonly Scope[] = ["run", "worker", "feature", "scenario"];
+export const SCOPES: readonly Scope[] = ["run", "worker", "vu", "feature", "scenario"];
 
-/** Widest first: a fixture may read the ones at or above its own rank. */
-const RANK: Readonly<Record<Scope, number>> = { run: 0, worker: 1, feature: 2, scenario: 3 };
+/**
+ * What something of each scope may read (D-69): its own scope and the wider ones, as `AtLeastAsWide` says in the types.
+ * `vu` and `feature` cannot read each other: a virtual user's fixtures outlive a feature file, and a feature file's are
+ * shared by every user (PF15).
+ */
+const READABLE: Readonly<Record<Scope, readonly Scope[]>> = {
+  run: ["run"],
+  worker: ["run", "worker"],
+  vu: ["run", "worker", "vu"],
+  feature: ["run", "worker", "feature"],
+  scenario: SCOPES,
+};
 
 /** True when a fixture of scope `fixture` may be read by something of scope `reader`: the same scope or a wider one (D-69). */
-export const wideEnough = (fixture: Scope, reader: Scope): boolean => RANK[fixture] <= RANK[reader];
+export const wideEnough = (fixture: Scope, reader: Scope): boolean => READABLE[reader].includes(fixture);
 
 /** Playwright's fixtures on the world (D-191): reserved on every host, so a suite can move to Playwright. */
 const PLAYWRIGHT_MEMBERS: ReadonlySet<string> = new Set(["page", "context", "request", "browserName"]);
@@ -184,8 +194,9 @@ function factoryOf(call: string, factory: unknown): (world: never) => unknown {
 }
 
 /**
- * A fixture with a scope: `run` (once per run), `worker` (once per worker), `feature` (once per feature file) or
- * `scenario`, the default for a plain factory (D-69). The factory receives the world of that scope, and returns the
+ * A fixture with a scope: `run` (once per run), `worker` (once per worker), `vu` (once per virtual user of a load, and
+ * once per worker on every other run), `feature` (once per feature file) or `scenario`, the default for a plain factory
+ * (D-69). The factory receives the world of that scope, and returns the
  * value, or a promise of it. It is called on first read, and its value is shared by everything in the scope.
  *
  * ```ts

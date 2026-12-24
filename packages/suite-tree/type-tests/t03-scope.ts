@@ -132,6 +132,81 @@ g.module('narrowed-to-worker', { fixtures({ override }) { return { perRun: overr
 const sameScope = g.module('same-scope', { fixtures({ override }) { return { perWorker: override(() => 30, { scope: 'worker' }) }; } });
 type _same = Assert<Equal<typeof sameScope['~spec']['app']['perWorker']['scope'], 'worker'>>;
 
+// ---- `vu`, one virtual user of a load (PF15): wider than a scenario, narrower than the worker, and apart from a feature
+const users = g.module('users', {
+  fixtures({ fixture }) {
+    return {
+      session: fixture(async () => connect('session'), { scope: 'vu' }),
+      // a vu fixture reads the run and worker fixtures, and has `unique`
+      wide: fixture(({ app, unique }) => [app.perRun, app.perWorker, unique.id()] as const, { scope: 'vu' }),
+    };
+  },
+});
+type _vu = Assert<Equal<typeof users['~spec']['app']['session']['scope'], 'vu'>>;
+type _vuOut = Assert<Equal<typeof users['~spec']['app']['session']['out'], Db>>;
+users.module('vu-read-by-scenario', { fixtures() { return { reads: ({ app }) => app.session }; } });
+users.module('vu-read-by-vu', { fixtures({ fixture }) { return { again: fixture(({ app }): Db => app.session, { scope: 'vu' }) }; } });
+users.Before(({ app }) => { const db: Db = app.session; void db; });
+users.module('worker-reads-vu', {
+  fixtures({ fixture }) {
+    return {
+      // @ts-expect-error  a worker fixture cannot read a vu one: a worker has many users
+      bad: fixture(({ app }): Db => app.session, { scope: 'worker' }),
+    };
+  },
+});
+users.module('feature-reads-vu', {
+  fixtures({ fixture }) {
+    return {
+      // @ts-expect-error  a feature fixture cannot read a vu one: every user shares it
+      bad: fixture(({ app }): Db => app.session, { scope: 'feature' }),
+    };
+  },
+});
+users.module('vu-reads-feature', {
+  fixtures({ fixture }) {
+    return {
+      // @ts-expect-error  a vu fixture cannot read a feature one: a user outlives the feature file
+      bad: fixture(({ app }): number => app.perFeature, { scope: 'vu' }),
+    };
+  },
+});
+users.module('vu-reads-scenario', {
+  fixtures({ fixture }) {
+    return {
+      // @ts-expect-error  a vu fixture cannot read a scenario one
+      bad: fixture(({ app }): number => app.perScenario, { scope: 'vu' }),
+    };
+  },
+});
+users.module('vu-has-no-state', {
+  fixtures({ fixture }) {
+    return {
+      // @ts-expect-error  state exists only inside a scenario: not on a vu fixture's world
+      bad: fixture(({ state }) => state, { scope: 'vu' }),
+    };
+  },
+});
+users.BeforeAll(({ app }) => {
+  // @ts-expect-error  session is a vu fixture: not available in a worker hook
+  const db: Db = app.session;
+  void db;
+});
+users.BeforeFeature(({ app }) => {
+  // @ts-expect-error  nor in a feature hook
+  const db: Db = app.session;
+  void db;
+});
+// D-73: an override may widen to vu from a scenario, and from vu to the worker; never from worker or feature to vu
+g.module('widened-to-vu', { fixtures({ override }) { return { perScenario: override(() => 10, { scope: 'vu' }) }; } });
+users.module('widened-from-vu', { fixtures({ override }) { return { session: override(() => connect('x'), { scope: 'worker' }) }; } });
+// @ts-expect-error  fixture perWorker is worker-scoped: override(...) may widen the scope, never narrow it
+g.module('worker-narrowed-to-vu', { fixtures({ override }) { return { perWorker: override(() => 30, { scope: 'vu' }) }; } });
+// @ts-expect-error  fixture perFeature is feature-scoped: vu is not wider
+g.module('feature-moved-to-vu', { fixtures({ override }) { return { perFeature: override(() => 20, { scope: 'vu' }) }; } });
+// @ts-expect-error  fixture session is vu-scoped: feature is not wider
+users.module('vu-moved-to-feature', { fixtures({ override }) { return { session: override(() => connect('x'), { scope: 'feature' }) }; } });
+
 // ---- not proven by the types: see suite-tree.md ("what is runtime-only")
 // A fixture that depends on another fixture declared in the SAME node: the factory's world is the parent's, so the
 // sibling is not on it. (The same limit applies to a node's own state, matchers and parameter types.)
