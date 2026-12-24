@@ -48,8 +48,11 @@ export interface TreeBrought {
   readonly facets: Readonly<Record<string, unknown>>;
 }
 
-/** A scope, as the suite tree names it. `run` is the widest, `scenario` the narrowest (D-69). */
-export type TreeScope = "run" | "worker" | "feature" | "scenario";
+/**
+ * A scope, as the suite tree names it. `run` is the widest, `scenario` the narrowest (D-69). `vu`, a virtual user of a
+ * load, and `feature` are each narrower than `worker`, and neither is wider than the other.
+ */
+export type TreeScope = "run" | "worker" | "vu" | "feature" | "scenario";
 
 /** A read a fixture's factory or a process hook's handler makes of a narrower fixture, as the suite tree found it in the text (D-99). */
 export interface TreeNarrowerRead {

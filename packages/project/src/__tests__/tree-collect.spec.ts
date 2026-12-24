@@ -526,6 +526,32 @@ export const shop = root.group("shop", {
     expect(warnings[0]?.message).toContain("fails with AM2513 when it runs");
   });
 
+  it("warns when a vu fixture and a feature fixture read each other's scope, saying why (AM2531)", async () => {
+    const dir = project({
+      "autometa.config.ts": CONFIG,
+      "suite.ts": SUITE,
+      "groups/shop/node.ts": `import { root } from "../../suite";
+
+export const shop = root.group("shop", {
+  fixtures: ({ fixture, layers }) =>
+    layers(
+      { session: fixture(() => "session", { scope: "vu" }), board: fixture(() => "board", { scope: "feature" }) },
+      {
+        cart: fixture(({ app }) => "cart of " + app.board, { scope: "vu" }),
+        sign: fixture(({ app }) => "sign for " + app.session, { scope: "feature" }),
+      }
+    ),
+});
+`,
+    });
+    const model = resolveLoadedProject(await load(dir));
+    const messages = model.diagnostics.filter((diagnostic) => diagnostic.code === AM2531).map((diagnostic) => diagnostic.message);
+    expect(messages).toHaveLength(2);
+    expect(messages[0]).toContain('"cart" of "shop" (vu-scoped) appears to read the fixture "board", which is feature-scoped.');
+    expect(messages[1]).toContain('"sign" of "shop" (feature-scoped) appears to read the fixture "session", which is vu-scoped.');
+    expect(messages[1]).toContain("A feature-scoped fixture is shared by every virtual user");
+  });
+
   it("does not warn for a fixture or hook that reads a fixture of its own scope or a wider one (AM2531)", async () => {
     const dir = project({
       "autometa.config.ts": CONFIG,

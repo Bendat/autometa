@@ -17,6 +17,7 @@ import { toProjectPath, type LiveDefinitions } from "../run/live";
 import type { RunHook, RunStep } from "../run/types";
 import type {
   TreeHookRegistration,
+  TreeNarrowerRead,
   TreeNodeMeta,
   TreeRegistry,
   TreeSourceRef,
@@ -157,6 +158,12 @@ const keysOfRequirement = (requirement: unknown, depth = 0): string[] => {
  * AM2504's message. It names the folder the node's steps are in, when the node registered any (the tree does not record
  * where a node was declared), and suggests `modules.discover`, which declares every group folder at once (D-174, PF-11).
  */
+/** Why a fixture or hook cannot read what AM2531 found it naming. A feature's is not narrower than a virtual user's (PF15). */
+const scopeRule = (reader: "fixture" | "hook", { readerScope, fixtureScope }: TreeNarrowerRead): string =>
+  readerScope === "feature" && fixtureScope === "vu"
+    ? `A feature-scoped ${reader} is shared by every virtual user, so it cannot read one user's`
+    : `A ${readerScope}-scoped ${reader} can read only fixtures of its own scope or a wider one`;
+
 const undeclaredNodeMessage = (meta: TreeNodeMeta, id: string, registry: TreeRegistry, root: string): string => {
   const kind = meta.kind === "group" ? "group" : "module";
   const file = registry.registrations.find((registration) => registration.node === id && registration.source?.file !== undefined)?.source?.file;
@@ -244,7 +251,7 @@ export const collectTreeDefinitions = (
             severity: "warning",
             message:
               `The fixture "${fixture.name}" of "${id}" (${read.readerScope}-scoped) appears to read the fixture "${read.fixture}", which is ${read.fixtureScope}-scoped. ` +
-              `A ${read.readerScope}-scoped fixture can read only fixtures of its own scope or a wider one, so the read fails with AM2513 when it runs.`,
+              `${scopeRule("fixture", read)}, so the read fails with AM2513 when it runs.`,
             node: id,
           });
         }
@@ -285,7 +292,7 @@ export const collectTreeDefinitions = (
         severity: "warning",
         message:
           `The ${registration.hook} hook of "${registration.node}" (${read.readerScope}-scoped) appears to read the fixture "${read.fixture}", which is ${read.fixtureScope}-scoped. ` +
-          `A ${read.readerScope}-scoped hook can read only fixtures of its own scope or a wider one, so the read fails with AM2513 when it runs.`,
+          `${scopeRule("hook", read)}, so the read fails with AM2513 when it runs.`,
         node: registration.node,
       });
     }
