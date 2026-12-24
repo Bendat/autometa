@@ -15,6 +15,7 @@ import { loadExecutorConfig } from "../loaders/config";
 import { registerFeatures } from "../runtime/standalone-features";
 import { serializeError } from "../runtime/workers/protocol";
 import { createLoadRuntime, loadScenarioId, type LoadScenario } from "./load-runtime";
+import { periodPlanOf } from "./periods";
 import { PERF_PROTOCOL_VERSION, type LoadMainMessage, type LoadWorkerInit, type LoadWorkerMessage } from "./pool-protocol";
 import { runLoad } from "./run-load";
 import { stepDefinitionsOf } from "./step-definitions";
@@ -91,6 +92,8 @@ export function runLoadWorker(channel: LoadWorkerChannel): void {
       throw loadFailure.error;
     }
     const found = load.scenarios();
+    // Each worker reads the periods from its own config, as the main process does: nothing about them is sent.
+    const periods = periodPlanOf(perf);
     const mix = mixOf(init, init.mix, found);
     const loadGroups = init.loadGroups?.map((group) => ({ ...group, mix: mixOf(init, group.mix, found) }));
 
@@ -111,6 +114,7 @@ export function runLoadWorker(channel: LoadWorkerChannel): void {
         load,
         ...(loadGroups ? { groups: loadGroups } : { mix, ...(init.model ? { model: init.model } : {}), warmUpMs: init.warmUpMs, offsetMs: init.offsetMs }),
         seed: init.seed,
+        ...(periods ? { periods } : {}),
         ...(init.limitMs !== undefined ? { limitMs: init.limitMs } : {}),
         smoke: false,
         signal: stop.signal,

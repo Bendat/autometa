@@ -137,6 +137,7 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
     iterations,
     seed: options.seed,
     stopped: false,
+    clockMs: elapsed(),
     groups: groups.map((group) => ({
       name: group.name,
       scenarios: group.mix.map(({ scenario }) => scenario),

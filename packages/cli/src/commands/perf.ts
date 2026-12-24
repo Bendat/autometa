@@ -34,6 +34,7 @@ import { createLoadRuntime, loadScenarioId } from "../perf/load-runtime";
 import { startLoadStream, type LoadStream } from "../perf/load-stream";
 import { loadSummaryOf } from "../perf/load-summary";
 import { describeModel, formatDuration, resolveLoadModel, type ModelOverrides } from "../perf/model";
+import { periodHeaderLine, periodPlanOf, resolveLoadPeriods } from "../perf/periods";
 import { liveLine, type LiveGroup } from "../perf/live-line";
 import { DEFAULT_GROUP, DEFAULT_SEED, runLoad, type LoadModel, type RanLoad } from "../perf/run-load";
 import { registerLoadSecrets } from "../perf/secrets";
@@ -164,6 +165,9 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
   const warmUpMs = single?.warmUpMs ?? 0;
   // PF36: what the model asks was checked above; a load with no length of its own is stopped there as it runs.
   const limitMs = (plan ?? (single as NonNullable<typeof single>)).limits.durationMs;
+  // Periods (PF53) are refused here, before anything is loaded or sent.
+  const periods = resolveLoadPeriods(perf.periods, plan ? plan.endMs : plannedEndOf(warmUpMs, model));
+  const periodPlan = periodPlanOf(perf);
   const users = models.reduce((sum, each) => sum + mostWorkers(each), 0);
   const seed = options.seed ?? DEFAULT_SEED;
   const workers = options.workers ?? perf.workers ?? 1;
@@ -217,17 +221,23 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
   checkThresholdNames(perf.thresholds, {
     scenarios: mix.map(({ scenario }) => ({ fullName: scenario.fullName, ...(scenario.uri ? { uri: scenario.uri } : {}) })),
     steps: stepExpressionsOf(registered.plans),
+    periods: periods.map((period) => period.name),
   });
 
   write(`Load: the "${environment}" environment, against ${perf.targets.join(", ")}`);
+  const writePeriods = (): void => {
+    if (periods.length > 0) write(periodHeaderLine(periods));
+  };
   if (groups && plan) {
     for (const line of groupHeaderLines(groups)) write(line);
+    writePeriods();
     write(groupLimitsLine(plan));
   } else if (single) {
     write(`Model: ${describeModel(single.model)}`);
     if (single.warmUpMs > 0) {
       write(`Warm-up: ${formatDuration(single.warmUpMs)} of the model, unmeasured`);
     }
+    writePeriods();
     const { limits } = single;
     write(`Limits: ${limits.vus} virtual users, ${limits.rate} a second, ${formatDuration(limits.durationMs)}`);
   }
@@ -279,7 +289,7 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
   // A bound with stopOnFail is checked once a second on the figures so far, past its delay, and stops the load once it
   // has failed on every check for its hold (D-207).
   let stoppedBy: StoppingThreshold | undefined;
-  const stopping = createStopCheck(perf.thresholds);
+  const stopping = createStopCheck(perf.thresholds, periods);
   const watch = stopsOnFail(perf.thresholds)
     ? {
         everyMs: THRESHOLD_CHECK_MS,
@@ -341,6 +351,7 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
       limitMs,
       signal: stop.signal,
       definitionOf: stepDefinitionsOf(registered.plans),
+      ...(periodPlan ? { periods: periodPlan } : {}),
       ...(watch ? { watch } : {}),
       onTick: tickLive,
       ...(stream ? { onPhase: (phase: string) => stream?.record(phase !== "warm-up" && phase !== "load") } : {}),
@@ -421,7 +432,7 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
           "so not every iteration ran."
       );
     }
-    const results = evaluateThresholds(perf.thresholds, outcome);
+    const results = evaluateThresholds(perf.thresholds, outcome, periods);
     write("");
     for (const line of thresholdLines(results)) write(line);
     const passed =
@@ -445,6 +456,7 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
           scenarios: group.mix.map(({ scenario }) => loadScenarioId(scenario)),
         })),
         thresholds: results,
+        periods,
         workers,
         ...(lostWorker
           ? { stoppedBy: { worker: lostWorker.worker, error: redact(lostWorker.error.message) } }
@@ -485,6 +497,12 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
     await agent?.close();
   }
 }
+
+/** When a load with one model is due to end, on its clock (warm-up, then the model), when the model says. */
+const plannedEndOf = (warmUpMs: number, model: LoadModel): number | undefined => {
+  const { plannedMs } = plannedOf(model);
+  return plannedMs === undefined ? undefined : warmUpMs + plannedMs;
+};
 
 /** A load's planned length, for the live line: a closed model's duration, an open model's stages. */
 const plannedOf = (model: LoadModel): { plannedMs?: number } => {

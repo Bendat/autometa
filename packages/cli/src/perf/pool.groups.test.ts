@@ -5,6 +5,8 @@ import { EventEmitter } from "node:events";
 
 import { describe, expect, it } from "vitest";
 
+import { LatencyHistogram } from "./histogram";
+import type { LoadFigures } from "./measurements";
 import { runPooledLoad, type PoolGroup } from "./pool";
 import type { LoadMainMessage, LoadWorkerInit } from "./pool-protocol";
 
@@ -29,7 +31,8 @@ const groups: readonly PoolGroup[] = [
 const standIns = (
   spansOf: (init: LoadWorkerInit) => readonly { name: string; startMs: number; endMs: number }[],
   runsForMs = 0,
-  cut: (init: LoadWorkerInit) => boolean = () => false
+  cut: (init: LoadWorkerInit) => boolean = () => false,
+  measured: (init: LoadWorkerInit) => Partial<LoadFigures> = () => ({})
 ) => {
   const inits: LoadWorkerInit[] = [];
   const start = (): ChildProcess => {
@@ -46,7 +49,7 @@ const standIns = (
           queueMicrotask(() => child.emit("message", { type: "ready", version: message.version }));
         } else if (message.type === "start") {
           setTimeout(() => {
-            const figures = { scenarios: [], steps: [], operations: [], errors: {}, unattributed: 0 };
+            const figures = { scenarios: [], steps: [], operations: [], errors: {}, unattributed: 0, ...measured(own as LoadWorkerInit) };
             const spans = spansOf(own as LoadWorkerInit).map((span) => ({ ...span, scenarios: [] }));
             const limited = cut(own as LoadWorkerInit) ? { cutAtLimit: true as const } : {};
             child.emit("message", { type: "done", done: { figures, iterations: 1, groups: spans, ...limited } });
@@ -145,5 +148,44 @@ describe("a load with groups over workers (PF49)", () => {
     expect(outcome.cutAtLimit).toBe(true);
     const whole = standIns(() => []);
     expect(await runPooledLoad({ workers: 1, init, model, seed: 1, start: whole.start })).not.toHaveProperty("cutAtLimit");
+  });
+});
+
+describe("a load's periods over workers (PF54)", () => {
+  const latency = (ms: number) => {
+    const histogram = new LatencyHistogram();
+    histogram.record(ms);
+    return histogram.toJSON();
+  };
+
+  it("adds each worker's figures period by period", async () => {
+    const workers = standIns(() => [], 0, () => false, (own) => ({
+      periods: [
+        {
+          name: "quiet",
+          scenarios: [{ scenario: "Search the menu", latency: latency(own.number * 100), errors: own.number - 1 }],
+          steps: [],
+          operations: [{ key: "searchMenu", latency: latency(own.number * 10), errors: 0 }],
+          dropped: own.number,
+        },
+      ],
+    }));
+    const outcome = await runPooledLoad({ workers: 2, init, groups, seed: 1, start: workers.start });
+    const [quiet] = outcome.figures.periods ?? [];
+    expect(quiet?.scenarios).toHaveLength(1);
+    expect(quiet?.scenarios[0]).toMatchObject({ errors: 1, latency: { count: 2, min: 100, max: 200 } });
+    expect(quiet?.operations[0]).toMatchObject({ key: "searchMenu", latency: { count: 2, sum: 30 } });
+    expect(quiet?.dropped).toBe(3);
+  });
+
+  it("says how far the load's clock has got, so a period's bounds are checked while it is open", async () => {
+    const workers = standIns(() => [], 150);
+    const seen: (number | undefined)[] = [];
+    const check = (soFar: { clockMs?: number }) => seen.push(soFar.clockMs);
+    await runPooledLoad({ workers: 1, init, groups, seed: 1, start: workers.start, watch: { everyMs: 50, check } });
+    expect(seen.length).toBeGreaterThan(0);
+    // From the start, not from when measuring began.
+    expect(seen[0]).toBeGreaterThan(20);
+    expect(seen).toEqual([...seen].sort((a, b) => (a as number) - (b as number)));
   });
 });

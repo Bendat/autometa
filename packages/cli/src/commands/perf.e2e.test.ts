@@ -653,6 +653,92 @@ export default defineConfig({
     });
   });
 
+  describe("a load with periods (D-220)", () => {
+    const feature = `Feature: The café under load
+
+  @perf @search
+  Scenario: Search the menu
+    When I read the menu
+
+  @perf @feed
+  Scenario: Take the new prices
+    When I read the menu
+`;
+    const periods = (to: string) => `{
+      "search alone": { from: "0s", to: "1s", baseline: true },
+      "under the feed": { from: "1s", to: "${to}" },
+    }`;
+    const perfBlock = (to = "3s") => `{
+      targets: [process.env.PERF_TEST_CAFE as string],
+      groups: {
+        search: { select: "@search", model: { kind: "closed", vus: 2, duration: "3s", pacing: "100ms" } },
+        feed: { select: "@feed", startAt: "1s", model: { kind: "open", rate: 10, duration: "1s", maxVus: 2 } },
+      },
+      periods: ${periods(to)},
+      thresholds: {
+        run: { errorRate: "< 1%" },
+        periods: {
+          "under the feed": {
+            scenarios: { "The café under load › Search the menu": { p95: "< 30s" } },
+            operations: { "When I read the menu › GET": { p95: "< 0.001ms" } },
+          },
+        },
+      },
+    }`;
+
+    it("says its periods, keeps each one's figures over two workers, and judges a period's thresholds on them", { timeout: 120_000 }, async () => {
+      project(feature, perfBlock());
+      const { exitCode } = await perf({ workers: 2, formats: ["json:reports/load.json"] });
+      expect(exitCode).toBe(8);
+      expect(lines).toContain("Periods: search alone 0:00-0:01 (baseline) · under the feed 0:01-0:03");
+      expect(lines.some((line) => /^ {2}✓ scenario ".*Search the menu" p95 < 30s in under the feed {2}\(.+\)$/u.test(line))).toBe(true);
+      expect(lines.some((line) => /^ {2}✗ operation "When I read the menu › GET" p95 < 0\.001ms in under the feed {2}\([\d.]+ ms\)$/u.test(line))).toBe(true);
+      const record = JSON.parse(readFileSync(join(dir, "reports/load.json"), "utf8")) as LoadSummaryRecord;
+      expect(validateRecord(LOAD_SUMMARY_SCHEMA, record)).toEqual([]);
+      expect(record.periods?.map(({ name, fromMs, toMs, baseline }) => [name, fromMs, toMs, baseline])).toEqual([
+        ["search alone", 0, 1000, true],
+        ["under the feed", 1000, 3000, undefined],
+      ]);
+      const [alone, under] = record.periods ?? [];
+      const idOf = (name: string) => {
+        const found = record.scenarios.find((each) => each.scenario.endsWith(name));
+        return `${found?.uri}#${found?.scenario}`;
+      };
+      // The feed had not started in the first period.
+      expect(alone?.scenarios.map((each) => each.id)).toEqual([idOf("Search the menu")]);
+      expect(under?.scenarios.map((each) => each.id).sort()).toEqual([idOf("Search the menu"), idOf("Take the new prices")].sort());
+      // The two periods cover the load, so they add to its iterations. A group is measured from when it got going, a
+      // few ms into the load: what a user starts in that sliver past the last period's end is in neither.
+      const counted = [alone, under].flatMap((period) => period?.scenarios ?? []).reduce((sum, each) => sum + each.latency.count, 0);
+      expect(counted).toBeLessThanOrEqual(record.iterations);
+      expect(counted).toBeGreaterThanOrEqual(record.iterations - 2);
+      for (const period of [alone, under]) {
+        expect(period?.operations).toEqual([
+          expect.objectContaining({ key: "When I read the menu › GET", errors: 0 }),
+        ]);
+      }
+      expect(record.thresholds.map((each) => [each.period, each.target, each.passed])).toEqual([
+        [undefined, "run", true],
+        ["under the feed", "scenario", true],
+        ["under the feed", "operation", false],
+      ]);
+    });
+
+    it("says its periods on a dry run, and refuses one past the load's end before sending (AM3611)", { timeout: 60_000 }, async () => {
+      project(feature, perfBlock());
+      const before = cafe.hits();
+      expect((await perf({ dryRun: true })).exitCode).toBe(0);
+      expect(lines).toContain("Periods: search alone 0:00-0:01 (baseline) · under the feed 0:01-0:03");
+      dir = join(workRoot, `project-${++counter}`);
+      process.env.AUTOMETA_CACHE_DIR = join(dir, ".cache");
+      project(feature, perfBlock("4s"));
+      const refusal = await refusalOf(perf());
+      expect(refusal).toMatchObject({ code: "AM3611", exitCode: 2 });
+      expect(refusal?.message).toContain('perf.periods "under the feed" closes at 4s');
+      expect(cafe.hits()).toBe(before);
+    });
+  });
+
   describe("the duration ceiling on a load that counts iterations (PF36)", () => {
     const feature = `Feature: The café under load
 

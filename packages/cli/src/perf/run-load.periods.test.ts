@@ -151,6 +151,14 @@ describe("what a load keeps by period (PF54)", () => {
     ]);
   });
 
+  it("says how far the load's clock has got, so a period's bounds are checked while it is open", async () => {
+    const seen: (number | undefined)[] = [];
+    const watch = { everyMs: 500, check: (soFar: RanLoad) => void seen.push(soFar.clockMs) };
+    await run({ mix: menu, model: { kind: "closed", vus: 1, durationMs: 1000, pacingMs: 100 }, warmUpMs: 1000, watch });
+    // Checked while measuring, on the clock that ran through the warm-up: half a second measured is 1.5 s in.
+    expect(seen).toEqual([1500, 2000]);
+  });
+
   it("keeps no periods when the load declares none", async () => {
     const outcome = await run({ mix: menu, model: open(500, 2) });
     expect(outcome.figures).not.toHaveProperty("periods");
