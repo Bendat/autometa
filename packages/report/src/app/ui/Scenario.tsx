@@ -298,7 +298,7 @@ function Group({
       }
       summary={
         <>
-          {tally(items, noun)}
+          {tally(items, noun)}{" "}
           <span class="num">{fmtMs(sumMs(items))}</span>
         </>
       }

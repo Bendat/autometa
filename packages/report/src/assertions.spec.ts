@@ -119,4 +119,10 @@ describe("a scenario's steps", () => {
     const hook = document.querySelector(".step.hook");
     expect(hook?.querySelector(".as-count")?.textContent?.trim()).toBe("1 assertion");
   });
+
+  it("keeps a space between a hook group's tally and its time, for text readers", async () => {
+    const document = await open(withRecords([]));
+    const group = [...document.querySelectorAll<HTMLElement>(".disc-btn")].find((each) => each.textContent?.includes("Before hooks"));
+    expect(group?.querySelector(".disc-sum")?.textContent).toMatch(/passed \S/u);
+  });
 });
