@@ -220,6 +220,7 @@ const sidebars = {
     "concepts/how-autometa-decides-what-runs",
     "concepts/lifecycle-and-scopes",
     "concepts/hosts",
+    "concepts/one-suite-two-modes",
     "concepts/how-ensure-works",
     "concepts/diagnostics-and-failures",
     {
