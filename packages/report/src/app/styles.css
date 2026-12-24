@@ -3392,6 +3392,11 @@ button.ld-row:hover {
   padding-top: 8px;
   padding-bottom: 8px;
 }
+/* The Periods card opens on its rows, not on a disclosure's button, so it takes the room that button would. */
+.ld .ld-periods {
+  padding-top: 18px;
+  padding-bottom: 12px;
+}
 .ld-scroll {
   overflow-x: auto;
   max-width: 100%;

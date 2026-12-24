@@ -54,6 +54,7 @@ import {
   type Place,
   type Verdict,
 } from "../load-summary.js";
+import { periodsOf } from "../load-periods.js";
 import { nodeOfFile, within } from "../../model/project.js";
 import { nodeOptions, pickedText } from "../picker.js";
 import { hasGroups, run } from "../state.js";
@@ -399,6 +400,7 @@ function StoppedCard({ record }: { record: LoadSummaryRecord }) {
       <h2 class="ld-eyebrow t-failed">Stopped by stopOnFail</h2>
       <p>
         {by.target === "run" ? "Whole run" : by.name} <code>{by.metric}</code> {by.bound}
+        {by.period !== undefined && ` in ${by.period}`}
       </p>
       {outcome && (
         <p class="ld-figure">
@@ -422,6 +424,45 @@ function StoppedCard({ record }: { record: LoadSummaryRecord }) {
           </p>
         </div>
       )}
+    </section>
+  );
+}
+
+// ---- periods ------------------------------------------------------------------------------------------
+
+/** What each period measured (PF56): a row a target, compared with the baseline when one is declared. */
+function Periods({ record }: { record: LoadSummaryRecord }) {
+  const card = periodsOf(record);
+  if (!card) return null;
+  return (
+    <section class="sheet ld-sec ld-periods" aria-label="Periods">
+      <h2 class="ld-eyebrow muted">Periods</h2>
+      <p class="note">{card.line}</p>
+      <FoldList
+        items={card.rows}
+        more={(hidden) => `${hidden} more compared`}
+        render={(row, at) => (
+          <Row
+            key={at}
+            mark={<StatusMark status={row.failed ? "failed" : "unknown"} size={14} label={false} />}
+            chips={row.chip ? [row.chip] : []}
+            name={row.name}
+            mono={row.mono}
+            path={row.path}
+            figures={<span class={row.failed ? "t-failed" : undefined}>{row.figures}</span>}
+          >
+            {row.others.length > 0 && (
+              <ul class="row-callers">
+                {row.others.map((other) => (
+                  <li key={other.path} class="note">
+                    {other.path} · {other.figures}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Row>
+        )}
+      />
     </section>
   );
 }
@@ -460,7 +501,10 @@ function ThresholdTable({ record }: { record: LoadSummaryRecord }) {
                 </td>
                 <td>
                   {outcome.target}
-                  <div class="note">{MEASURES[outcome.target]}</div>
+                  <div class="note">
+                    {MEASURES[outcome.target]}
+                    {outcome.period !== undefined && ` · in ${outcome.period}`}
+                  </div>
                 </td>
                 <th scope="row">
                   <span class={outcome.target === "operation" ? "mono" : undefined}>
@@ -1327,6 +1371,7 @@ function Panel({ record }: { record: LoadSummaryRecord }) {
       />
       <StoppedCard record={record} />
       {lead && !stoppedTheLoad(record, lead) && <FailCard record={record} outcome={lead} jump={jump} />}
+      <Periods record={record} />
       <Scenarios record={record} listing={listing} change={change} />
       <Errors record={record} />
       <Details record={record} />

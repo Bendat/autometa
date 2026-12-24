@@ -17,6 +17,7 @@ import {
   stepFiguresOf,
   type StepRun,
 } from "./__tests__/load-summary.js";
+import { ALONE, UNDER, cafeWithPeriods, periodOf } from "./__tests__/load-periods.js";
 import { openReport } from "./__tests__/open.js";
 import { verdictOf } from "./app/load-summary.js";
 import type { ReportDocument } from "./__tests__/open.js";
@@ -1045,5 +1046,100 @@ describe("a load the duration limit stopped (PF36)", () => {
     // Every group counting: what they plan together.
     const both = { ...limited(), groups: [counted, { ...counted, name: "orders" }], iterations: 1 };
     expect(verdictOf(both).headline).toBe("Stopped at the 15m limit · 1 of 2,000 iterations");
+  });
+});
+
+describe("a load with periods (D-220)", () => {
+  /** The labels of the page's cards, in order. */
+  const cards = (document: ReportDocument): string[] =>
+    all(document, ".ov.ld > section").map((card) => card.getAttribute("aria-label") ?? "");
+  const rowsOf = (document: ReportDocument): HTMLElement[] =>
+    all(document, 'section[aria-label="Periods"] li.lg-row');
+  const cellsOf = (row: HTMLElement): (string | null | undefined)[] =>
+    [".row-name", ".row-path", ".row-figures"].map((each) => row.querySelector(each)?.textContent);
+
+  it("draws the Periods card after the verdict and the lead, the worst change first", async () => {
+    const document = await open(cafeWithPeriods());
+    expect(cards(document).slice(0, 4)).toEqual(["Load verdict", "Threshold failed", "Periods", "Scenarios"]);
+    expect(section(document, "Periods")?.textContent).toContain(
+      "Café alone 0:00-1:00 (baseline) · Under the feed 1:30-6:00"
+    );
+    expect(rowsOf(document).map((row) => row.querySelector(".row-name")?.textContent)).toEqual([
+      "listMenu",
+      "Order a coffee",
+      "createOrder",
+      "Read the menu",
+    ]);
+    expect(cellsOf(must(rowsOf(document)[0]))).toEqual([
+      "listMenu",
+      "Request · Café alone → Under the feed",
+      "p95 120 ms → 480 ms (×4.0)",
+    ]);
+    // Four times as slow is data; only the row past a period's bound is red.
+    expect(rowsOf(document).map((row) => row.querySelector(".t-failed") !== null)).toEqual([false, false, true, false]);
+    expect(rowsOf(document)[2]?.querySelector(".chip.fail")?.textContent).toBe("Failed · request p95 240 ms");
+    // The verdict's sentence keeps its fixed form, and the gate row says the period.
+    expect(section(document, "Load verdict")?.textContent).toContain("1 of 3 thresholds failed: a request's p95.");
+    expect(section(document, "Load verdict")?.textContent).toContain(`Request · in Under the feed`);
+  });
+
+  it("shows five rows, then the rest behind a fold", async () => {
+    const operations = ["a", "b", "c", "d", "e", "f", "g"];
+    const figures = (slower: number) => Object.fromEntries(operations.map((key, at) => [key, 100 + at * slower]));
+    const document = await open(
+      cafeWithPeriods({
+        periods: [
+          periodOf(ALONE, 0, 60_000, { baseline: true, operations: figures(0) }),
+          periodOf(UNDER, 90_000, 360_000, { operations: figures(10) }),
+        ],
+        thresholds: [],
+      })
+    );
+    expect(rowsOf(document)).toHaveLength(5);
+    expect(rowsOf(document)[0]?.querySelector(".row-name")?.textContent).toBe("g");
+    await press(document, "2 more compared");
+    expect(rowsOf(document)).toHaveLength(7);
+  });
+
+  it("sets each period side by side when none is the baseline, and lists the other comparisons under a row", async () => {
+    const side = await open(
+      cafeWithPeriods({
+        periods: [
+          periodOf(ALONE, 0, 60_000, { operations: { listMenu: 120 } }),
+          periodOf(UNDER, 90_000, 360_000, { operations: { listMenu: 480 } }),
+        ],
+        thresholds: [],
+      })
+    );
+    expect(cellsOf(must(rowsOf(side)[0]))).toEqual(["listMenu", "Request", "Café alone p95 120 ms · Under the feed p95 480 ms"]);
+    const three = await open(
+      cafeWithPeriods({
+        periods: [
+          periodOf(ALONE, 0, 60_000, { baseline: true, operations: { listMenu: 100 } }),
+          periodOf("Lunch", 60_000, 90_000, { operations: { listMenu: 150 } }),
+          periodOf(UNDER, 90_000, 360_000, { operations: { listMenu: 400 } }),
+        ],
+        thresholds: [],
+      })
+    );
+    expect(rowsOf(three)[0]?.querySelector(".row-more")?.textContent).toBe("Café alone → Lunch · p95 100 ms → 150 ms (×1.5)");
+  });
+
+  it("draws no Periods card without periods", async () => {
+    expect(section(await open(), "Periods")).toBeUndefined();
+  });
+
+  it("says the period of the bound that stopped the load, and in the table of thresholds", async () => {
+    const document = await open(
+      cafeWithPeriods({
+        stopped: true,
+        stoppedBy: { target: "operation", name: "createOrder", metric: "p95", bound: "< 230ms", comparison: "<", figure: 230, period: UNDER, failingMs: 1000 },
+      })
+    );
+    expect(section(document, "Stopped by stopOnFail")?.textContent).toContain("createOrder p95 < 230ms in Under the feed");
+    await press(document, "Run details");
+    await press(document, "All thresholds");
+    const targets = all(document, 'section[aria-label="Run details"] tbody td:nth-child(2)').map((cell) => cell.textContent);
+    expect(targets).toContain("operationthe request, as the client timed it · in Under the feed");
   });
 });

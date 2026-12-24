@@ -212,7 +212,7 @@ const nameOf = (record: LoadSummaryRecord, scenario: string): string => scenario
  * Whether a threshold names this thing: by name, and for a scenario by its feature file too when both say one, so two
  * scenarios of one name in two features are never confused (AM3609).
  */
-const namesIt = (outcome: LoadThresholdOutcome, name: string | undefined, uri?: string): boolean =>
+export const namesIt = (outcome: LoadThresholdOutcome, name: string | undefined, uri?: string): boolean =>
   name !== undefined &&
   outcome.name === name &&
   (outcome.target !== "scenario" || outcome.uri === undefined || uri === undefined || outcome.uri === uri);
@@ -262,6 +262,9 @@ const LEVEL: Record<LoadThresholdOutcome["target"], string> = {
   operation: "request",
 };
 
+/** `in <period>` for a period's threshold (D-220), or nothing: what says which figures it was judged on. */
+const inPeriod = (outcome: LoadThresholdOutcome): string => (outcome.period === undefined ? "" : ` in ${outcome.period}`);
+
 /** A failed threshold as a chip: `Failed · step p95 1.55 s`; its name and bound go in `detail`, never in the chip. */
 export const failedChip = (outcome: LoadThresholdOutcome): Flag =>
   flagOf({
@@ -269,7 +272,7 @@ export const failedChip = (outcome: LoadThresholdOutcome): Flag =>
     kind: "Failed",
     measure: `${LEVEL[outcome.target]} ${outcome.metric}`,
     figure: outcome.measured === undefined ? "not measured" : formatFigure(outcome.metric, outcome.measured),
-    detail: `${outcome.target === "run" ? "The run" : outcome.name ?? ""} ${againstBound(outcome)}`.trim(),
+    detail: `${outcome.target === "run" ? "The run" : outcome.name ?? ""} ${againstBound(outcome)}${inPeriod(outcome)}`.trim(),
   });
 
 /**
@@ -461,7 +464,7 @@ const rateOf = (model: Extract<Model, { kind: "open" }>): { top: number; steady:
 };
 
 /** A moment of the load's clock as `m:ss`: `1:05`. */
-const moment = (ms: number): string => {
+export const moment = (ms: number): string => {
   const seconds = Math.floor(ms / 1000);
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 };
@@ -626,7 +629,8 @@ export const stoppedTheLoad = (record: LoadSummaryRecord, outcome: LoadThreshold
     by.target === outcome.target &&
     by.name === outcome.name &&
     by.metric === outcome.metric &&
-    by.bound === outcome.bound
+    by.bound === outcome.bound &&
+    by.period === outcome.period
   );
 };
 
@@ -736,7 +740,7 @@ export interface Gate {
   readonly flags: readonly Flag[];
 }
 
-const LEVEL_WORD: Record<LoadThresholdOutcome["target"], string> = {
+export const LEVEL_WORD: Record<LoadThresholdOutcome["target"], string> = {
   run: "Run",
   scenario: "Scenario",
   step: "Step",
@@ -780,14 +784,15 @@ function gateRow(record: LoadSummaryRecord, outcome: LoadThresholdOutcome): Gate
           kind: "Held",
           measure: `${LEVEL[outcome.target]} ${outcome.metric}`,
           figure: outcome.measured === undefined ? "not measured" : formatFigure(outcome.metric, outcome.measured),
-          detail: `${outcome.name ?? "The run"} ${againstBound(outcome)}`,
+          detail: `${outcome.name ?? "The run"} ${againstBound(outcome)}${inPeriod(outcome)}`,
         }
       : failedChip(outcome),
     name: step ? stepName(step) : outcome.name ?? "Whole run",
     mono: outcome.target === "operation",
-    path: step
-      ? `${LEVEL_WORD.step} in ${step.scenario} · ${MEASURES.step}`
-      : `${levelOf(record, outcome)} · ${MEASURES[outcome.target]}`,
+    // A period's threshold says its period where another says what it measures (D-220).
+    path: `${step ? `${LEVEL_WORD.step} in ${step.scenario}` : levelOf(record, outcome)} · ${
+      outcome.period === undefined ? MEASURES[step ? "step" : outcome.target] : `in ${outcome.period}`
+    }`,
     against: `against ${outcome.bound}`,
     ...(outcome.passed ? {} : { over: overText(outcome) }),
     place: placeOf(record, outcome),
@@ -899,7 +904,10 @@ export function statOf(histogram: LoadHistogram, scale: HistogramScale, metric: 
   return histogram.count > 0 ? histogram.sum / histogram.count : undefined;
 }
 
-/** The time threshold a chart draws: an upper bound on this scenario, or on this step definition. */
+/**
+ * The time threshold a chart draws: an upper bound on this scenario, or on this step definition. Never a period's: a
+ * chart is of the whole load's figures.
+ */
 export const chartBound = (
   record: LoadSummaryRecord,
   target: "scenario" | "step",
@@ -909,6 +917,7 @@ export const chartBound = (
   const bounds = record.thresholds.filter(
     (outcome) =>
       outcome.target === target &&
+      outcome.period === undefined &&
       namesIt(outcome, name, uri) &&
       metricKind(outcome.metric) === "time" &&
       (outcome.comparison === "<" || outcome.comparison === "<=")
@@ -973,7 +982,7 @@ const within = (value: number, max: number): number => (max > 0 ? Math.min(100, 
 
 const stepPlace = (step: Step): Place => ({ scenario: scenarioIdOf(step), step: step.index });
 
-const stepName = (step: Step): string => `${step.keyword} ${step.text}`;
+export const stepName = (step: Step): string => `${step.keyword} ${step.text}`;
 
 /** The thresholds on the operations a step calls, as evidence. */
 const requestThresholds = (record: LoadSummaryRecord, step: Step) =>
@@ -1043,7 +1052,7 @@ function stepLead(record: LoadSummaryRecord, outcome: LoadThresholdOutcome, step
   const items = requests.map((each): Evidence => {
     const max = Math.max(each.figure, each.measured ?? 0) * 1.06;
     return {
-      path: `Request threshold · ${each.passed ? "passed" : "failed"}`,
+      path: `Request threshold · ${each.passed ? "passed" : "failed"}${inPeriod(each)}`,
       text: `${each.name} ${each.metric}`,
       mono: true,
       figure: measuredOf(each),
@@ -1056,7 +1065,7 @@ function stepLead(record: LoadSummaryRecord, outcome: LoadThresholdOutcome, step
   });
   const passing =
     requests.length > 0 && requests.every((each) => each.passed)
-      ? `, and its request thresholds pass: ${requests.map((each) => `${each.name} ${againstBound(each)}`).join("; ")}`
+      ? `, and its request thresholds pass: ${requests.map((each) => `${each.name} ${againstBound(each)}${inPeriod(each)}`).join("; ")}`
       : "";
   return {
     name: stepName(step),
@@ -1179,10 +1188,11 @@ function operationLead(record: LoadSummaryRecord, outcome: LoadThresholdOutcome)
       ...(operation
         ? [
             {
-              title: "The request, over the whole run",
+              title: outcome.period === undefined ? "The request, over the whole run" : `The request, in ${outcome.period}`,
               items: [
                 {
-                  path: outcomes,
+                  // The record counts what each call ended with over the whole run only.
+                  path: outcome.period === undefined ? outcomes : undefined,
                   text: name,
                   mono: true,
                   figure: measuredOf(outcome),
@@ -1218,10 +1228,14 @@ export function leadOf(record: LoadSummaryRecord, outcome: LoadThresholdOutcome)
           groups: metricKind(outcome.metric) === "percentage" || metricKind(outcome.metric) === "count" ? errorEvidence(record) : [],
         };
   const over = overText(outcome);
-  const note = [over ? `${over}.` : "", body.note].filter(Boolean).join(" ");
+  // A period's figure is its own; the record breaks time down for the whole run only.
+  const periodNote =
+    outcome.period === undefined ? "" : `Judged on ${outcome.period}; the breakdown below is of the whole run.`;
+  const note = [over ? `${over}.` : "", periodNote, body.note].filter(Boolean).join(" ");
   const max = Math.max(figure, measured ?? 0) * 1.06;
   return {
     ...body,
+    context: outcome.period === undefined ? body.context : `${body.context} · in ${outcome.period}`,
     note,
     mono: outcome.target === "operation",
     bar:
