@@ -81,13 +81,28 @@ describe("an assertion in a step", () => {
     expect(rows[2]?.compared).toEqual({ actual: "'Flat White'" });
   });
 
-  it("sums a table check up as its columns and row count", async () => {
+  it("records a passing table check as its columns, row count and the compared cells", async () => {
     const { rows } = await step(() => {
       ensure([{ drink: "Latte", price: 4 }]).toMatchTable([{ drink: "Latte" }]);
     });
-    expect(rows[0]?.compared).toEqual({ columns: ["drink"], rows: 1 });
+    expect(rows[0]?.compared).toEqual({ columns: ["drink"], rows: 1, actual: "[ { drink: 'Latte' } ]" });
     expect(rows[0]?.expected).toBeUndefined();
   });
+
+  it("records only the compared cells of a table, redacted and capped", async () => {
+    const { rows } = await step(() => {
+      const orders = [{ reportsTo: "correct-horse-battery", note: "not compared", authorization: "Bearer abc" }];
+      ensure(orders).toContainTableRows([{ "Reports To": "correct-horse-battery", authorization: "Bearer abc" }]);
+      const many = Array.from({ length: 500 }, (_, id) => ({ id, label: "x".repeat(20) }));
+      ensure(many).toContainTableRows([{ id: 1, label: "x".repeat(20) }]);
+    });
+    expect(rows[0]?.compared?.actual).toContain("'Reports To'");
+    expect(JSON.stringify(rows)).not.toContain("correct-horse");
+    expect(JSON.stringify(rows)).not.toContain("Bearer abc");
+    expect(JSON.stringify(rows)).not.toContain("not compared");
+    expect(rows[1]?.compared?.truncated).toBe(true);
+  });
+
 
   it("cuts a compared value at 2 KB and says so", async () => {
     const { rows } = await step(() => {

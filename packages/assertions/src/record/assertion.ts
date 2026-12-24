@@ -5,7 +5,7 @@ import { EnsureAggregateError } from "../soft/failures";
 import type { AssertionEntry } from "./entry";
 import { recordMode, unrecorded } from "./modes";
 import { Fold, folding, isRecording, record, wantsPass } from "./recorder";
-import { comparedValue, diffValue, expectedText, messageText, redactText, tableSummary } from "./render";
+import { comparedValue, diffValue, expectedText, messageText, redactText, tableCompared } from "./render";
 
 /** The matchers whose passing record may say what they compared: the ones that compare values (`assertionChecks`). */
 const COMPARING = new Set([
@@ -96,12 +96,12 @@ function comparedOf(call: MatcherCall): AssertionEntry["compared"] {
     return undefined;
   }
   if (TABLE.has(call.name)) {
-    return tableSummary(call.args[0]);
+    return tableCompared(call.args[0], call.subject());
   }
   return COMPARING.has(call.name) ? comparedValue(call.subject()) : undefined;
 }
 
-/** What a passing row says it expected. A table is summed up by `compared` instead. */
+/** What a passing row says it expected. A table is shown by `compared` instead. */
 const expectedOf = (call: MatcherCall): string | undefined =>
   !call.custom && TABLE.has(call.name) ? undefined : expectedText(call.args);
 

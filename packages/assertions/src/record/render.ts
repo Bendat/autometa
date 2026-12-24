@@ -9,6 +9,8 @@ import { inspect } from "node:util";
 
 import { sharedState } from "@autometa/errors";
 
+import { columnPaths } from "../matchers/column-paths";
+
 /** `redact` from `@autometa/env`, read without importing it (D-114): where `env` was never loaded, no secret is known. */
 const redactApi = sharedState<{ readonly redact: (text: string) => string }>("@autometa/env/redact-api", 1, "@autometa/assertions");
 
@@ -262,17 +264,74 @@ export function messageText(message: string, limit = MESSAGE_LIMIT): string {
   return truncated ? `${text}…` : text;
 }
 
-/** The headings of the expected table and how many rows it has. */
-export function tableSummary(expected: unknown): { readonly columns: string[]; readonly rows: number } | undefined {
-  try {
-    const table = expected as { raw?: () => string[][]; hashes?: () => object[] };
-    if (typeof table.raw === "function") {
-      const [header = [], ...rows] = table.raw();
-      return { columns: header.map((name) => redactText(String(name))), rows: rows.length };
+interface TableShape {
+  readonly columns: readonly string[];
+  readonly rows: number;
+}
+
+/** The headings of the expected table, as written, and how many rows it has. */
+function tableShape(expected: unknown): TableShape {
+  const table = expected as { raw?: () => string[][]; hashes?: () => object[] };
+  if (typeof table.raw === "function") {
+    const [header = [], ...rows] = table.raw();
+    return { columns: header.map(String), rows: rows.length };
+  }
+  const rows = typeof table.hashes === "function" ? table.hashes() : (expected as object[]);
+  return { columns: [...new Set(rows.flatMap((row) => Object.keys(row)))], rows: rows.length };
+}
+
+const MISSING = Symbol("missing");
+
+/** The field a column reads, as the table matchers find it, but by descriptor, so that no getter is called again. */
+function cellOf(row: unknown, column: string): unknown {
+  for (const path of columnPaths(column)) {
+    let current: unknown = row;
+    let found = true;
+    for (const [at, segment] of path.entries()) {
+      const holds = (typeof current === "object" && current !== null) || typeof current === "function";
+      const descriptor = holds ? descriptorOf(current as object, segment) : undefined;
+      if (descriptor === undefined) {
+        found = false;
+        break;
+      }
+      if (descriptor.get !== undefined) {
+        // Only the last segment can be named as an accessor: nothing is read through one.
+        found = at === path.length - 1;
+        current = new Bare("[Getter]");
+        break;
+      }
+      current = descriptor.value;
     }
-    const rows = typeof table.hashes === "function" ? table.hashes() : (expected as object[]);
-    const columns = new Set(rows.flatMap((row) => Object.keys(row)));
-    return { columns: [...columns].map(redactText), rows: rows.length };
+    if (found) {
+      return current;
+    }
+  }
+  return MISSING;
+}
+
+/**
+ * What a table check compared: the expected table's columns and row count, and the subject's rows cut to those columns
+ * (redacted and capped as any compared value is). Fields no column names are left out.
+ */
+export function tableCompared(
+  expected: unknown,
+  subject: unknown
+): { readonly columns: string[]; readonly rows: number; readonly actual?: string; readonly truncated?: true } | undefined {
+  try {
+    const { columns, rows } = tableShape(expected);
+    const cells = Array.isArray(subject)
+      ? subject.map((row) => {
+          const out: Record<string, unknown> = {};
+          for (const column of columns) {
+            const cell = cellOf(row, column);
+            if (cell !== MISSING) {
+              own(out, column, cell);
+            }
+          }
+          return out;
+        })
+      : undefined;
+    return { columns: columns.map(redactText), rows, ...(cells !== undefined ? comparedValue(cells) : {}) };
   } catch {
     return undefined;
   }
