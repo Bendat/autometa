@@ -1867,6 +1867,9 @@ importers:
       '@autometa/config':
         specifier: workspace:*
         version: link:../config
+      '@autometa/cucumber-expressions':
+        specifier: workspace:*
+        version: link:../cucumber-expressions
       '@autometa/env':
         specifier: workspace:*
         version: link:../env

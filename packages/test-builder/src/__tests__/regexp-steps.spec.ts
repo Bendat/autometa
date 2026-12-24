@@ -4,6 +4,7 @@ import { createExecutionAdapter, createScopes } from "../../../scopes/src";
 import type { SimpleFeature } from "../../../gherkin/src";
 import { buildTestPlan } from "../build-test-plan";
 import { withStringGroups } from "../internal/string-groups";
+import { createDefaultParameterTypes, defineParameterType } from "@autometa/cucumber-expressions";
 
 /** Two parameter types with one pattern: Cucumber's own RegExp matching throws for a group that matches it. */
 const sharedTypes = (): ParameterTypeRegistry => {
@@ -58,5 +59,23 @@ describe("a RegExp step with string groups, in the test plan", () => {
     const plan = planOf(sharedTypes(), withStringGroups(/^item(?: ([A-Z]+))?$/), "item");
     expect(plan.listFailed()).toEqual([]);
     expect(plan.listExecutables()).toHaveLength(1);
+  });
+});
+
+describe("a Cucumber expression whose parameter patterns cannot be joined, in the test plan", () => {
+  it("throws what is wrong rather than reading the expression as literal text", () => {
+    const registry = createDefaultParameterTypes()(new ParameterTypeRegistry());
+    defineParameterType(registry, { name: "city", pattern: /\p{L}+/u });
+    // eslint-disable-next-line no-useless-escape -- needless without u, invalid with it
+    defineParameterType(registry, { name: "odd", pattern: /a\-b/ });
+    const scopes = createScopes<object>({ parameterRegistry: registry });
+    scopes.feature("F", () => {
+      scopes.scenario("s", () => {
+        scopes.given("{odd} in {city}", () => undefined);
+      });
+    });
+    const run = () => buildTestPlan({ feature: featureWith("a-b in Zürich"), adapter: createExecutionAdapter(scopes.plan()) });
+
+    expect(run).toThrow(/parameter type "odd" is not valid with the u flag/u);
   });
 });

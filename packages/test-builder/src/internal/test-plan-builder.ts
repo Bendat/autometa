@@ -1,3 +1,4 @@
+import { isParameterPatternError } from "@autometa/cucumber-expressions";
 import { CucumberExpression, RegularExpression, ParameterTypeRegistry } from "@cucumber/cucumber-expressions";
 import { hasStringGroups } from "./string-groups";
 import { createDefaultParameterTypes } from "@autometa/cucumber-expressions";
@@ -836,7 +837,11 @@ export class TestPlanBuilder<World> {
         this.parameterRegistry
       );
       return (text: string) => cucumberExpression.match(text) !== null;
-    } catch {
+    } catch (error) {
+      // An expression that cannot be compiled reads as literal text; one whose patterns clash says why instead.
+      if (isParameterPatternError(error)) {
+        throw error;
+      }
       const literal = expression;
       return (text: string) => text === literal;
     }

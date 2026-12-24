@@ -1,4 +1,5 @@
-import { Argument, ParameterType } from "@cucumber/cucumber-expressions";
+import { Argument, CucumberExpression, ParameterType } from "@cucumber/cucumber-expressions";
+import { joinedPattern } from "./parameter-flags";
 
 const transformSymbol: unique symbol = Symbol("autometa:cucumber:transform");
 
@@ -21,6 +22,18 @@ interface AppAwareParameterType extends ParameterType<unknown> {
 let extensionsApplied = false;
 let originalTransform: typeof ParameterType.prototype.transform | undefined;
 let originalGetValue: typeof Argument.prototype.getValue | undefined;
+let originalRewrite: RewriteToRegex | undefined;
+
+/** Cucumber's private step from a parsed expression to its RegExp text; `TreeRegexp` also takes a `RegExp` from it. */
+type RewriteToRegex = (node: { readonly type: string }) => string | RegExp;
+
+interface RewritingExpression {
+  rewriteToRegex: RewriteToRegex;
+  readonly parameterTypes: readonly ParameterType<unknown>[];
+  readonly source: string;
+}
+
+const expressionPrototype = () => CucumberExpression.prototype as unknown as RewritingExpression;
 
 export function attachTransform<World>(
   parameterType: ParameterType<unknown>,
@@ -95,6 +108,17 @@ export function applyCucumberExtensions() {
     return originalGetValue.call(this, context) as T;
   };
 
+  originalRewrite = originalRewrite ?? expressionPrototype().rewriteToRegex;
+
+  expressionPrototype().rewriteToRegex = function rewriteToRegex(this: RewritingExpression, node) {
+    if (!originalRewrite) {
+      throw new Error("Cucumber extensions have not been initialised correctly");
+    }
+    const source = originalRewrite.call(this, node);
+    // The whole expression is rewritten last, when every parameter type it names is known.
+    return node.type === "EXPRESSION_NODE" ? joinedPattern(source as string, this.parameterTypes, this.source) : source;
+  };
+
   extensionsApplied = true;
 }
 
@@ -110,6 +134,10 @@ export function resetCucumberExtensions() {
 
   if (originalGetValue) {
     Argument.prototype.getValue = originalGetValue;
+  }
+
+  if (originalRewrite) {
+    expressionPrototype().rewriteToRegex = originalRewrite;
   }
 
   extensionsApplied = false;
