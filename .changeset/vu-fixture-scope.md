@@ -2,6 +2,7 @@
 "@autometa/suite-tree": minor
 "@autometa/autometa": minor
 "@autometa/project": minor
+"@autometa/http": minor
 ---
 
 A fixture can have the scope `vu`: one instance for each virtual user of a load, built on the user's first read, kept for
