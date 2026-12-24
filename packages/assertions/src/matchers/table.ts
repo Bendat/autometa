@@ -2,7 +2,8 @@ import { equals } from "../core/expect-utils";
 import { inspect } from "node:util";
 
 import { EQUALITY_TESTERS, MATCHER_CALL } from "../core/constants";
-import { type MatcherContext, shouldFail } from "../core/context";
+import { type MatcherContext } from "../core/context";
+import { type AssertionCheckVerdict, refuse, settle } from "../core/verdict";
 import { isMatcherValue, type AsymmetricMatcher } from "./asymmetric";
 import { camelCase, columnPaths } from "./column-paths";
 
@@ -50,11 +51,12 @@ type Op =
   | { readonly type: "removed"; readonly expected: number }
   | { readonly type: "added"; readonly subject: number };
 
-export function assertTableMatches<T>(
-  ctx: MatcherContext<T>,
+export function checkTable(
   matcher: TableMatcherName,
-  expectedInput: unknown
-): void {
+  actual: unknown,
+  expectedInput: unknown,
+  label?: string
+): AssertionCheckVerdict {
   const mode: Mode =
     matcher === "toMatchTable"
       ? "ordered"
@@ -62,18 +64,18 @@ export function assertTableMatches<T>(
         ? "any-order"
         : "contains";
 
-  if (!Array.isArray(ctx.value)) {
-    ctx.fail(matcher, {
+  if (!Array.isArray(actual)) {
+    refuse(matcher, {
       message: usageMessage(matcher, `Expected the value to be an array of rows to compare with a table`),
-      actual: ctx.value,
+      actual,
     });
   }
-  const subject = ctx.value as readonly unknown[];
-  const expected = normalizeExpected(ctx, matcher, expectedInput);
+  const subject = actual as readonly unknown[];
+  const expected = normalizeExpected(matcher, expectedInput);
   const readers = expected.columns.map((column) => columnReader(column, subject));
   const unknownColumn = readers.find((reader) => !reader.matched);
   if (unknownColumn && subject.length > 0) {
-    ctx.fail(matcher, {
+    refuse(matcher, {
       message: usageMessage(matcher, unknownColumn.describeMissing(subject)),
     });
   }
@@ -87,48 +89,42 @@ export function assertTableMatches<T>(
 
   const hasRemoved = alignment.some((op) => op.type === "removed");
   const hasAdded = alignment.some((op) => op.type === "added");
-  const pass = mode === "contains" ? !hasRemoved : !hasRemoved && !hasAdded;
+  const name = label ?? "received";
 
-  if (!shouldFail(pass, ctx.negated)) {
-    return;
-  }
+  return {
+    pass: mode === "contains" ? !hasRemoved : !hasRemoved && !hasAdded,
+    // Each message starts with a blank line: the table matchers set the call apart from what follows.
+    message: (negated) =>
+      "\n" +
+      (negated
+        ? [
+            mode === "contains"
+              ? "Expected the rows not to contain every row of the table, but they do."
+              : `Expected the rows not to match the table${mode === "ordered" ? " (in order)" : " (in any order)"}, but they do.`,
+            subjectSummary(name, subject, expected, readers),
+          ].join("\n\n")
+        : buildMessage({ mode, name, subject, expected, readers, alignment })),
+    actual: undefined,
+  };
+}
 
-  const name = ctx.label ?? "received";
-  if (ctx.negated) {
-    ctx.fail(matcher, {
-      message: [
-        `${MATCHER_CALL}.${matcher}(expected)`,
-        mode === "contains"
-          ? "Expected the rows not to contain every row of the table, but they do."
-          : `Expected the rows not to match the table${mode === "ordered" ? " (in order)" : " (in any order)"}, but they do.`,
-        subjectSummary(name, subject, expected, readers),
-      ].join("\n\n"),
-    });
-  }
-
-  ctx.fail(matcher, {
-    message: buildMessage({
-      matcher,
-      mode,
-      name,
-      subject,
-      expected,
-      readers,
-      alignment,
-    }),
-  });
+export function assertTableMatches<T>(
+  ctx: MatcherContext<T>,
+  matcher: TableMatcherName,
+  expectedInput: unknown
+): void {
+  settle(ctx, matcher, () => checkTable(matcher, ctx.value, expectedInput, ctx.label));
 }
 
 // ---------------------------------------------------------------------------------------------
 // The expected side
 
 function normalizeExpected(
-  ctx: MatcherContext<unknown>,
   matcher: TableMatcherName,
   input: unknown
 ): ExpectedTable {
   if (Array.isArray(input)) {
-    return fromRows(ctx, matcher, input as readonly unknown[]);
+    return fromRows(matcher, input as readonly unknown[]);
   }
   if (typeof input === "object" && input !== null) {
     const candidate = input as { raw?: unknown; hashes?: unknown };
@@ -138,10 +134,10 @@ function normalizeExpected(
       return { kind: "text", columns: header, rows: body };
     }
     if (typeof candidate.hashes === "function") {
-      return fromRows(ctx, matcher, (candidate.hashes as () => readonly unknown[])());
+      return fromRows(matcher, (candidate.hashes as () => readonly unknown[])());
     }
   }
-  return ctx.fail(matcher, {
+  return refuse(matcher, {
     message: usageMessage(
       matcher,
       "Expected the table to be the step's table (a DataTable) or an array of rows built in code"
@@ -151,14 +147,13 @@ function normalizeExpected(
 }
 
 function fromRows(
-  ctx: MatcherContext<unknown>,
   matcher: TableMatcherName,
   rows: readonly unknown[]
 ): ExpectedTable {
   const columns: string[] = [];
   rows.forEach((row, index) => {
     if (typeof row !== "object" || row === null) {
-      ctx.fail(matcher, {
+      refuse(matcher, {
         message: usageMessage(matcher, `Expected row ${index} of the table to be an object, like { drink: "Latte" }`),
         actual: row,
       });
@@ -444,7 +439,6 @@ function alignAnyOrder(matrix: readonly (readonly boolean[])[], subjectCount: nu
 // The failure message
 
 interface MessageInput {
-  readonly matcher: TableMatcherName;
   readonly mode: Mode;
   readonly name: string;
   readonly subject: readonly unknown[];
@@ -460,7 +454,7 @@ interface Line {
 }
 
 function buildMessage(input: MessageInput): string {
-  const { matcher, mode, name, subject, expected, readers, alignment } = input;
+  const { mode, name, subject, expected, readers, alignment } = input;
   const expectedLabel = (index: number): string =>
     expected.kind === "text" ? `table row ${index + 1}` : `expected[${index}]`;
   const subjectLabel = (index: number): string => `${name}[${index}]`;
@@ -561,7 +555,6 @@ function buildMessage(input: MessageInput): string {
       ? `The rows do not contain every row of the table.`
       : `The rows do not match the table${order}.`;
   const sections = [
-    `${MATCHER_CALL}.${matcher}(expected)`,
     headline,
     subjectSummary(name, subject, expected, readers),
     rendered.join("\n"),
