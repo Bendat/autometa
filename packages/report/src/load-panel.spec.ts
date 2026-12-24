@@ -1016,18 +1016,34 @@ describe("a load the duration limit stopped (PF36)", () => {
   const limited = (): LoadSummaryRecord =>
     cafeLoad({ stopped: true, stoppedBy: { limit: "duration", durationMs: 900_000 }, wallMs: 885_000, thresholds: [] });
 
-  it("is a stop, red, that says which limit and that not every iteration ran", async () => {
-    expect(verdictOf(limited())).toMatchObject({
+  it("is a stop, red, that says the limit and the iterations that ran of those planned", async () => {
+    // Five users, two hundred iterations each: a thousand planned.
+    expect(verdictOf({ ...limited(), iterations: 412 })).toMatchObject({
       tone: "fail",
       label: "Stopped early",
-      headline: "The duration limit, 15m, stopped the load before every iteration ran.",
+      headline: "Stopped at the 15m limit · 412 of 1,000 iterations",
     });
     const document = await open(limited());
+    expect(text(document)).toContain("Stopped at the 15m limit · 200 of 1,000 iterations");
     const card = section(document, "Stopped at the duration limit")?.textContent ?? "";
     expect(card).toContain("perf.limits.duration");
     expect(card).toContain("covers what ran: 14m 45s, 200 iterations.");
     expect(section(document, "Stopped by stopOnFail")).toBeUndefined();
     await press(document, "Run details");
     expect(section(document, "Run details")?.textContent).toContain("StoppedYes, at the duration limit");
+  });
+
+  it("says only the iterations that ran when not every group planned a count", () => {
+    const counted = groupOf({ kind: "closed", vus: 2, iterations: 500 }, { name: "search" });
+    const open = groupOf({ kind: "open", maxVus: 5, stages: [{ durationMs: 60_000, from: 10, to: 10 }] }, { name: "feed" });
+    const timed = groupOf({ kind: "closed", vus: 2, durationMs: 60_000 }, { name: "browse" });
+    for (const other of [open, timed]) {
+      expect(verdictOf({ ...limited(), groups: [counted, other], iterations: 412 }).headline).toBe(
+        "Stopped at the 15m limit · 412 iterations"
+      );
+    }
+    // Every group counting: what they plan together.
+    const both = { ...limited(), groups: [counted, { ...counted, name: "orders" }], iterations: 1 };
+    expect(verdictOf(both).headline).toBe("Stopped at the 15m limit · 1 of 2,000 iterations");
   });
 });

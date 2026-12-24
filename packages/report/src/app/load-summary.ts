@@ -539,6 +539,19 @@ export function plannedMs({ groups }: LoadSummaryRecord): number | undefined {
 }
 
 /**
+ * How many iterations the load planned to run, when every group counts them: a closed model's users times the iterations
+ * each was to run. Unknown when a group runs for a time, or has arrivals a second.
+ */
+export function plannedIterations({ groups }: LoadSummaryRecord): number | undefined {
+  let planned = 0;
+  for (const { model } of groups) {
+    if (model.kind !== "closed" || model.iterations === undefined || model.durationMs !== undefined) return undefined;
+    planned += model.vus * model.iterations;
+  }
+  return planned;
+}
+
+/**
  * How far a stopped load got on its plan: `2m 18s of 5m`, or the time alone with no plan. Iterations still running when
  * a schedule ends finish after it, so the time is never said to be past the plan.
  */
@@ -654,8 +667,10 @@ export function verdictOf(record: LoadSummaryRecord): Verdict {
   }
   const limit = limitStop(record);
   if (limit) {
-    const after = `The duration limit, ${duration(limit.durationMs)}, stopped the load before every iteration ran.`;
-    return verdict("fail", "Stopped early", after);
+    const planned = plannedIterations(record);
+    const ran =
+      planned === undefined ? plural(record.iterations, "iteration") : `${count(record.iterations)} of ${plural(planned, "iteration")}`;
+    return verdict("fail", "Stopped early", `Stopped at the ${duration(limit.durationMs)} limit · ${ran}`);
   }
   const by = thresholdStop(record);
   if (by) {
