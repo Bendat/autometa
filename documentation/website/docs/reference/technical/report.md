@@ -252,44 +252,181 @@ A load may attach its summary to a run that has no scenarios. The report's **Ove
 
 From the top, the tab shows:
 
-- the **verdict**: passed, failed, stopped early, or no figures, in one sentence that never quotes a name, so its length is fixed: `1 of 4 thresholds failed: a step's p95.` The line of context under it says the model, or for a load with [groups](../../how-to/running/run-a-load-test.md#give-groups-of-scenarios-a-model-each) each group in a few words. Then the **gate line**: each failed threshold as a row, worst first (five, then `N more failed`), with its chip (`Failed · step p95 1.55 s`), its name, what it measures, its bound and how far over it is, and `Open the step` or `Open the scenario`. A request that several steps call says `Called by 3 steps` instead, and opens a short list of those steps to pick from. Pressing a row shows its evidence in the card below. The thresholds that held fold to one line, `3 held · scenario p95, request p95, run rate`, which opens them. Last, the flags, in one quiet line: `Worth a look, not failing:` and amber chips (`Errors · 9`, `Late starts · 31`), with `Show in scenarios`. On a passing load that line is all the card adds;
+- the **verdict**: passed, failed, stopped early, or no figures, in one sentence that never quotes a name, so its length is fixed: `1 of 4 thresholds failed: a step's p95.` The line of context under it says the model, or for a load with [groups](../../how-to/running/scale-a-load-test.md#give-groups-of-scenarios-a-model-each) each group in a few words. Then the **gate line**: each failed threshold as a row, worst first (five, then `N more failed`), with its chip (`Failed · step p95 1.55 s`), its name, what it measures, its bound and how far over it is, and `Open the step` or `Open the scenario`. A request that several steps call says `Called by 3 steps` instead, and opens a short list of those steps to pick from. Pressing a row shows its evidence in the card below. The thresholds that held fold to one line, `3 held · scenario p95, request p95, run rate`, which opens them. Last, the flags, in one quiet line: `Worth a look, not failing:` and amber chips (`Errors · 9`, `Late starts · 31`), with `Show in scenarios`. On a passing load that line is all the card adds;
 - the **evidence** for the failed threshold the gate line has picked, the one furthest past its bound to start with. For a step, it shows where the step's time goes: the four operations with the most time and outside requests, each named once, and the rest behind `N other requests · x ms`, which opens them. Its failed request thresholds are listed, and the passing ones are behind `N passed`. For a step, the bars that compare its slowest iterations with its typical ones are here too. A load that `stopOnFail` stopped also says which bound stopped it, and after how long failing;
+- **Periods**, for a load that declares them: a card [described below](#periods);
 - **Over time**, described [below](#over-time): open by itself for a load with several groups or with periods, and closed otherwise. A record with no series, or with a single window, has no such section;
 - **Scenarios**, **Errors** and **Run details**, each closed until you open it, and drawn only when it holds something: a dry run has no Scenarios section, and a load with no errors no Errors section. A section's summary takes two lines at most, then ends in an ellipsis; the whole of it shows on hover, on focus and once the section is open. **Run details** holds *All thresholds*, the full table, for anyone who wants the grid. **Scenarios** opens on *Needs attention* when any scenario is flagged, worst first: failed thresholds, then the share of failed iterations, then other flags, then the share of the mix. *All* lists the rest. A scenario row holds its name, on two lines at most (the whole name on hover and when opened), three chips at most, its share of the mix and its p95, with `held < 2.5s` or `over < 2.5s` under the p95 when the scenario has its own time bound. With more than 12 scenarios it has a search and shows a page at a time. A scenario's charts are drawn only when you open it, and a step's only when you open its distribution. When the report has the project's groups and modules (from `autometa project list`, as for the *Features* tab), a *group or module* picker narrows the list to the scenarios whose feature file is in it. A scenario is its feature's file and its full name, so two scenarios of one name in two features are two rows, each with its file under the name; two of one name in one feature are told apart by their rules, as the report's history key tells them apart.
 
 A **flag** is a fact you can check against the figures: a failed threshold, errors, late starts, or a step with half or more of its time outside requests.
 
-**Examples** are the iterations [the load kept in full](../../how-to/running/run-a-load-test.md#read-an-example-iteration). A scenario, once open, and an error group under **Errors** each have an **Examples** section, closed, that says how many of each there are (`3 slowest · 4 failed · 1 typical`). It lists them five at a time, a row each, with a chip for why it was kept (`Slowest`, `Failed`, `Typical`; `Failed` is red when a failed bound targets the scenario's errors), the first line of its error or `Passed`, when it started, its worker and virtual user, and its latency. **Open** draws the iteration under its row with the scenario view's own parts: the Before hooks and Background folded, each step with its status, duration, error, logs and HTTP exchanges, and the After hooks. The card of a failed threshold has **Open an example** (the slowest of what a time bound bounds, or the first failure of a bound on errors; see [which](../../how-to/running/run-a-load-test.md#read-an-example-iteration)), and the card of a stopped load **Open a failed iteration**; each opens the scenario, lists its examples and opens that one. A record with no examples draws none of this.
+### Scenarios and steps
 
-In a scenario, each step is the report's own step row, with where its time goes by mean, in figures that add up:
+Open **Scenarios**, then a scenario, to see how long its iterations took and where each step's time goes.
+
+In a scenario, each step is the report's own step row, with where its time goes by mean, in figures that add up: its HTTP calls by operation, then the time outside requests, which is your test code, fixtures, assertions and waits.
 
 ```text
+Then the order is ready within 3 minutes
 The step's wall time, mean 1,000 ms: getOrder 200 (4 calls) · outside requests 800
+getOrder · 400 calls · p95 68 ms · 200 × 400
 ```
+
+A step with half or more of its time outside requests is flagged, as here: the service is not what that step is waiting on. A step that polls until work finishes is flagged the same way, and there the wait is the point: see [Measure a processing lag under load](../../how-to/running/measure-processing-lag.md).
+
+Each level's figures measure something different, and the report says which beside them:
+
+| Level | What is timed |
+| --- | --- |
+| Scenario | From when the iteration was due. |
+| Step | The step's wall time. |
+| Operation | The request, as the client timed it. |
+
+Percentiles do not add up. A scenario's p95 is the p95 of its own iterations, not the sum of its steps' p95s.
 
 A step that calls more than four operations names the four with the most time and folds the rest: `getOrder 300 · getStatus 120 · getTable 60 · getMenu 40 · 5 other requests 35 · outside requests 445`. The load-summary record itself keeps each step's eight operations with the most time, and any operation a threshold names; it folds the rest into the step's `otherOperations`, so a load whose steps call many operations still makes a small report.
 
 Under it, two rows open the same way as every section: **Operations**, with how many and how much of the step's mean they take (`2 operations · 370 ms of 400 ms`), and **Distribution**, with its p50 and p95. Inside **Operations** is one row per operation, such as `listMenu · 100 calls · p95 92 ms · 200 × 98 · 500 × 2`, which opens to its percentiles. Percentiles and status counts are kept per operation for the whole run, so an operation that several steps call says `over the whole run`. A step that calls three or more operations has a *Rows* / *Table* switch at the top of **Operations**.
 
-The **charts** show how long iterations, or one step, took, on a time scale that grows: each bar spans 27% more time than the one before. The darker bars are the slowest 5%, past p95, or those over the bound when a threshold sets one. A bar reads as `95–121 ms · 76 iterations (13%)` on hover or focus, and the arrow keys, Home and End move between bars. A step's bar adds its iterations' mean time per part: each operation the step called, then the time outside requests (`· getOrder 38 ms · outside requests 96 ms`). Its label says the same.
+The **charts** show how long iterations, or one step, took, on a time scale that grows, faster on the left: each bar spans 27% more time than the one before. Lines mark p50, p95, p99 and the threshold's bound, if there is one. The darker bars are the slowest 5%, past p95, or those over the bound when a threshold sets one. A bar reads as `95–121 ms · 76 iterations (13%)` on hover or focus, and the arrow keys, Home and End move between bars (reach the chart with Tab). The load keeps counts per time range, not each iteration, so a bar cannot filter the list. A step's **Distribution** row opens the same chart for that step, on the same scale. A step's bar adds its iterations' mean time per part: each operation the step called, then the time outside requests (`1.32–1.67 s · 11 iterations (11%) · getOrder 200 ms · outside requests 1.27 s`). Its label says the same.
 
-**Slow against typical.** Under a step's chart, and under a step that failed a threshold or is flagged, two stacked bars on one time scale compare the mean parts of the typical iterations (p40 to p60) with the slowest 5% (past p95), or with those over the bound when a threshold bounds the step's time. Four operations are named, by time; the rest fold into *N other requests*, and outside requests is hatched. Every part is written with its time beside its bar. The bars are left out when no part's share differs by 10 points or more between the two. When a step's calls run side by side they can take longer in all than the step: then nothing is outside requests, each share is of the parts' sum (so none passes 100%), the bar is drawn to that sum, and the head says *calls overlap, so the parts add up to …*; the wall line and the lead card say the same. The bars need the record's `bands`, which `autometa perf` writes from this release.
+**Slow against typical.** Under a step's chart, and under a step that failed a threshold or is flagged, two stacked bars on one time scale compare the mean parts of the slowest iterations with the typical ones:
+
+- **Typical (around p50)** is the iterations from p40 to p60.
+- **Slowest 5%** is those past p95, or **Over the bound** when a threshold bounds the step's time.
+
+Four operations are named, by time; the rest fold into *N other requests*, and outside requests is hatched. Each part has its own colour, and is written with its time beside its bar. The bars are left out when no part's share differs by 10 points or more between the two. When a step's calls run side by side they can take longer in all than the step: then nothing is outside requests, each share is of the parts' sum (so none passes 100%), the bar is drawn to that sum, and the head says *calls overlap, so the parts add up to …*; the wall line and the lead card say the same. The bars need the record's `bands`, which `autometa perf` writes from this release.
+
+Here the step's own code, not the request, makes the slow iterations slow:
+
+```text
+Typical (around p50)   22 iterations · 713 ms mean
+  getOrder 571 ms · outside requests 143 ms
+Over the bound         20 iterations · 1.35 s mean
+  getOrder 200 ms · outside requests 1.15 s
+```
+
+The figures are means within the time ranges the load keeps, so they add up to the bar. A percentile is never split into parts: a p95 is not the sum of its parts' p95s.
+
+### Read an example iteration
+
+Figures say how often something was slow or failed, not what happened when it did. For that, a load keeps a few iterations of each scenario in full:
+
+- the **three slowest**, by latency;
+- the **first three that failed** with each error, for up to ten errors;
+- one **typical** one, close to the median (p50). Each worker holds a few candidates near the median as it runs, and the closest is taken at the end. If that one is already kept as slow or failed, no other is added.
+
+Every iteration is listed once: a failed one that is also among the slowest is shown as both. A scenario has 34 at most, and a load 300 at most, in 2 MB of the record at most. When a load has more, every scenario's slowest one, its first failure of each error and its typical one are kept before anyone's second. While it runs, each process holds 4 MB of candidates at most, giving up the lowest ranked first, so a load of many scenarios with long output takes no more memory than one with few. An example given up is not replaced by a later, lower one. So under heavy failure a scenario may keep fewer examples. With [workers](../../how-to/running/scale-a-load-test.md#carry-more-users-with-workers), they are chosen across all of them.
+
+An example shows its steps and hooks, their times, attachments and errors, but not the list of what each step asserted: only the smoke pass records its assertions. Finding where an assertion was written costs more, over a load, than many steps take, so warm-up and the load itself leave the records out. A failed assertion's error still names what failed.
+
+For debugging, every iteration can record. Set `assertionRecords: "all"` in the environment's `perf`, or pass `--record-assertions` to record them for one run:
+
+```ts title="autometa.config.ts"
+environments: {
+  load: {
+    perf: {
+      targets: ["http://127.0.0.1:4000"],
+      model: { kind: "closed", vus: 2, iterations: 20 },
+      assertionRecords: "all",
+    },
+  },
+},
+```
+
+```bash
+pnpm exec autometa perf -e load --record-assertions
+```
+
+The examples then list what each step asserted. It costs CPU an iteration, and the latencies include it: the load's header says `Assertion records: every iteration` under the transport, and the terminal summary and the report's Run details say so.
+
+Nothing to set: every load keeps them. The terminal summary names one under each scenario that failed, or whose bound did, on the scenario, one of its steps or one of its calls:
+
+```text
+  Ordering › Order a drink
+       374  p50 61.2 ms    p95 118 ms     p99 164 ms      4 failed
+    Example: worker 1, VU 3, 164 ms · open it in the report
+```
+
+To open it, write the Messages stream (`--format messages:reports/load.ndjson`) and build the report from it. A run that writes no Messages stream says so on the line instead: `· write the report with --format messages:<path> to open it`. In the report, open **Scenarios**, a scenario and then **Examples**; or **Errors**, and **Examples** under an error. Each **Examples** section is closed at first, and says how many of each there are (`3 slowest · 4 failed · 1 typical`). It lists them five at a time. Each row has a chip for why the iteration was kept (`Slowest`, `Failed`, `Typical`; `Failed` is red when a failed bound targets the scenario's errors), the first line of its error or `Passed`, when it started, its worker and virtual user, and its latency:
+
+```text
+Failed  Slowest                                                  2.41 s  Open
+ensure(received).toBe(expected)
+Started 1:12 in · worker 2, VU 3
+```
+
+The card of a failed threshold has **Open an example**. It opens the scenario, lists its examples and opens that one:
+
+| The bound | What it opens |
+| --- | --- |
+| A time, on a scenario | The scenario's slowest example. |
+| A time, on a step or an operation | The slowest example that ran the step, or made the call. |
+| A time, on the whole run | The slowest example of all. |
+| Errors or error rate | The first example that failed there: of the scenario, at the step, having made the call, or of the run. An operation that failed no iteration opens the slowest that called it. |
+
+A bound on the rate or on dropped arrivals is about no one iteration, and has no link. The card of a load that stopped early has **Open a failed iteration**, which does the same. A record with no examples draws none of this.
+
+**Open** draws the iteration under its row, as the report shows any scenario: the Before hooks and Background folded, each step and the After hooks with their status and duration, the error on the step that failed, what was logged, and the [HTTP exchanges](../api/http-client.md#the-exchange-ledger). A line above the steps says when it was due and when it started, its latency and service time, and the worker and virtual user that ran it:
+
+```text
+due 72.1 s · started 72.4 s · latency 2.41 s (service 2.11 s) · worker 2, VU 3 · group default
+```
+
+To see what was sent and received, not only that a request was made, turn on `capture` for [the client](../api/http-client.md#the-httpclient-fixture), and [mask by name](../api/http-client.md#masking-by-name) what must not be written down:
+
+```ts
+http: httpClient(({ env }) => ({
+  baseUrl: env.CAFE_URL,
+  capture: true,
+  mask: { headers: ["x-loyalty-pin"], fields: ["loyaltyCard"] },
+})),
+```
+
+```text
+POST http://127.0.0.1:4000/orders
+> x-loyalty-pin: ‹masked›
+
+{"drink":"espresso","loyaltyCard":"‹masked›"}
+
+503 Service Unavailable (3 ms)
+```
+
+An example is masked like every other output, in the process that ran the iteration, so neither the record nor the report holds a declared secret or a masked header or field. It is still a copy of real requests and responses: treat a load's record and report as you treat a functional run's.
+
+**A load's logs and console output are kept only in its examples.** In the warm-up and the load, a step's `log` and `console.log` calls print nothing: printing would cost the generator time and bury the progress line. The untimed pass before the load, which runs each scenario once, prints its console output as it always did, so you can debug a scenario with `console.log` there. That output is printed as written, without masking.
 
 ### Over time
 
-Two panels share one time axis, each with a scale of its own; no panel has two. It draws the record's `series`: windows of one width on the load's clock, a second or wider so there are 600 at most. The width is set before the load starts, from its planned length, or from `limits.duration` for a load with none, such as one that counts iterations; **Run details** says it (`1 point per 2 s`), so coarse windows on a load that ended early are visible. A window's p95 is read 5 seconds after the window ends: a time a worker reports later than that is counted and left out of it. What runs past the 600th window is in that window.
+**Over time** shows what a verdict cannot: whether the latency climbed when the feed started, whether the planned rate was reached, and when the errors came. It opens by itself for a load with [groups](../../how-to/running/scale-a-load-test.md#give-groups-of-scenarios-a-model-each) or [periods](../../how-to/running/scale-a-load-test.md#compare-periods); for a load with one model, open it.
+
+Two panels share one time axis, each with a scale of its own; no panel has two. It draws the record's `series`: windows of one width on the load's clock, a second or wider so there are 600 at most: one second for a load of up to ten minutes, and wider for a longer one. The width is set before the load starts, from its planned length, or from [`limits.duration`](./configuration.md), 15 minutes by default, for a load with none, such as one that counts iterations, so its windows are two seconds or more; **Run details** says it (`1 point per 2 s`), so the coarse windows of a load that ended long before a high limit are visible. A window's p95 is read 5 seconds after the window ends: a time a worker reports later than that is counted and left out of it. What runs past the 600th window is in that window. A window's p95 is of what ended in it, so a window with few iterations is a rough figure: judge the load by the thresholds, which are over the whole run or a period.
 
 | Part | What it shows |
 | --- | --- |
-| **Completed a second** | A line per group: the iterations that ended in each window, over the part of the window the group was measured in. An open group also has its planned rate, dashed in the same colour. A group draws nothing before it starts or after it ends. |
-| **p95** | A line per target that a threshold bounds by a time (a scenario, a step, an operation, or the whole load), of what ended in each window. With no such threshold, a line per scenario, the four slowest of the run; above 40 scenarios the record keeps no scenario's p95, and a line says so. |
+| **Completed a second** | A line per group: the iterations that ended in each window, over the part of the window the group was measured in. An open group also has its planned rate, dashed in the same colour: where the solid line stays under it, the load was not delivered. A group draws nothing before it starts or after it ends. |
+| **p95** | A line per target that a threshold bounds by a time ([thresholds](../../how-to/running/run-a-load-test.md#set-thresholds) on a scenario, a step, an operation, or the whole load), of what ended in each window. With no such threshold, a line per scenario, the four slowest of the run; above 40 scenarios the record keeps no scenario's p95, and a line says so. |
 | Bounds | Each time bound, dashed in the text colour, red when it failed, over the whole load or over its period. A bound far above everything measured is named at the top with an arrow, and draws no line. |
 | Periods and starts | Each period shaded across both panels and named; with several groups, a short rule and the group's name at each declared start. |
 | Amber ticks | Windows with errors or dropped arrivals, along the time axis. |
 
-Each line is named at its end, so there is no legend. Point at the chart, or Tab to it and use the arrow keys, Home and End, to read a window: its time, the period it is in, if any, each group's rate (an open model) or active users (a closed one) with any errors and dropped arrivals, and each line's p95.
+Each line is named at its end, so there is no legend. Point at the chart, or Tab to it and use the arrow keys, Home and End, to read a window: its time, the period it is in, if any, each group's rate (an open model) or active users (a closed one) with any errors and dropped arrivals, and each line's p95:
+
+```text
+1:40–1:41 · in search under the feed · search 20 users · feed 201/s · searchMenu p95 470 ms
+```
 
 The report cannot filter by a time range: the load summary keeps counts and p95s per window, not histograms or each iteration's figures.
+
+### Periods
+
+A load with [periods](../../how-to/running/scale-a-load-test.md#compare-periods) has a **Periods** card under the verdict, and under the failed threshold when there is one. With a baseline it has a row for each scenario, for each step and HTTP operation a threshold names, and for the whole run when a bound is on its time. A row past a period's bound comes first, then the largest change:
+
+```text
+searchMenu    Request · search alone → search under the feed    p95 120 ms → 480 ms (×4.0)
+```
+
+A rise is not a failure by itself: a row is red only when a bound on that period failed. Five rows show, and a line opens the rest. With no baseline, each row says each period's figure and compares nothing. A period's threshold says its period wherever it is listed (`Request · in search under the feed`). The charts and the scenario list stay the whole load's.
 
 ## The Coverage tab
 
