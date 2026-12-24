@@ -20,6 +20,8 @@ export interface RunLoadOptions {
   readonly mix?: ReadonlyArray<{ readonly scenario: LoadScenario; readonly weight: number }>;
   readonly model: LoadModel;
   readonly seed?: number;
+  /** How long the model runs unmeasured after the smoke gate, so pools and caches are warm (PF9, `perf.warmUp`). */
+  readonly warmUpMs?: number;
   readonly clock?: DriverClock;
   /** The step definitions a step event names (see `stepDefinitionsOf`). */
   readonly definitionOf?: LoadMeasurementsOptions["definitionOf"];
@@ -61,6 +63,26 @@ const realClock: DriverClock = {
 /** The seed when none is given: fixed, so two runs of the same suite pick the same sequence (Q-186 item 5). */
 export const DEFAULT_SEED = 1;
 
+/** The first `ms` of a model: a closed one's users for that long, an open one's stages cut there. */
+export function warmUpModel(model: LoadModel, ms: number): LoadModel {
+  if (model.kind === "closed") {
+    return { kind: "closed", vus: model.vus, durationMs: ms, ...(model.pacingMs !== undefined ? { pacingMs: model.pacingMs } : {}) };
+  }
+  const stages: Stage[] = [];
+  let left = ms;
+  for (const stage of model.stages) {
+    if (left <= 0) break;
+    if (stage.durationMs <= left) {
+      stages.push(stage);
+    } else {
+      // Cut part way: the rate where the stage has got to by then.
+      stages.push({ durationMs: left, from: stage.from, to: stage.from + ((stage.to - stage.from) * left) / stage.durationMs });
+    }
+    left -= stage.durationMs;
+  }
+  return { ...model, stages };
+}
+
 export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
   const { load } = options;
   const clock = options.clock ?? realClock;
@@ -82,12 +104,25 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       return { kind: "smoke-failed", failures };
     }
 
+    const weighted = mix.map(({ scenario, weight }) => ({ item: scenario, weight }));
+    // The warm-up: the model's first stretch, untimed and unmeasured. It picks from its own sequence, so the measured
+    // load picks the same scenarios for a seed however many warm-up iterations ran.
+    if (options.warmUpMs !== undefined && options.warmUpMs > 0) {
+      const warmUp = {
+        clock,
+        pick: createPicker(weighted, seed),
+        ...(options.signal ? { signal: options.signal } : {}),
+        iterate: (scenario: LoadScenario, vu: number) => load.iterate(scenario, { vu, timed: false }),
+        onIteration: () => undefined,
+      };
+      const model = warmUpModel(options.model, options.warmUpMs);
+      if (model.kind === "closed") await runClosed({ ...warmUp, ...model });
+      else await runOpen({ ...warmUp, ...model });
+    }
+
     const measurements = new LoadMeasurements(options.definitionOf ? { definitionOf: options.definitionOf } : {});
     const stop = measurements.listen(options.dispatcher);
-    const pick = createPicker(
-      mix.map(({ scenario, weight }) => ({ item: scenario, weight })),
-      seed
-    );
+    const pick = createPicker(weighted, seed);
     let iterations = 0;
     const driver = {
       clock,

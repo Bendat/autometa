@@ -123,7 +123,7 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
     registerMaskNames(executorConfig.reporting.mask);
   }
 
-  const { model, limits } = resolveLoadModel(perf, options);
+  const { model, warmUpMs, limits } = resolveLoadModel(perf, options);
   const seed = options.seed ?? DEFAULT_SEED;
 
   const projectRoot = resolveProjectRoot(filePath);
@@ -170,6 +170,9 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
   const total = mix.reduce((sum, { weight }) => sum + weight, 0);
   write(`Load: the "${environment}" environment, against ${perf.targets.join(", ")}`);
   write(`Model: ${describeModel(model)}`);
+  if (warmUpMs > 0) {
+    write(`Warm-up: ${formatDuration(warmUpMs)} of the model, unmeasured`);
+  }
   write(`Limits: ${limits.vus} virtual users, ${limits.rate} a second, ${formatDuration(limits.durationMs)}`);
   const test = executorConfig.test;
   if ((test?.retries ?? 0) > 0 || (test?.repeat ?? 1) > 1) {
@@ -218,6 +221,7 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
       mix,
       model,
       seed,
+      warmUpMs,
       signal: stop.signal,
       definitionOf: stepDefinitionsOf(registered.plans),
       ...(watch ? { watch } : {}),

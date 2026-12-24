@@ -91,6 +91,10 @@ describe("the load's model", () => {
     expect(
       resolveLoadModel({ model: { kind: "closed", vus: 250, duration: "20m" }, limits: { vus: 250, duration: "30m" } }).model
     ).toMatchObject({ vus: 250 });
+    expect(refusalOf(() => resolveLoadModel({ model: { kind: "closed", vus: 1, duration: "14m" }, warmUp: "2m" })).message).toContain(
+      "16m with its warm-up, above its limit of 15m"
+    );
+    expect(resolveLoadModel({ model: { kind: "closed", vus: 1, iterations: 3 }, warmUp: "15s" }).warmUpMs).toBe(15_000);
   });
 
   it("describes itself in one line for the run's header", () => {

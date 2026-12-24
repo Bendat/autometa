@@ -1495,7 +1495,7 @@ autometa perf -e <environment> [paths...] [options]
 
 1. Checks that the environment declares `perf` ([AM3603](./error-codes.md#am3603)), that the model keeps within its limits ([AM3602](./error-codes.md#am3602)), that at least one scenario is tagged for the load ([AM3605](./error-codes.md#am3605)), and that every threshold names a scenario or step the load has ([AM3606](./error-codes.md#am3606)).
 2. Prints the environment, its targets, the model, the limits and the mix.
-3. Runs each suite's `BeforeAll` hooks, then each scenario once, untimed. If one fails, the load does not start.
+3. Runs each suite's `BeforeAll` hooks, then each scenario once, untimed. If one fails, the load does not start. Then, with `perf.warmUp`, the model runs that long unmeasured.
 4. Runs the load, refusing any request to an origin `perf.targets` does not list ([AM3601](./error-codes.md#am3601)).
 5. Runs the `AfterAll` hooks, prints the figures, and judges the thresholds (exit code `8` when one fails).
 

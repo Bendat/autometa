@@ -10,7 +10,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { loadExecutorConfig } from "../loaders/config";
 import { registerFeatures } from "../runtime/standalone-features";
 import { createLoadRuntime } from "./load-runtime";
-import { runLoad } from "./run-load";
+import { runLoad, warmUpModel } from "./run-load";
 import { stepDefinitionsOf } from "./step-definitions";
 import { summaryLines } from "./summary";
 
@@ -24,14 +24,18 @@ const workRoot = join(packageDir, ".conformance", "perf-run-load");
  * A small café on a loopback port the system picks: the only target these tests load. Every fifth order is refused
  * with a 503, so a load has failures to group, while the first order (the smoke gate's) succeeds.
  */
-const startCafe = async (): Promise<{ server: Server; url: string }> => {
+const startCafe = async (): Promise<{ server: Server; url: string; menuReads: () => number }> => {
   let orders = 0;
+  let menuReads = 0;
   const server = createServer((request, response) => {
     const send = (status: number, body: unknown) => {
       response.writeHead(status, { "content-type": "application/json" });
       response.end(JSON.stringify(body));
     };
-    if (request.method === "GET" && request.url === "/menu") return send(200, { items: ["espresso", "latte"] });
+    if (request.method === "GET" && request.url === "/menu") {
+      menuReads += 1;
+      return send(200, { items: ["espresso", "latte"] });
+    }
     if (request.method === "POST" && request.url === "/orders") {
       orders += 1;
       return orders % 5 === 0 ? send(503, { error: "busy" }) : send(201, { id: `order-${orders}` });
@@ -40,7 +44,7 @@ const startCafe = async (): Promise<{ server: Server; url: string }> => {
     return send(404, {});
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  return { server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+  return { server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, menuReads: () => menuReads };
 };
 
 const suite = `import { defineSuite, httpClient, slot } from "@autometa/autometa";
@@ -85,8 +89,27 @@ const write = (dir: string, files: Record<string, string>): void => {
   }
 };
 
+describe("a warm-up's model", () => {
+  it("is a closed model's users for the warm-up, and an open model's stages cut there", () => {
+    expect(warmUpModel({ kind: "closed", vus: 4, iterations: 10, pacingMs: 50 }, 5000)).toEqual({ kind: "closed", vus: 4, durationMs: 5000, pacingMs: 50 });
+    expect(
+      warmUpModel(
+        {
+          kind: "open",
+          maxVus: 10,
+          stages: [
+            { durationMs: 1000, from: 0, to: 20 },
+            { durationMs: 4000, from: 20, to: 20 },
+          ],
+        },
+        500
+      )
+    ).toEqual({ kind: "open", maxVus: 10, stages: [{ durationMs: 500, from: 0, to: 10 }] });
+  });
+});
+
 describe("a load through the real executor", () => {
-  let cafe: { server: Server; url: string };
+  let cafe: Awaited<ReturnType<typeof startCafe>>;
   let dir = "";
   let counter = 0;
 
@@ -196,6 +219,22 @@ export default defineConfig({
     expect(lines[0]).toMatch(/^40 iterations in /u);
     expect(lines).toContain("HTTP operations");
     expect(lines).toContain("    Given the café is open  (set-up)");
+  });
+
+  it("runs the model unmeasured for its warm-up, then measures the load from a fresh start", { timeout: 60_000 }, async () => {
+    const { load } = await register(`Feature: The café under load
+
+  @perf
+  Scenario: Read the menu
+    When I read the menu
+`);
+    const before = cafe.menuReads();
+    const outcome = await runLoad({ load, warmUpMs: 200, model: { kind: "closed", vus: 2, iterations: 3 } });
+    if (outcome.kind !== "ran") throw new Error("the smoke gate failed");
+    expect(outcome.iterations).toBe(6);
+    expect(outcome.figures.scenarios[0]?.latency.count).toBe(6);
+    // The smoke iteration, the six measured ones, and the warm-up's.
+    expect(cafe.menuReads() - before).toBeGreaterThan(7);
   });
 
   it("runs an open load on its schedule", { timeout: 60_000 }, async () => {

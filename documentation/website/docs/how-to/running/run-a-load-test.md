@@ -138,6 +138,16 @@ pnpm exec autometa perf -e load
 
 Before the load, each scenario runs once, untimed. If one fails there, every iteration would fail too, so the load does not start and the command exits with 1. Then the load runs, and the command prints what it measured.
 
+The first seconds of a load are often slow while connection pools fill and caches warm. To leave them out, set `warmUp`: the model runs that long unmeasured first, then the measured load starts from the beginning of the model. The warm-up counts toward the duration limit.
+
+```ts
+perf: {
+  targets: ["http://127.0.0.1:4000"],
+  model: { kind: "closed", vus: 10, duration: "2m" },
+  warmUp: "15s",
+},
+```
+
 `--vus`, `--rate`, `--duration` and `--iterations` override the model for one run, within its limits:
 
 ```bash

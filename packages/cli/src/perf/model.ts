@@ -26,10 +26,12 @@ export interface ModelOverrides {
 }
 
 /** The part of `perf` this reads. */
-export type PerfModelSource = Pick<PerfConfig, "model"> & { readonly limits?: PerfConfig["limits"] };
+export type PerfModelSource = Pick<PerfConfig, "model"> & { readonly limits?: PerfConfig["limits"]; readonly warmUp?: PerfConfig["warmUp"] };
 
 export interface ResolvedLoadModel {
   readonly model: LoadModel;
+  /** How long the model runs unmeasured first; 0 for none. */
+  readonly warmUpMs: number;
   /** The ceilings the load was checked against, in ms for the duration. */
   readonly limits: { readonly vus: number; readonly rate: number; readonly durationMs: number };
 }
@@ -123,11 +125,14 @@ export function resolveLoadModel(perf: PerfModelSource, overrides: ModelOverride
     const peak = Math.max(...model.stages.flatMap((stage) => [stage.from, stage.to]));
     if (peak > limits.rate) refuse(`${peak} arrivals a second`, String(limits.rate), "rate");
   }
+  // The warm-up loads the target too, so it counts toward the length.
+  const warmUpMs = perf.warmUp !== undefined ? msOf(perf.warmUp) : 0;
   const length = lengthOf(model);
-  if (length !== undefined && length > limits.durationMs) {
-    refuse(formatDuration(length), formatDuration(limits.durationMs), "duration");
+  if (length !== undefined && length + warmUpMs > limits.durationMs) {
+    const asked = warmUpMs > 0 ? `${formatDuration(length + warmUpMs)} with its warm-up` : formatDuration(length);
+    refuse(asked, formatDuration(limits.durationMs), "duration");
   }
-  return { model, limits };
+  return { model, warmUpMs, limits };
 }
 
 /** The model in one line, for the header a load prints before it starts. */
