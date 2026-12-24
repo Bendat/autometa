@@ -118,6 +118,31 @@ export function groupRunText(record: LoadSummaryRecord, group: LoadSummaryGroup)
   return [groupText(group), plural(group.iterations, "iteration"), ...(errors > 0 ? [plural(errors, "error")] : [])].join(" · ");
 }
 
+// ---- latency without a schedule -----------------------------------------------------------------------
+
+export interface ServiceTimeText {
+  /** `Latency of search is service time: …`, without a name when it holds for every group. */
+  readonly line: string;
+  /** It holds for every group of the load. */
+  readonly every: boolean;
+}
+
+/**
+ * The words for the groups whose latency is their service time (PF7): in a closed model without pacing no iteration is
+ * due before it starts. `undefined` when every group has a schedule.
+ */
+export function serviceTimeText(groups: readonly LoadSummaryGroup[]): ServiceTimeText | undefined {
+  const names = groups.filter(({ model }) => model.kind === "closed" && model.pacingMs === undefined).map(({ name }) => name);
+  if (names.length === 0) return undefined;
+  const every = names.length === groups.length;
+  const last = names[names.length - 1] as string;
+  const named = names.length === 1 ? last : `${names.slice(0, -1).join(", ")} and ${last}`;
+  return {
+    line: `Latency${every ? "" : ` of ${named}`} is service time: a closed model without pacing has no schedule (see one suite, two modes).`,
+    every,
+  };
+}
+
 // ---- periods ------------------------------------------------------------------------------------------
 
 /** How many compared targets are shown before the rest are counted, or folded. */

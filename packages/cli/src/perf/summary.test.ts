@@ -193,15 +193,64 @@ describe("the load summary's groups and periods (D-220)", () => {
       "    operation2 p95 12.5 ms → 50.0 ms (×4.0) · Café alone → Under the feed",
       "      p95 12.5 ms → 25.0 ms (×2.0) · Café alone → Settling",
       "  … and 1 more",
-      ...REST,
+      // The search group has no schedule, so the summary says what its latency is.
+      "",
+      "Latency of search is service time: a closed model without pacing has no schedule (see one suite, two modes).",
+      "Scenarios (latency from when each iteration was due)",
     ]);
   });
 
   it("prints a load of one group without periods as it did without its record", () => {
     for (const name of ["default", "search"]) {
-      const one = recordOf({ groups: [group(name, { model: { kind: "closed", vus: 2, iterations: 5 }, iterations: 10 })] });
+      const one = recordOf({ groups: [group(name, { model: { kind: "closed", vus: 2, iterations: 5, pacingMs: 100 }, iterations: 10 })] });
       expect(summaryLines(quiet, one)).toEqual(summaryLines(quiet));
     }
     expect(summaryLines(quiet)).toEqual([HEADER, ...REST]);
+  });
+});
+
+// ---- latency without a schedule (PF7) -----------------------------------------------------------------
+
+describe("the load summary of a closed model without pacing (PF7)", () => {
+  const unpaced = { kind: "closed", vus: 2, iterations: 5 } as const;
+  const paced = { kind: "closed", vus: 2, durationMs: 1000, pacingMs: 100 } as const;
+  const open = { kind: "open", maxVus: 2, stages: [{ durationMs: 1000, from: 5, to: 5 }] } as const;
+  const headed = (...groups: Group[]) => {
+    const lines = summaryLines(quiet, recordOf({ groups }));
+    return lines.slice(lines.findIndex((line) => line === "" || line.startsWith("Latency")));
+  };
+  const scheduled = "Scenarios (latency from when each iteration was due)";
+
+  it("says latency is service time, and heads the scenarios to match", () => {
+    expect(headed(group("default", { model: unpaced }))).toEqual([
+      "",
+      "Latency is service time: a closed model without pacing has no schedule (see one suite, two modes).",
+      "Scenarios (latency from when each iteration started)",
+    ]);
+  });
+
+  it("says nothing for a model with a schedule", () => {
+    expect(headed(group("default", { model: paced }))).toEqual(["", scheduled]);
+    expect(headed(group("default", { model: open }))).toEqual(["", scheduled]);
+  });
+
+  it("names the groups it holds for, beside groups with a schedule", () => {
+    const lines = summaryLines(
+      quiet,
+      recordOf({ groups: [group("search", { model: unpaced }), group("feed", { model: open }), group("till", { model: unpaced })] })
+    );
+    expect(lines.slice(-3)).toEqual([
+      "",
+      "Latency of search and till is service time: a closed model without pacing has no schedule (see one suite, two modes).",
+      scheduled,
+    ]);
+  });
+
+  it("says it of every group at once when none has a schedule", () => {
+    const lines = summaryLines(quiet, recordOf({ groups: [group("search", { model: unpaced }), group("till", { model: unpaced })] }));
+    expect(lines.slice(-2)).toEqual([
+      "Latency is service time: a closed model without pacing has no schedule (see one suite, two modes).",
+      "Scenarios (latency from when each iteration started)",
+    ]);
   });
 });

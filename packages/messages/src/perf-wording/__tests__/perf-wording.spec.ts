@@ -15,6 +15,7 @@ import {
   PERIOD_ROWS_SHOWN,
   plural,
   scenarioIdOf,
+  serviceTimeText,
   type PeriodFigures,
 } from "../index.js";
 
@@ -399,5 +400,30 @@ describe("the words of a load's periods", () => {
     });
     expect(linesOf(record)).toEqual(["Read the menu p95 100ms"]);
     expect(periodsText(record, figures)?.rows[0]?.path).toBe("Scenario");
+  });
+});
+
+describe("latency without a schedule", () => {
+  const group = (name: string, model: LoadSummaryGroup["model"]): LoadSummaryGroup => ({
+    name,
+    model,
+    startAtMs: 0,
+    warmUpMs: 0,
+    startMs: 0,
+    endMs: 1000,
+    scenarios: [],
+    iterations: 1,
+  });
+  const unpaced = { kind: "closed", vus: 1, iterations: 1 } as const;
+  const paced = { kind: "closed", vus: 1, iterations: 1, pacingMs: 100 } as const;
+  const why = "is service time: a closed model without pacing has no schedule (see one suite, two modes).";
+
+  it("is said of the closed groups without pacing, by name when others have a schedule", () => {
+    expect(serviceTimeText([group("feed", paced)])).toBeUndefined();
+    expect(serviceTimeText([group("search", unpaced)])).toEqual({ line: `Latency ${why}`, every: true });
+    expect(serviceTimeText([group("a", unpaced), group("b", paced), group("c", unpaced), group("d", unpaced)])).toEqual({
+      line: `Latency of a, c and d ${why}`,
+      every: false,
+    });
   });
 });

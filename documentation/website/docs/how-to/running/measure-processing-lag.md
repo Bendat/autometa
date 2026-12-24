@@ -70,7 +70,7 @@ environments: {
 },
 ```
 
-The poll's own timeout (`timeout: 10_000` above) is not the threshold. Keep it well above the bound, so a slow order is measured as slow, rather than failing as an error and leaving the latency figures.
+The poll's own timeout (`timeout: 10_000` above) is not the threshold. Keep it well above the bound, so a slow order is measured as slow. A poll that times out fails the step: it stays in the latency figures, at about the timeout rather than the order's own time, and counts as an error too.
 
 ## Read it in the summary and the report
 

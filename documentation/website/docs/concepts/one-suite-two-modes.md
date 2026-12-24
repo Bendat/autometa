@@ -91,7 +91,7 @@ The smoke pass, the warm-up and the `BeforeAll` and `AfterAll` hooks are in none
 
 A **closed** loop sends its next request when the last one is answered. When the service stalls, the loop stops asking: the requests that would have been slow are never sent, and the figures describe a service that was asked less at its worst moment. The generator has coordinated with the target and omitted the bad news.
 
-The way out is a schedule. In an open model, each arrival is due at a time the model fixes. In a closed model with `pacing`, so is each user's next iteration. Autometa measures an iteration's latency from that **due** time, however late it starts, so the wait a caller would have felt is in the figure. A closed model **without** pacing has no schedule: an iteration is due when the one before it ends, its latency is its service time, and a stall shows only in the iterations that were in flight.
+The way out is a schedule. In an open model, each arrival is due at a time the model fixes. In a closed model with `pacing`, so is each user's next iteration. Autometa measures an iteration's latency from that **due** time, however late it starts, so the wait a caller would have felt is in the figure. A closed model **without** pacing has no schedule: an iteration is due when the one before it ends, its latency is its service time (the terminal summary says so), and a stall shows only in the iterations that were in flight.
 
 ```mermaid
 gantt

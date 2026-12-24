@@ -171,7 +171,8 @@ Paths, `-t`, `-g` and `-m` narrow the load as they narrow a run. They can only t
 ```text
 500 iterations in 6.12 s, 81.7 a second (seed 1)
 
-Scenarios (latency from when each iteration was due)
+Latency is service time: a closed model without pacing has no schedule (see one suite, two modes).
+Scenarios (latency from when each iteration started)
   Ordering › Order a drink
        374  p50 61.2 ms    p95 118 ms     p99 164 ms      4 failed
   Ordering › Read the menu
@@ -185,7 +186,7 @@ Steps
          374  p50 38.1 ms    p95 80.4 ms    p99 121 ms      4 failed
 ```
 
-A scenario's latency runs from when its iteration was due, not from when it began. If the service slows down and the virtual users fall behind, the wait shows up as latency and is not hidden.
+A scenario's latency runs from when its iteration was due, not from when it began. With `pacing` or an open model, if the service slows down and the virtual users fall behind, the wait shows up as latency and is not hidden. A closed model without `pacing`, as here, has no schedule: its latency is its service time, and the summary says so. See [one suite, two modes](../../concepts/one-suite-two-modes.md).
 
 Under the scenarios come the steps of each, then the HTTP calls, grouped by operation when the client has a spec and by step otherwise, then the errors, each with how often it happened.
 

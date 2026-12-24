@@ -9,7 +9,7 @@ import { formatMs } from "./format-ms";
 import { generatorLines } from "./generator-health";
 import { LatencyHistogram, type LatencyHistogramJSON } from "./histogram";
 import type { LoadOutcome } from "./run-load";
-import { groupLines, periodLines } from "./summary-blocks";
+import { groupLines, periodLines, scenariosHeading } from "./summary-blocks";
 
 export { formatMs };
 
@@ -42,7 +42,7 @@ export function summaryLines(outcome: Extract<LoadOutcome, { kind: "ran" }>, rec
   for (const block of record ? [groupLines(record), periodLines(record)] : []) {
     if (block.length > 0) lines.push("", ...block);
   }
-  lines.push("", "Scenarios (latency from when each iteration was due)");
+  lines.push("", ...scenariosHeading(record));
   for (const scenario of figures.scenarios) {
     const notes = [
       scenario.errors > 0 ? `${scenario.errors} failed` : undefined,

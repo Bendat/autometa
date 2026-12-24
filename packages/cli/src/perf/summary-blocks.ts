@@ -4,7 +4,7 @@
  * the report's Load tab says too; this places them as lines, with figures written as the rest of the summary writes them.
  */
 import type { LoadSummaryRecord } from "@autometa/messages";
-import { cutPeriodRows, groupRunText, periodRowLines, periodsText, type PeriodFigures } from "@autometa/messages/internal";
+import { cutPeriodRows, groupRunText, periodRowLines, periodsText, serviceTimeText, type PeriodFigures } from "@autometa/messages/internal";
 
 import { formatMs } from "./format-ms";
 import { LatencyHistogram } from "./histogram";
@@ -22,6 +22,16 @@ const figures: PeriodFigures = {
 export function groupLines(record: LoadSummaryRecord): string[] {
   if (record.groups.length < 2) return [];
   return ["Groups", ...record.groups.map((group) => `  ${groupRunText(record, group)}`)];
+}
+
+/**
+ * The heading of the scenarios, saying where their latency is counted from, with the line above it for a load, or the
+ * groups of one, without a schedule (PF7).
+ */
+export function scenariosHeading(record: LoadSummaryRecord | undefined): string[] {
+  const unscheduled = record && serviceTimeText(record.groups);
+  const from = unscheduled?.every ? "started" : "was due";
+  return [...(unscheduled ? [unscheduled.line] : []), `Scenarios (latency from when each iteration ${from})`];
 }
 
 /**
