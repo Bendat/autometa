@@ -104,6 +104,16 @@ function dispatcherGuard(check: (options: Dispatcher.DispatchOptions) => void) {
   };
 }
 
+/**
+ * A `fetch` call's init with its undici `dispatcher` swapped for the guarded one. Node's `fetch` is undici's and reads
+ * `dispatcher`, but the global `RequestInit` type is the DOM lib's, which has no `dispatcher` and whose body and header
+ * types are not undici's, so the two types do not overlap and TypeScript refuses a direct cast (TS2352, under the DOM
+ * lib the umbrella package type-checks with). The value is what `fetch` is given either way; this is the one place the
+ * types are crossed.
+ */
+const withDispatcher = (init: RequestInit | undefined, dispatcher: Dispatcher): RequestInit =>
+  ({ ...init, dispatcher }) as unknown as RequestInit;
+
 const urlOf = (input: unknown): URL | undefined => {
   try {
     if (input instanceof URL) return input;
@@ -172,7 +182,7 @@ export function installTargetGuard(options: TargetGuardOptions): TargetGuard {
     }
     // A dispatcher given to the call is used instead of the global one, so it is guarded too.
     const own = (init as { dispatcher?: Dispatcher } | undefined)?.dispatcher;
-    const sent = own === undefined ? init : ({ ...init, dispatcher: dispatchers.guard(own) } as unknown as RequestInit);
+    const sent = own === undefined ? init : withDispatcher(init, dispatchers.guard(own));
     return started.run(url, () => original(input, sent)).catch((error: unknown) => {
       // `fetch` wraps what a dispatcher throws in "fetch failed": the refusal is what the caller should see.
       const cause = error instanceof Error ? (error as Error & { cause?: unknown }).cause : undefined;
