@@ -9,8 +9,8 @@ import { isAbsolute } from "node:path";
 import { redact } from "@autometa/env";
 import { isFrameworkStackFile } from "@autometa/errors/node";
 import { registerTestListener, type EventDispatcher, type EventEnvelope, type TestEvent } from "@autometa/events";
+import { createScenarioViewsWithBodies } from "@autometa/messages/internal";
 import {
-  createScenarioViews,
   type ScenarioView,
   type ViewAttachment,
   type ViewError,
@@ -195,7 +195,7 @@ export class ExemplarRecorder {
 
   private viewOf(events: readonly EventEnvelope<TestEvent>[]): ScenarioView | undefined {
     let view: ScenarioView | undefined;
-    const listener = createScenarioViews({
+    const listener = createScenarioViewsWithBodies({
       onScenario: (built) => {
         view = built;
       },
@@ -203,7 +203,6 @@ export class ExemplarRecorder {
       ...(this.options.views.definitions ? { definitions: this.options.views.definitions } : {}),
       isFrameworkFile: isFrameworkStackFile,
       redact,
-      attachmentBodies: true,
     });
     for (const envelope of events) void listener.onEvent?.(envelope);
     return view && boundedView(view);

@@ -14,5 +14,8 @@ export default defineConfig({
     outDir: "../../dist/app",
     emptyOutDir: true,
     chunkSizeWarningLimit: 800,
+    // `@autometa/messages/internal` also exports a load's view reducer, which imports `@autometa/events`. The app uses
+    // the words alone: nothing of an `@autometa` package is kept for its side effects, as the app needs none.
+    rollupOptions: { treeshake: { moduleSideEffects: (id) => !/[\\/]packages[\\/](events|errors|messages)[\\/]/.test(id) } },
   },
 });

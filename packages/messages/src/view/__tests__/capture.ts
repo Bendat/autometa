@@ -5,6 +5,7 @@ import { redact as redactSecrets } from "@autometa/env";
 import type { TestEvent } from "@autometa/events";
 import { isFrameworkStackFile } from "@autometa/errors/node";
 
+import { createScenarioViewsWithBodies } from "../../internal.js";
 import { createScenarioViews } from "../reducer.js";
 import type { ScenarioView, ViewLocation } from "../types.js";
 import { Script, picklesOf } from "../../__tests__/script.js";
@@ -73,17 +74,17 @@ export async function reduce(
     readonly definitions?: (id: string) => ViewLocation | undefined;
     readonly redact?: (text: string) => string;
     readonly isFrameworkFile?: (file: string) => boolean;
-    readonly attachmentBodies?: boolean;
+    /** Built as a load builds an example: with each text attachment's body. */
+    readonly withBodies?: boolean;
   } = {}
 ): Promise<ScenarioView[]> {
   const views: ScenarioView[] = [];
-  const listener = createScenarioViews({
+  const listener = (options.withBodies ? createScenarioViewsWithBodies : createScenarioViews)({
     onScenario: (view) => {
       views.push(view);
     },
     root: options.root ?? CAFE,
     isFrameworkFile: options.isFrameworkFile ?? ((file) => isFrameworkStackFile(file)),
-    ...(options.attachmentBodies !== undefined ? { attachmentBodies: options.attachmentBodies } : {}),
     redact: options.redact ?? redactSecrets,
     ...(options.definitions ? { definitions: options.definitions } : {}),
   });

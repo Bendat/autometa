@@ -557,9 +557,9 @@ A load keeps a few iterations in full: per scenario, the three slowest, the firs
 | `intendedMs`, `startMs` | When it was due and when it started, in ms on the load's clock. |
 | `latencyMs`, `serviceMs` | From when it was due, and from when it started, to its end. |
 | `outcome` | `failed`, or the status the executor concluded. |
-| `view` | Its steps, hooks, logs and attachments as a [scenario view](./events.md#one-result-per-scenario-createscenarioviews) (`version: 1`), with each attachment's text `body`, so an HTTP exchange can be shown. |
+| `view` | Its steps, hooks, logs and attachments as a [scenario view](./events.md#one-result-per-scenario-createscenarioviews) (`version: 1`), with each text attachment's `body`, so an HTTP exchange can be shown. `body` is masked text only, never a binary body, and at most 8,192 characters of one attachment and 32,768 of all of a view's (a longer JSON body is left out, and other text is cut). |
 
-Every string in an entry is masked (see [Redaction](#redaction)) in the process that ran the iteration, before it is stored, sent from a worker or written. So that a load's record stays small, a view keeps at most 100 log entries, of 2,000 characters each and 16,384 in all; an error message of 4,000 characters and 30 stack frames; and 8,192 characters of one attachment body and 32,768 of all of them (a larger JSON body is left out, and other text is cut). A load keeps 300 exemplars at most, and 2 MB of them. While it runs, each process holds 4 MB of candidates at most, giving up the lowest ranked first. Nothing else a load's iterations log or write to the console is kept.
+Every string in an entry is masked (see [Redaction](#redaction)) in the process that ran the iteration, before it is stored, sent from a worker or written. So that a load's record stays small, a view keeps at most 100 log entries, of 2,000 characters each and 16,384 in all; an error message of 4,000 characters and 30 stack frames; and the attachment bodies above. A load keeps 300 exemplars at most, and 2 MB of them. While it runs, each process holds 4 MB of candidates at most, giving up the lowest ranked first. Nothing else a load's iterations log or write to the console is kept.
 
 ### The run record
 

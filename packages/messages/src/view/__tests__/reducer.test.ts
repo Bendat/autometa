@@ -400,7 +400,7 @@ describe("createScenarioViews: what an item carries", () => {
     expect(view?.attempts[0]?.logs.map((entry) => entry.text)).toEqual(["outside"]);
   });
 
-  it("keeps each text attachment's body, masked, only when asked to (attachmentBodies)", async () => {
+  it("keeps each text attachment's body, masked, only in a load's views", async () => {
     const { script } = steppedScript();
     script
       .scenarioStarted()
@@ -409,10 +409,13 @@ describe("createScenarioViews: what an item carries", () => {
         script.attach("AAAA", "image/png", { step: 0, fileName: "a.png", encoding: "base64" });
       })
       .scenarioCompleted({ status: "passed", outcome: { status: "passed", attempts: 1 } });
-    const [view] = await reduce(script.events, {
-      redact: (text) => text.replace(/hunter2/g, "***"),
-      attachmentBodies: true,
-    });
+    const redact = (text: string): string => text.replace(/hunter2/g, "***");
+    const [listed] = await reduce(script.events, { redact });
+    expect(listed?.attempts[0]?.items[0]?.attachments.map((attachment) => Object.keys(attachment))).toEqual([
+      ["mediaType", "bytes"],
+      ["fileName", "mediaType", "bytes"],
+    ]);
+    const [view] = await reduce(script.events, { redact, withBodies: true });
     // A binary body is never kept: its bytes are counted, and nothing of it is read.
     expect(view?.attempts[0]?.items[0]?.attachments).toEqual([
       { mediaType: "application/vnd.autometa.http-exchange+json", bytes: 19, body: '{"token":"***"}' },

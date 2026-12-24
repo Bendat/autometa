@@ -34,8 +34,9 @@ export default createTsupConfig({
   // `testing` is the test-only entry (`@autometa/messages/testing`); nothing in `index` imports it.
   // `view` (the scenario view and its reducer) and `terminal` (the terminal renderer) are entries of their own:
   // `index` does not import either, so a reader of the stream does not load picocolors or @babel/code-frame.
-  // `internal` (not public API: the words of a load's groups and periods, shared by cli and report) imports nothing,
-  // so the report's browser app takes it alone.
+  // `internal` (not public API, shared by cli and report) is the words of a load's groups, periods and examples, which
+  // import nothing, so the report's browser app takes them alone (the rest is shaken out), and the view reducer with
+  // attachment bodies, for `autometa perf`.
   entryPoints: [
     "src/index.ts",
     "src/testing/index.ts",
