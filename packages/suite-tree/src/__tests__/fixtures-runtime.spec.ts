@@ -420,6 +420,31 @@ describe("BeforeRun, BeforeAll, AfterAll and AfterRun", () => {
     expect(causes[1]?.message).toContain("db stuck");
   });
 
+  it("runs every other AfterAll and every worker fixture's cleanup when a group's AfterAll throws", async () => {
+    const log: string[] = [];
+    const root = defineSuite({
+      fixtures: ({ fixture }: any) => ({
+        db: fixture(({ cleanup }: any) => { cleanup.add("db", () => log.push("db down")); return "db"; }, { scope: "worker" }),
+      }),
+    } as never);
+    const shop = (root as any).group("shop", {});
+    const till = shop.module("till", {});
+    root.BeforeAll(({ app }: any) => { log.push(`before all ${app.db}`); });
+    root.AfterAll(() => { log.push("root after"); });
+    shop.AfterAll(() => { throw new Error("the shop would not close"); });
+    till.AfterAll(({ app }: any) => { log.push(`till after ${app.db}`); });
+    const feature = build(till, { hooksOfChain: true });
+    for (const hook of planHooks(feature).filter((entry) => entry.type === "beforeFeature")) {
+      await hook.handler({ world: {} });
+    }
+    for (const hook of planHooks(feature).filter((entry) => entry.type === "afterFeature")) {
+      await hook.handler({ world: {} });
+    }
+    const error = await failure(() => endCurrentEpoch());
+    expect(error.message).toContain("the shop would not close");
+    expect(log).toEqual(["before all db", "till after db", "root after", "db down"]);
+  });
+
   it("have no scenario state (AM2510), and a scenario fixture is out of reach (AM2513)", async () => {
     const root = defineSuite({ fixtures: () => ({ till: () => 1 }) } as never);
     root.BeforeAll((world: any) => void world.state);
