@@ -3337,7 +3337,8 @@ button.ld-row:hover {
   background: var(--data);
 }
 .ld-track i.pass {
-  background: var(--spark-passed);
+  /* A held figure is information: data blue, never green (DL16, DL17). */
+  background: var(--data);
 }
 .ld-track i.fail {
   background: var(--failed);
@@ -3351,7 +3352,7 @@ button.ld-row:hover {
 }
 .ld-track.stop i.failing {
   right: auto;
-  background: var(--pending);
+  background: var(--failed);
 }
 .ld-times {
   display: flex;
@@ -3459,6 +3460,10 @@ button.ld-row:hover {
   background: var(--failed-soft);
   color: var(--failed);
 }
+.ld-flag.info {
+  background: var(--track);
+  color: var(--fg);
+}
 .step.broke .ld-flag.fail {
   background: var(--surface);
 }
@@ -3556,7 +3561,11 @@ button.ld-row:hover {
   right: 0;
 }
 .ld-mark.bound {
-  border-left: 1px dashed var(--failed);
+  border-left: 1px dashed var(--fg);
+  color: var(--muted);
+}
+.ld-mark.bound.failed {
+  border-left-color: var(--failed);
   color: var(--failed);
 }
 .ld-legend {

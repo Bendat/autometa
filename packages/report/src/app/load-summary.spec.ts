@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { LOAD_SUMMARY_MEDIA_TYPE as MESSAGES_LOAD_SUMMARY } from "@autometa/messages";
+import { LOAD_SUMMARY_MEDIA_TYPE as MESSAGES_LOAD_SUMMARY, type LoadSummaryRecord } from "@autometa/messages";
 
 import {
   SCALE,
@@ -13,6 +13,7 @@ import {
 import {
   againstBound,
   breakdownOf,
+  chartBound,
   chartOf,
   chartScaleOf,
   errorGroupsOf,
@@ -28,7 +29,9 @@ import {
   formatFigure,
   overshootOf,
   percentileOf,
+  scenarioFlagList,
   scenarioFlags,
+  stepFlagList,
   stepFlags,
   stepsOf,
   tailVsTypicalOf,
@@ -379,5 +382,52 @@ describe("calls that overlap (D-216)", () => {
       expect(item.percent ?? 0).toBeLessThanOrEqual(100);
       expect(Number(/^(\d+)%/.exec(item.sub ?? "")?.[1] ?? 0)).toBeLessThanOrEqual(100);
     }
+  });
+});
+
+describe("tones (D-218 L1)", () => {
+  /** The café load with 9 errors on "Order a coffee" and no errors threshold behind them. */
+  const erring = (thresholds = cafeLoad().thresholds): LoadSummaryRecord => {
+    const record = cafeLoad({ thresholds });
+    return {
+      ...record,
+      scenarios: record.scenarios.map((entry) => (entry.scenario === "Order a coffee" ? { ...entry, errors: 9 } : entry)),
+      steps: record.steps.map((step) => (step.scenario === "Order a coffee" && step.index === 1 ? { ...step, errors: 9 } : step)),
+    };
+  };
+  const errorsFlag = (flags: readonly { text: string; tone: string }[]) => flags.find((flag) => flag.text === "9 errors");
+
+  it("makes errors amber when no errors threshold failed on them, and red when one did", () => {
+    const record = erring();
+    expect(errorsFlag(scenarioFlagList(record, "Order a coffee"))?.tone).toBe("warn");
+    expect(errorsFlag(stepFlagList(record, must(record.steps.find((step) => step.errors > 0))))?.tone).toBe("warn");
+    const gated = erring([
+      ...cafeLoad().thresholds,
+      { target: "scenario", name: "Order a coffee", metric: "errors", bound: "< 1", comparison: "<", figure: 1, measured: 9, passed: false },
+    ]);
+    expect(errorsFlag(scenarioFlagList(gated, "Order a coffee"))?.tone).toBe("fail");
+    // A run-level errorRate gates the run, not this scenario's own errors.
+    const runLevel = erring([
+      ...cafeLoad().thresholds,
+      { target: "run", metric: "errorRate", bound: "< 1%", comparison: "<", figure: 0.01, measured: 0.045, passed: false },
+    ]);
+    expect(errorsFlag(scenarioFlagList(runLevel, "Order a coffee"))?.tone).toBe("warn");
+  });
+
+  it("draws a held bound neutral and only a failed bound's tail red", () => {
+    const record = cafeLoad();
+    const scale = chartScaleOf(record, "Order a coffee");
+    const coffee = must(record.scenarios.find((entry) => entry.scenario === "Order a coffee"));
+    const held = chartOf(coffee.latency, record.histogram, scale, chartBound(record, "scenario", "Order a coffee"));
+    expect(held).toMatchObject({ overBound: true, boundFailed: false });
+    expect(held.tailWord).toBe("over the bound (< 2.5s), which held");
+    const poll = must(record.steps.find((step) => step.definition === "the order is ready within {int} minutes"));
+    const failed = chartOf(poll.latency, record.histogram, scale, chartBound(record, "step", poll.definition));
+    expect(failed).toMatchObject({ overBound: true, boundFailed: true });
+  });
+
+  it("makes a stop the run exits non-zero for red, and an interrupt amber", () => {
+    expect(verdictOf(cafeLoad({ stoppedBy: { worker: 2, error: "Error: gone" }, stopped: true })).tone).toBe("fail");
+    expect(verdictOf(cafeLoad({ stopped: true, thresholds: [] })).tone).toBe("stop");
   });
 });

@@ -245,7 +245,9 @@ export function scenarioFlagList(record: LoadSummaryRecord, scenario: string): F
   const outside = steps.filter((step) => breakdownOf(step).outsideShare >= OUTSIDE_REQUESTS_FLAG).length;
   const flags: Flag[] = [];
   if (failed > 0) flags.push({ text: plural(failed, "failed threshold"), tone: "fail" });
-  if (entry && entry.errors > 0) flags.push({ text: plural(entry.errors, "error"), tone: "fail" });
+  if (entry && entry.errors > 0) {
+    flags.push({ text: plural(entry.errors, "error"), tone: errorsGated(record, "scenario", entry.scenario) ? "fail" : "warn" });
+  }
   if (entry && entry.late > 0) flags.push({ text: plural(entry.late, "late start"), tone: "warn" });
   if (outside > 0) {
     flags.push({
@@ -310,6 +312,16 @@ export function formatFigure(metric: string, value: number): string {
   }
 }
 
+/** The metrics that gate errors: with one of them failed on a target, its errors are a failure, not a flag (DL18). */
+const ERROR_METRICS = new Set(["errors", "errorRate"]);
+
+/** Whether a failed errors or errorRate threshold targets this scenario or step (D-218 L1): then its errors are red. */
+export const errorsGated = (record: LoadSummaryRecord, target: "scenario" | "step", name: string | undefined): boolean =>
+  name !== undefined &&
+  record.thresholds.some(
+    (outcome) => !outcome.passed && ERROR_METRICS.has(outcome.metric) && outcome.target === target && outcome.name === name
+  );
+
 /** A threshold's figure against its bound: `p95 1.55 s against < 1s`. */
 export const againstBound = (outcome: LoadThresholdOutcome): string =>
   `${outcome.metric} ${
@@ -327,7 +339,9 @@ export function stepFlagList(record: LoadSummaryRecord, step: Step): Flag[] {
       flags.push({ text: `${outcome.name} ${againstBound(outcome)}`, tone: "fail" });
     }
   }
-  if (step.errors > 0) flags.push({ text: plural(step.errors, "error"), tone: "fail" });
+  if (step.errors > 0) {
+    flags.push({ text: plural(step.errors, "error"), tone: errorsGated(record, "step", step.definition) ? "fail" : "warn" });
+  }
   const { outsideShare } = breakdownOf(step);
   if (!step.setUp && outsideShare >= OUTSIDE_REQUESTS_FLAG) {
     flags.push({ text: `${Math.round(outsideShare * 100)}% of this step's time is outside requests`, tone: "warn" });
@@ -477,6 +491,7 @@ export function verdictOf(record: LoadSummaryRecord): Verdict {
     record.environment,
     record.targets.join(", "),
   ].join(" · ");
+  // A stop the run exits non-zero for (a lost worker, a stopOnFail bound) is red; only an interrupt is amber (D-218).
   const verdict = (tone: Verdict["tone"], label: string, headline: string): Verdict => ({
     tone,
     label,
@@ -488,7 +503,7 @@ export function verdictOf(record: LoadSummaryRecord): Verdict {
   if (lost) {
     const planned = plannedMs(record.model);
     const at = `${duration(record.wallMs)}${planned === undefined ? "" : ` of ${duration(planned)}`}`;
-    return verdict("stop", "Stopped early", `Worker ${lost.worker} ended before its share was done, which stopped the load at ${at}.`);
+    return verdict("fail", "Stopped early", `Worker ${lost.worker} ended before its share was done, which stopped the load at ${at}.`);
   }
   const by = thresholdStop(record);
   if (by) {
@@ -497,7 +512,7 @@ export function verdictOf(record: LoadSummaryRecord): Verdict {
     const at = `${duration(record.wallMs)}${planned === undefined ? "" : ` of ${duration(planned)}`}`;
     const who = by.target === "run" ? "run" : by.name;
     const what = outcome ? whatFailed(outcome) : `${who} ${by.metric} ${by.bound}`;
-    return verdict("stop", "Stopped early", `stopOnFail stopped the load at ${at}: ${what}.`);
+    return verdict("fail", "Stopped early", `stopOnFail stopped the load at ${at}: ${what}.`);
   }
   const worst = failed[0];
   // With nothing finished there is nothing to hold a bound against.
@@ -1174,6 +1189,8 @@ export interface Chart {
   readonly summary: string;
   readonly tailWord: string;
   readonly overBound: boolean;
+  /** The bound drawn failed: only then are its tail and its line red (DL17). A held bound is neutral. */
+  readonly boundFailed: boolean;
   readonly scaleNote: string;
 }
 
@@ -1264,8 +1281,13 @@ export function chartOf(
         : `p50 ${fmtMs(p50)} · p95 ${fmtMs(p95 as number)} · p99 ${fmtMs(p99 as number)}${
             bound ? ` · bound ${bound.bound}` : ""
           }. Hover or focus a bar to read its range and count.`,
-    tailWord: bound ? `over the bound (${bound.bound})` : "slowest 5%, past p95",
+    tailWord: bound
+      ? bound.passed
+        ? `over the bound (${bound.bound}), which held`
+        : `over the bound (${bound.bound}), which failed`
+      : "slowest 5%, past p95",
     overBound: bound !== undefined,
+    boundFailed: bound !== undefined && !bound.passed,
     scaleNote: `Growing time scale: each bar spans ${Math.round(
       (scale.growth ** BUCKETS_PER_BAR - 1) * 100
     )}% more time than the one before`,

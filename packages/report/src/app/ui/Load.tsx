@@ -12,6 +12,7 @@ import {
   describeModel,
   duration,
   errorGroupsOf,
+  errorsGated,
   failedWorstFirst,
   figuresOf,
   flaggedScenarios,
@@ -51,7 +52,7 @@ import { nodeOfFile, within } from "../../model/project.js";
 import { nodeOptions, pickedText } from "../picker.js";
 import { hasGroups, run } from "../state.js";
 import { Disclosure, StepText } from "./bits.js";
-import { Expander, statusClass } from "./Attachments.js";
+import { Expander } from "./Attachments.js";
 import { FlagMark, Icon, StatusMark } from "./icons.js";
 import { Picker } from "./Picker.js";
 import { StepFrame } from "./Scenario.js";
@@ -82,10 +83,13 @@ const Flags = ({ flags }: { flags: readonly Flag[] }) => (
   </>
 );
 
+/** An outcome the load counts as an error: a status of 400 or more, or no status (a transport error). Amber, else neutral. */
+const isErrorCode = (code: string): boolean => Number.isNaN(Number(code)) || Number(code) >= 400;
+
 const Outcomes = ({ outcomes }: { outcomes: Readonly<Record<string, number>> }) => (
   <>
     {Object.entries(outcomes).map(([code, total]) => (
-      <span key={code} class={`code ${statusClass(Number.isNaN(Number(code)) ? undefined : Number(code))}`}>
+      <span key={code} class={`code ${isErrorCode(code) ? "status4xx" : ""}`}>
         {code} × {count(total)}
       </span>
     ))}
@@ -149,7 +153,7 @@ function EvidenceRow({ item, jump }: { item: Evidence; jump: (place: Place) => v
           <span class={item.mono ? "mono" : undefined}>{item.text}</span>
         </span>
         <span class="ld-ev-fig">
-          <strong class={item.tone === "fail" ? "t-failed" : item.tone === "pass" ? "t-passed" : undefined}>
+          <strong class={item.tone === "fail" ? "t-failed" : undefined}>
             {item.figure}
           </strong>
           <span class="note">{item.sub}</span>
@@ -295,7 +299,7 @@ function StoppedCard({ record }: { record: LoadSummaryRecord }) {
     const planned = plannedMs(record.model);
     return (
       <section class="sheet ld-lead" aria-label="Stopped: a worker ended">
-        <h2 class="ld-eyebrow t-pending">Stopped: worker {lost.worker} ended</h2>
+        <h2 class="ld-eyebrow t-failed">Stopped: worker {lost.worker} ended</h2>
         <p>
           Worker {lost.worker} of {record.workers} ended before its share was done, so the others were stopped.
         </p>
@@ -317,7 +321,7 @@ function StoppedCard({ record }: { record: LoadSummaryRecord }) {
   const line = stopTimeline(record);
   return (
     <section class="sheet ld-lead" aria-label="Stopped by stopOnFail">
-      <h2 class="ld-eyebrow t-pending">Stopped by stopOnFail</h2>
+      <h2 class="ld-eyebrow t-failed">Stopped by stopOnFail</h2>
       <p>
         {by.target === "run" ? "Whole run" : by.name} <code>{by.metric}</code> {by.bound}
       </p>
@@ -406,7 +410,7 @@ function Thresholds({ record }: { record: LoadSummaryRecord }) {
                       </span>
                       {outcome.stopOnFail && (
                         <span
-                          class={`ld-flag${stoppedTheLoad(record, outcome) ? " warn" : ""}`}
+                          class={`ld-flag${stoppedTheLoad(record, outcome) ? " fail" : " info"}`}
                           title={stoppedTheLoad(record, outcome) ? "This bound stopped the load" : "Stops the load when it keeps failing"}
                         >
                           {stoppedTheLoad(record, outcome) ? "stopOnFail: stopped the load" : "stopOnFail"}
@@ -473,7 +477,8 @@ function Histogram({
     (bars?.[to] as HTMLElement | undefined)?.focus?.();
     show(to);
   };
-  const tail = chart.overBound ? "over" : "slow";
+  // A held bound's tail is data blue, like the slowest 5%; only a failed bound's is red (DL17).
+  const tail = chart.boundFailed ? "over" : "slow";
   return (
     <figure class="ld-hist">
       <figcaption class="note">{caption}</figcaption>
@@ -499,7 +504,7 @@ function Histogram({
         {chart.marks.map((mark) => (
           <span
             key={mark.label}
-            class={`ld-mark ${mark.label === "bound" ? "bound" : ""} ${mark.leftwards ? "leftwards" : ""}`}
+            class={`ld-mark ${mark.label === "bound" ? `bound${chart.boundFailed ? " failed" : ""}` : ""} ${mark.leftwards ? "leftwards" : ""}`}
             aria-hidden="true"
             style={{ left: `${mark.position}%`, top: `${mark.row * 15}px` }}
           >
@@ -796,7 +801,7 @@ function ScenarioBody({
     ["p95", ms(figures.p95)],
     ["p99", ms(figures.p99)],
     ["Iterations", count(figures.count)],
-    ["Errors", count(entry.errors), entry.errors ? "t-failed" : undefined],
+    ["Errors", count(entry.errors), entry.errors ? (errorsGated(record, "scenario", entry.scenario) ? "t-failed" : "t-pending") : undefined],
     ["Late starts", count(entry.late), entry.late ? "t-pending" : undefined],
   ];
   return (
