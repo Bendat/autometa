@@ -1,5 +1,5 @@
 // A load's worker process, in this process: the channel to the main process is faked, and `process.exit` caught.
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -12,7 +12,7 @@ import { PERF_PROTOCOL_VERSION, type LoadMainMessage, type LoadWorkerMessage } f
 const LOG_VARIABLE = "PERF_TEST_BAKERY_LOG";
 const packageDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const dir = join(packageDir, ".conformance", "perf-load-worker");
-const log = join(dir, "set-up");
+const log = join(dir, "hooks");
 
 const files = {
   "autometa.config.ts": `import { defineConfig } from "@autometa/config";
@@ -21,11 +21,13 @@ export default defineConfig({
   environments: { load: { perf: { targets: ["http://127.0.0.1:9"], model: { kind: "closed", vus: 1, iterations: 1 } } } },
 });
 `,
-  "src/suite.ts": `import { writeFileSync } from "node:fs";
+  "src/suite.ts": `import { appendFileSync } from "node:fs";
 import { defineSuite } from "@autometa/autometa";
 
 export const root = defineSuite({});
-root.BeforeAll(() => writeFileSync(process.env.PERF_TEST_BAKERY_LOG as string, "set up"));
+const note = (hook: string) => appendFileSync(process.env.PERF_TEST_BAKERY_LOG as string, hook);
+root.BeforeAll(() => note("BeforeAll"));
+root.AfterAll(() => note("AfterAll"));
 root.When("Maya buys a loaf", () => undefined);
 `,
   "src/features/bakery.feature": `Feature: The bakery under load
@@ -56,7 +58,7 @@ describe("a load's worker", () => {
     vi.restoreAllMocks();
   });
 
-  it("told to stop before it starts, sets nothing up and gives the console back", { timeout: 120_000 }, async () => {
+  it("told to stop before it starts, runs no set-up or tear-down hook and gives the console back", { timeout: 120_000 }, async () => {
     const exited = new Promise<unknown>((resolve) => {
       vi.spyOn(process, "exit").mockImplementation(((code: unknown) => resolve(code)) as never);
     });
@@ -90,7 +92,7 @@ describe("a load's worker", () => {
     });
     expect([await exited, sent.filter((message) => message.type === "failed")]).toEqual([0, []]);
     expect(sent.map((message) => message.type)).toEqual(["ready", "done", "torn-down"]);
-    expect(existsSync(log)).toBe(false);
+    expect(existsSync(log) ? readFileSync(log, "utf8") : "").toBe("");
     expect(isConsoleCaptured()).toBe(false);
   });
 });

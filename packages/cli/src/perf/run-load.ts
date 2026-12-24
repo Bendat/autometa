@@ -274,8 +274,11 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
     throw new RangeError("A load needs a model or groups");
   }
   // With workers, this process ran the smoke pass and no more of the load, so nothing here is one of the load's own.
+  // Whether set-up began: what was never set up is not torn down.
+  let setUpBegun = false;
   const tearDown = async (smokePassOnly: boolean): Promise<LoadTeardownFailure[]> => {
     options.onPhase?.("tear-down");
+    if (!setUpBegun) return [];
     return (await load.tearDown()).map((failure) =>
       teardownFailureOf(failure, smokePassOnly || (options.smoke !== false && failure.virtualUser === SMOKE_USER_ID))
     );
@@ -286,6 +289,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
     // Inside what is torn down: a set-up hook that throws still has what was set up before it ended.
     if (!cancelled) {
       options.onPhase?.("set-up");
+      setUpBegun = true;
       await load.setUp();
     }
     if (!cancelled && options.smoke !== false) {

@@ -72,7 +72,7 @@ describe("a stopped load's waits", () => {
 });
 
 describe("a load stopped before it starts", () => {
-  it("sets nothing up and runs nothing, and still tears down", async () => {
+  it("sets nothing up, runs nothing and so tears nothing down", async () => {
     const load = fakeLoad();
     const controller = new AbortController();
     controller.abort();
@@ -85,8 +85,28 @@ describe("a load stopped before it starts", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(load.setUp).not.toHaveBeenCalled();
     expect(load.iterate).not.toHaveBeenCalled();
-    expect(load.tearDown).toHaveBeenCalledTimes(1);
+    expect(load.tearDown).not.toHaveBeenCalled();
     expect(state.outcome).toMatchObject({ kind: "ran", iterations: 0, stopped: true });
+  });
+
+  it("still tears down what a set-up hook that threw had set up, though the load was stopped while it ran", async () => {
+    const load = fakeLoad();
+    const controller = new AbortController();
+    load.setUp.mockImplementation(async () => {
+      controller.abort();
+      throw new Error("the oven would not light");
+    });
+    await expect(
+      runLoad({
+        load: load as unknown as LoadRuntime,
+        mix: menu,
+        model: { kind: "closed", vus: 1, iterations: 1 },
+        signal: controller.signal,
+        health,
+        dispatcher: EventDispatcher.create(),
+      })
+    ).rejects.toThrow("the oven would not light");
+    expect(load.tearDown).toHaveBeenCalledTimes(1);
   });
 
   it("does not start measuring when it is stopped during the warm-up", async () => {
