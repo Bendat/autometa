@@ -1,6 +1,9 @@
 import { LOAD_SUMMARY_SCHEMA } from "@autometa/messages";
 import { validateRecord } from "@autometa/messages/testing";
+import type { ScenarioView } from "@autometa/messages/view";
 import { describe, expect, it } from "vitest";
+
+import { boundedView } from "./exemplar-recorder";
 
 import { bucketOf, HISTOGRAM_SCALE, LatencyHistogram } from "./histogram";
 import { BUCKETS_PER_BAR, compactHistogram, loadSummaryOf, recordStep } from "./load-summary";
@@ -37,6 +40,93 @@ const outcome: Extract<LoadOutcome, { kind: "ran" }> = {
     unattributed: 0,
   },
 };
+
+/** A view the size of a real one: three steps, two log lines, an exchange and its text, and a failed step's frames. */
+const viewOfSize = (logs: readonly string[], body: string): ScenarioView => ({
+  version: 1,
+  feature: { keyword: "Feature", name: "The café under load", uri: "src/features/cafe.feature" },
+  keyword: "Scenario",
+  name: "Order a coffee",
+  location: { file: "src/features/cafe.feature", line: 4, column: 3 },
+  tags: ["@perf"],
+  attempts: [
+    {
+      attempt: 0,
+      status: "failed",
+      durationMs: 41,
+      logs: [],
+      items: ["I order a coffee", "I collect the receipt", "the till is closed"].map((text, at) => ({
+        kind: "step" as const,
+        keyword: "When ",
+        text,
+        status: "passed" as const,
+        durationMs: 12.5,
+        location: { file: "src/features/cafe.feature", line: 5 + at, column: 5 },
+        definition: { file: "src/steps/cafe.steps.ts", line: 20 + at, column: 1 },
+        logs: at === 0 ? logs.map((line) => ({ level: "info" as const, source: "log" as const, text: line, at: 1_700_000_000_000 })) : [],
+        attachments: at === 0 ? [{ mediaType: "text/plain", fileName: "POST /orders 201", bytes: body.length, body }] : [],
+        ...(at === 2
+          ? {
+              error: {
+                name: "GherkinStepError",
+                message: "ensure(received).toBe(expected)\n\nExpected: 201\nReceived: 503",
+                frames: Array.from({ length: 12 }, (_, n) => ({ text: `at step (src/steps/cafe.steps.ts:${n}:7)`, framework: n > 2 })),
+              },
+            }
+          : {}),
+      })),
+    },
+  ],
+});
+
+/** A worst case: 40 scenarios, each with five error groups of three failures, three slow ones and a typical one. */
+const worstCase = (view: ScenarioView) =>
+  Array.from({ length: 40 }, (_, scenario) =>
+    Array.from({ length: 19 }, (_unused, at) => ({
+      id: `The café under load › Scenario ${scenario}`,
+      exemplar: {
+        scenario: `The café under load › Scenario ${scenario}`,
+        uri: "src/features/cafe.feature",
+        ...(at < 15 ? { errorGroup: `The café under load › Scenario ${scenario} › When I order: Error: busy ${at % 5}` } : {}),
+        group: "default",
+        worker: 1,
+        vu: 1,
+        intendedMs: at,
+        startMs: at,
+        latencyMs: at < 15 ? 10 + at : 500 + at,
+        serviceMs: 10,
+        outcome: at < 15 ? "failed" : "passed",
+        view,
+      },
+    }))
+  ).flat();
+
+describe("what exemplars add to the record", () => {
+  const bytesOf = (view: ScenarioView) => {
+    const record = loadSummaryOf({
+      environment: "load",
+      targets: [],
+      outcome: { ...outcome, exemplars: worstCase(view) },
+      weights: new Map(),
+      groups: [{ name: "default", model: { kind: "closed", vus: 1, iterations: 1 }, startAtMs: 0, warmUpMs: 0, scenarios: [] }],
+      thresholds: [],
+    });
+    return { count: record.exemplars?.length ?? 0, bytes: Buffer.byteLength(JSON.stringify(record.exemplars)) };
+  };
+
+  it("is 300 exemplars and about 1 MB at most for scenarios of ordinary size", () => {
+    const { count, bytes } = bytesOf(viewOfSize(["opening the till", "order 201"], "POST /orders\ncontent-type: application/json\n\n{}"));
+    expect(count).toBe(300);
+    expect(bytes).toBeLessThanOrEqual(1_200_000);
+  });
+
+  it("is 2 MB at most however long the logs and bodies of the views are", () => {
+    const long = boundedView(viewOfSize(Array.from({ length: 500 }, () => "x".repeat(5000)), "y".repeat(100_000)));
+    const { count, bytes } = bytesOf(long);
+    expect(count).toBeGreaterThan(40);
+    expect(bytes).toBeLessThanOrEqual(2 * 1024 * 1024 + 1);
+  });
+});
 
 describe("the load-summary record", () => {
   const thresholds = { run: { errorRate: { below: "5%", stopOnFail: { delay: "1s", hold: "1s" } }, p99: "< 1s" } };

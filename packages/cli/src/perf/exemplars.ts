@@ -161,7 +161,8 @@ export function pickExemplars(
   const byRank = [...choices].sort((a, b) => a.rank - b.rank || KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind));
   for (const choice of byRank) {
     if (taken.size >= EXEMPLAR_LIMITS.perLoad) break;
-    const size = Buffer.byteLength(JSON.stringify(choice.exemplar));
+    // As the record holds it: with its kind, and the comma before the next.
+    const size = Buffer.byteLength(JSON.stringify({ ...choice.exemplar, kind: choice.kind })) + 1;
     if (bytes + size > EXEMPLAR_LIMITS.bytesPerLoad) continue;
     bytes += size;
     taken.add(choice);

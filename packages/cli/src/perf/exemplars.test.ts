@@ -181,8 +181,8 @@ describe("picking exemplars across workers", () => {
       for (let n = 0; n < 3; n += 1) reservoir.offer(`s${scenario}`, { ...facts(n), scenario: `s${scenario}` }, big);
     }
     const picked = pickExemplars(reservoir.candidates(), p50(1));
-    const bytes = Buffer.byteLength(JSON.stringify(picked.map(({ exemplar }) => exemplar)));
+    const bytes = Buffer.byteLength(JSON.stringify(picked.map(({ kind, exemplar }) => ({ ...exemplar, kind }))));
     expect(picked.length).toBeGreaterThan(10);
-    expect(bytes).toBeLessThanOrEqual(EXEMPLAR_LIMITS.bytesPerLoad + 100 * picked.length);
+    expect(bytes).toBeLessThanOrEqual(EXEMPLAR_LIMITS.bytesPerLoad + 1);
   });
 });

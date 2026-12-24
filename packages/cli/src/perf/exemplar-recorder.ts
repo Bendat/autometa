@@ -24,6 +24,7 @@ import { currentIteration, loadScenarioId, type Iteration, type IterationResult,
 export const EXEMPLAR_VIEW_LIMITS = {
   logs: 100,
   logChars: 2000,
+  logCharsPerView: 16_384,
   bodyChars: 8192,
   bodiesPerView: 32_768,
   messageChars: 4000,
@@ -65,13 +66,24 @@ const boundedError = (error: ViewError): ViewError => ({
 
 /** The view with its long parts cut, in the order they ran: the first log entries and bodies are the ones kept. */
 export function boundedView(view: ScenarioView): ScenarioView {
-  let logsLeft = EXEMPLAR_VIEW_LIMITS.logs;
-  let bodiesLeft = EXEMPLAR_VIEW_LIMITS.bodiesPerView;
+  let logsLeft: number = EXEMPLAR_VIEW_LIMITS.logs;
+  let logCharsLeft: number = EXEMPLAR_VIEW_LIMITS.logCharsPerView;
+  let bodiesLeft: number = EXEMPLAR_VIEW_LIMITS.bodiesPerView;
   let dropped = 0;
   const logsOf = (entries: readonly ViewLogEntry[]): ViewLogEntry[] => {
-    const kept = entries.slice(0, logsLeft).map((entry) => ({ ...entry, text: cut(entry.text, EXEMPLAR_VIEW_LIMITS.logChars) }));
-    logsLeft -= kept.length;
-    dropped += entries.length - kept.length;
+    const kept: ViewLogEntry[] = [];
+    for (const entry of entries) {
+      const text = cut(entry.text, EXEMPLAR_VIEW_LIMITS.logChars);
+      if (logsLeft === 0 || text.length > logCharsLeft) {
+        // Once one does not fit, none after it is kept: the log reads in order, with no holes.
+        logsLeft = 0;
+        dropped += 1;
+        continue;
+      }
+      logsLeft -= 1;
+      logCharsLeft -= text.length;
+      kept.push({ ...entry, text });
+    }
     return kept;
   };
   const attachmentOf = (attachment: ViewAttachment): ViewAttachment => {

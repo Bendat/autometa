@@ -164,7 +164,7 @@ describe("what a kept view holds", () => {
   const attachment = (mediaType: string, body: string) => ({ mediaType, body, bytes: body.length });
 
   it("is cut: long logs, long lines, long bodies, long messages and deep stacks", () => {
-    const { logs, logChars, bodyChars, bodiesPerView, messageChars, frames } = EXEMPLAR_VIEW_LIMITS;
+    const { logs, logChars, logCharsPerView, bodyChars, bodiesPerView, messageChars, frames } = EXEMPLAR_VIEW_LIMITS;
     const view = boundedView({
       version: 1,
       feature: { keyword: "Feature", name: "Café" },
@@ -209,5 +209,14 @@ describe("what a kept view holds", () => {
     expect(kept).toBeLessThanOrEqual(bodiesPerView + 1);
     expect(item?.error?.message).toBe(`${"m".repeat(messageChars)}…`);
     expect(item?.error?.frames).toHaveLength(frames);
+
+    // Long lines are cut, and only as many as fit in the view's log total are kept.
+    const chatty = boundedView({
+      ...view,
+      attempts: [{ attempt: 0, status: "passed", items: [], logs: Array.from({ length: 50 }, () => entry("c".repeat(logChars * 2))) }],
+    });
+    const kept2 = chatty.attempts[0]?.logs ?? [];
+    expect(kept2).toHaveLength(Math.floor(logCharsPerView / (logChars + 1)) + 1);
+    expect(kept2.at(-1)?.text).toBe(`${50 - (kept2.length - 1)} more log entries not kept`);
   });
 });
