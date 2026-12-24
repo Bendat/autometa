@@ -1,6 +1,6 @@
 /**
  * Every page under `documentation/website/docs/`: no internal wording or broken fences, no import of a name a package does
- * not export, and no command or flag the CLIs do not have. See `doc-site.ts`.
+ * not export, no command or flag the CLIs do not have, and no environment variable read as a suite loads. See `doc-site.ts`.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
@@ -9,12 +9,12 @@ import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { createCliProgram } from "../packages/cli/src/index";
-import { commandProblems, commandsOn, exportedNames, importProblems, processProblems, type Found } from "./doc-site";
+import { commandProblems, commandsOn, envProblems, exportedNames, importProblems, processProblems, type Found } from "./doc-site";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const docsDir = join(repoRoot, "documentation", "website", "docs");
 
-type Rule = "wording" | "imports" | "commands";
+type Rule = "wording" | "imports" | "commands" | "env";
 
 interface Exemption {
   /** The page, from the docs folder, without its extension. */
@@ -114,6 +114,21 @@ describe("the checks", () => {
     ]);
   });
 
+  it("find an environment variable read as a suite or client loads, and only then", () => {
+    const page = [
+      "```ts",
+      "const api = HTTP.create().url(process.env.URL);",
+      "defineSuite({ fixtures() { return { http: httpClient({ baseUrl: process.env.URL }) }; } });",
+      "defineSuite({ fixtures: () => ({ http: httpClient(() => ({ baseUrl: process.env.URL })) }) });",
+      'When("x", () => api.header("a", process.env.TOKEN));',
+      "```",
+      "```ts",
+      'export default defineConfig({ default: { runner: process.env.RUNNER } });',
+      "```",
+    ].join("\n");
+    expect(envProblems(page).map((found) => found.line)).toEqual([2, 3]);
+  });
+
   it("read a call after environment variables and pnpm, and in a workflow's run line", () => {
     expect(commandsOn("      - run: pnpm exec autometa list --json > list.json")).toEqual([
       { name: "autometa", args: ["list", "--json"] },
@@ -137,6 +152,10 @@ describe("every page of the docs", () => {
 
   it("shows only commands and flags the CLIs have", () => {
     expect(report("commands", (text) => commandProblems(text, program))).toEqual([]);
+  });
+
+  it("reads no environment variable as a suite or a client loads", () => {
+    expect(report("env", envProblems)).toEqual([]);
   });
 
   it("uses every exemption", () => {

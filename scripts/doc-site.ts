@@ -3,7 +3,8 @@
  *
  * - no tracker ids (`D-12`, `Q-3`) or "Slice 1", and no closing code fence with text on it;
  * - every name a TypeScript or JavaScript block imports from an `@autometa/*` package is exported by the subpath named;
- * - every `autometa` and `autometa-report` command names a command and flags that exist.
+ * - every `autometa` and `autometa-report` command names a command and flags that exist;
+ * - no block that declares a suite or a client reads `process.env` as it loads.
  *
  * Pure but for the reading of the packages: each check takes a page's text, so `doc-site.spec.ts` tests them on fixtures.
  */
@@ -121,8 +122,8 @@ const CODE = new Set(["", "ts", "tsx", "typescript", "js", "jsx", "javascript", 
 /** A block that shows the old line's code says so in its title. */
 const isOldCode = (info: string): boolean => /title="v0\b/u.test(info);
 
-/** The imports of a page's code blocks that the named package or subpath does not export. */
-export function importProblems(page: string, exported: ReadonlyMap<string, ReadonlySet<string>>): Found[] {
+/** The TypeScript and JavaScript blocks of a page, each with the page line it starts on. */
+function codeBlocks(page: string): { source: ts.SourceFile; first: number }[] {
   const blocks = new Map<number, { code: string[]; first: number }>();
   for (const { line, text, fence } of scan(page).lines) {
     if (!fence || !CODE.has(fence.language) || isOldCode(fence.info)) continue;
@@ -130,9 +131,46 @@ export function importProblems(page: string, exported: ReadonlyMap<string, Reado
     block.code.push(text);
     blocks.set(fence.start, block);
   }
+  return [...blocks.values()].map(({ code, first }) => ({
+    source: ts.createSourceFile("block.tsx", code.join("\n"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX),
+    first,
+  }));
+}
+
+/** Whether a node runs while its file loads: outside every function, or in the `fixtures` that `defineSuite` calls. */
+const runsOnLoad = (node: ts.Node): boolean => {
+  for (let at = node.parent; at !== undefined; at = at.parent) {
+    if (!ts.isFunctionLike(at)) continue;
+    const name = ts.isMethodDeclaration(at) ? at.name : ts.isPropertyAssignment(at.parent) ? at.parent.name : undefined;
+    if (name?.getText() !== "fixtures") return false;
+  }
+  return true;
+};
+
+/**
+ * `process.env` read as the file loads, in a block that declares a suite or a client: AM1102, a warning on a run and a
+ * failure under `verify --strict`.
+ */
+export function envProblems(page: string): Found[] {
   const found: Found[] = [];
-  for (const { code, first } of blocks.values()) {
-    const source = ts.createSourceFile("block.tsx", code.join("\n"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  for (const { source, first } of codeBlocks(page)) {
+    if (!/\b(?:defineSuite|httpClient|HTTP\.create)\b/u.test(source.text)) continue;
+    const visit = (node: ts.Node): void => {
+      if (ts.isPropertyAccessExpression(node) && node.getText() === "process.env" && runsOnLoad(node)) {
+        const line = first + source.getLineAndCharacterOfPosition(node.getStart()).line;
+        found.push({ line, message: "process.env is read as the file loads (AM1102): declare it with defineEnv" });
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+  }
+  return found;
+}
+
+/** The imports of a page's code blocks that the named package or subpath does not export. */
+export function importProblems(page: string, exported: ReadonlyMap<string, ReadonlySet<string>>): Found[] {
+  const found: Found[] = [];
+  for (const { source, first } of codeBlocks(page)) {
     const visit = (node: ts.Node): void => {
       let specifier: ts.Expression | undefined;
       let named: readonly (ts.ImportSpecifier | ts.ExportSpecifier)[] = [];
