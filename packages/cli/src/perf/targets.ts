@@ -172,7 +172,7 @@ export function installTargetGuard(options: TargetGuardOptions): TargetGuard {
     }
     // A dispatcher given to the call is used instead of the global one, so it is guarded too.
     const own = (init as { dispatcher?: Dispatcher } | undefined)?.dispatcher;
-    const sent = own === undefined ? init : ({ ...init, dispatcher: dispatchers.guard(own) } as RequestInit);
+    const sent = own === undefined ? init : ({ ...init, dispatcher: dispatchers.guard(own) } as unknown as RequestInit);
     return started.run(url, () => original(input, sent)).catch((error: unknown) => {
       // `fetch` wraps what a dispatcher throws in "fetch failed": the refusal is what the caller should see.
       const cause = error instanceof Error ? (error as Error & { cause?: unknown }).cause : undefined;
