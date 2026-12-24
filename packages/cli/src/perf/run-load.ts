@@ -7,13 +7,36 @@ import type { EventDispatcher } from "@autometa/events";
 
 import { createPicker, runClosed, runOpen, type DriverClock, type OpenModelSummary } from "./driver";
 import { GeneratorHealth, type GeneratorSummary } from "./generator-health";
-import type { LoadRuntime, LoadScenario } from "./load-runtime";
+import { groupSeed } from "./groups";
+import { loadScenarioId, type LoadRuntime, type LoadScenario } from "./load-runtime";
 import { LoadMeasurements, type LoadFigures, type LoadMeasurementsOptions } from "./measurements";
 import type { Stage } from "./schedule";
 
 export type LoadModel =
   | { readonly kind: "closed"; readonly vus: number; readonly iterations?: number; readonly durationMs?: number; readonly pacingMs?: number }
   | { readonly kind: "open"; readonly stages: readonly Stage[]; readonly maxVus: number; readonly maxQueued?: number };
+
+/** A group of a load (PF45), as this process runs it: its own model, start, warm-up and scenarios. */
+export interface RunGroup {
+  readonly name: string;
+  readonly model: LoadModel;
+  /** When it starts, on the load's clock. */
+  readonly startAtMs: number;
+  /** How long it runs its model unmeasured from its start; its measured schedule begins after it. */
+  readonly warmUpMs: number;
+  /** A worker's stagger of this group (PF49), added to its start. */
+  readonly offsetMs?: number;
+  readonly mix: ReadonlyArray<{ readonly scenario: LoadScenario; readonly weight: number }>;
+}
+
+/** When a group was measured, on the load's clock, and its scenarios by identity. */
+export interface GroupSpan {
+  readonly name: string;
+  readonly scenarios: readonly string[];
+  readonly startMs: number;
+  /** When its last iteration ended; `startMs` for a group the load was stopped before. */
+  readonly endMs: number;
+}
 
 /** Where a load has got to: set-up (`BeforeAll`), the smoke pass, the warm-up, the measured load, tear-down. */
 export type LoadPhase = "set-up" | "smoke" | "warm-up" | "load" | "tear-down";
@@ -24,7 +47,13 @@ export interface RunLoadOptions {
   readonly load: LoadRuntime;
   /** The scenarios to load and their weights. Default: every registered scenario, weight 1. */
   readonly mix?: ReadonlyArray<{ readonly scenario: LoadScenario; readonly weight: number }>;
-  readonly model: LoadModel;
+  /** The load's one model. A load with `groups` has none. */
+  readonly model?: LoadModel;
+  /**
+   * The load's groups (PF45), instead of `model`, `warmUpMs` and `offsetMs`: each runs side by side with the others,
+   * from its own start, picking from its own stream (the seed and its name). A worker's share may hold none.
+   */
+  readonly groups?: readonly RunGroup[];
   readonly seed?: number;
   /** How long the model runs unmeasured after the smoke gate, so pools and caches are warm (PF9, `perf.warmUp`). */
   readonly warmUpMs?: number;
@@ -83,6 +112,8 @@ export type LoadOutcome =
       readonly stopped: boolean;
       /** What the generator measured of itself over the load (PF25). */
       readonly generator?: GeneratorSummary;
+      /** For a load with groups: when each was measured. */
+      readonly groups?: readonly GroupSpan[];
     };
 
 const realClock: DriverClock = {
@@ -95,6 +126,28 @@ export const DEFAULT_SEED = 1;
 
 /** How long one window of the generator's health is. */
 const HEALTH_WINDOW_MS = 1000;
+
+/** How often a group waiting for its start looks whether the load has been stopped. */
+const WAIT_SLICE_MS = 100;
+
+/** Waits until the clock reads `at`, or the load is stopped. */
+async function waitUntil(clock: DriverClock, at: number, signal: AbortSignal | undefined): Promise<void> {
+  while (!signal?.aborted && clock.now() < at) {
+    // eslint-disable-next-line no-await-in-loop -- one slice at a time, so a stop is seen
+    await clock.sleep(Math.min(WAIT_SLICE_MS, at - clock.now()));
+  }
+}
+
+/** What one stream of the load runs: a group, or the whole of a load with one model. */
+interface Plan {
+  readonly name: string;
+  readonly model: LoadModel;
+  readonly startAtMs: number;
+  readonly warmUpMs: number;
+  readonly offsetMs: number;
+  readonly seed: number;
+  readonly mix: RunGroup["mix"];
+}
 
 /** The first `ms` of a model: a closed one's users for that long, an open one's stages cut there. */
 export function warmUpModel(model: LoadModel, ms: number): LoadModel {
@@ -117,12 +170,22 @@ export function warmUpModel(model: LoadModel, ms: number): LoadModel {
 }
 
 export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
-  const { load } = options;
+  const { load, signal } = options;
   const clock = options.clock ?? realClock;
   const seed = options.seed ?? DEFAULT_SEED;
-  const mix = options.mix ?? load.scenarios().map((scenario) => ({ scenario, weight: 1 }));
-  if (mix.length === 0) {
+  const grouped = options.groups !== undefined;
+  const mix = options.mix ?? options.groups?.flatMap((group) => group.mix) ?? load.scenarios().map((scenario) => ({ scenario, weight: 1 }));
+  if (mix.length === 0 && !grouped) {
     throw new RangeError("No scenario is in the load");
+  }
+  let plans: Plan[];
+  if (options.groups) {
+    plans = options.groups.map((group) => ({ ...group, offsetMs: group.offsetMs ?? 0, seed: groupSeed(seed, group.name) }));
+  } else if (options.model) {
+    const whole = { name: "default", model: options.model, mix, seed, startAtMs: 0 };
+    plans = [{ ...whole, warmUpMs: options.warmUpMs ?? 0, offsetMs: options.offsetMs ?? 0 }];
+  } else {
+    throw new RangeError("A load needs a model or groups");
   }
   options.onPhase?.("set-up");
   await load.setUp();
@@ -143,102 +206,151 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
     if (options.drive) {
       options.onPhase?.("load");
       const driven = await options.drive();
-      return { kind: "ran", ...driven, seed, stopped: options.signal?.aborted === true };
-    }
-    if (options.offsetMs !== undefined && options.offsetMs > 0) {
-      await clock.sleep(options.offsetMs);
+      return { kind: "ran", ...driven, seed, stopped: signal?.aborted === true };
     }
 
-    const weighted = mix.map(({ scenario, weight }) => ({ item: scenario, weight }));
-    // The warm-up: the model's first stretch, untimed and unmeasured. It picks from its own sequence, so the measured
-    // load picks the same scenarios for a seed however many warm-up iterations ran.
-    if (options.warmUpMs !== undefined && options.warmUpMs > 0) {
-      options.onPhase?.("warm-up");
-      const warmUp = {
-        clock,
-        pick: createPicker(weighted, seed),
-        ...(options.signal ? { signal: options.signal } : {}),
-        iterate: (scenario: LoadScenario, vu: number) => load.iterate(scenario, { vu, timed: false }),
-        onIteration: () => undefined,
-      };
-      const model = warmUpModel(options.model, options.warmUpMs);
-      if (model.kind === "closed") await runClosed({ ...warmUp, ...model });
-      else await runOpen({ ...warmUp, ...model });
-    }
-
+    // The load's clock (PF48): every group's start is counted from here.
+    const loadStart = clock.now();
     const measurements = new LoadMeasurements(options.definitionOf ? { definitionOf: options.definitionOf } : {});
-    options.onPhase?.("load");
-    const stop = measurements.listen(options.dispatcher);
-    const pick = createPicker(weighted, seed);
     let iterations = 0;
     // What has gone to onWindow already.
     let sent = 0;
-    const driver = {
-      clock,
-      ...(options.signal ? { signal: options.signal } : {}),
-      pick,
-      iterate: (scenario: LoadScenario, vu: number) => load.iterate(scenario, { vu, timed: true }),
-      onIteration: (done: Parameters<LoadMeasurements["recordIteration"]>[0]) => {
-        iterations += 1;
-        measurements.recordIteration(done);
-      },
-    };
-    const started = clock.now();
     let arrivals: OpenModelSummary | undefined;
     let finished = false;
     let wake: () => void = () => undefined;
     const done = new Promise<void>((resolve) => {
       wake = resolve;
     });
-    const { watch } = options;
-    // The generator's own health, a window a second (PF25).
-    const health = (options.health ?? (() => new GeneratorHealth()))();
-    const ticking = (async () => {
-      while (!finished) {
-        // eslint-disable-next-line no-await-in-loop -- one window at a time
-        await Promise.race([clock.sleep(HEALTH_WINDOW_MS), done]);
-        if (finished) return;
-        health.tick();
-        if (options.onWindow) {
-          options.onWindow({ figures: measurements.drain(), iterations: iterations - sent });
-          sent = iterations;
-        }
-        options.onTick?.({ kind: "ran", figures: measurements.figures(), wallMs: clock.now() - started, iterations, seed, stopped: false });
-      }
-    })();
-    const watching = watch
-      ? (async () => {
-          while (!finished) {
-            // eslint-disable-next-line no-await-in-loop -- one check at a time, on a steady beat
-            await Promise.race([clock.sleep(watch.everyMs), done]);
-            if (finished) return;
-            watch.check({ kind: "ran", figures: measurements.figures(), wallMs: clock.now() - started, iterations, seed, stopped: false });
+    const spans = new Map<string, { startMs: number; endMs?: number }>();
+    const spanOf = (plan: Plan): GroupSpan => {
+      const planned = plan.startAtMs + plan.warmUpMs;
+      const span = spans.get(plan.name);
+      const startMs = span?.startMs ?? planned;
+      return {
+        name: plan.name,
+        scenarios: plan.mix.map(({ scenario }) => loadScenarioId(scenario)),
+        startMs,
+        endMs: span ? (span.endMs ?? Math.max(startMs, clock.now() - loadStart)) : startMs,
+      };
+    };
+    // When the first measured schedule began: what the load's figures are measured from.
+    let started: number | undefined;
+    const soFar = (): RanLoad => ({
+      kind: "ran",
+      figures: measurements.figures(),
+      wallMs: started === undefined ? 0 : clock.now() - started,
+      iterations,
+      seed,
+      stopped: false,
+      ...(grouped ? { groups: plans.map(spanOf) } : {}),
+    });
+    let health: GeneratorHealth | undefined;
+    let stopListening: () => void = () => undefined;
+    let ticking: Promise<void> = Promise.resolve();
+    let watching: Promise<void> = Promise.resolve();
+    /** Starts measuring, once: as the first stream's measured schedule begins. */
+    const begin = (): void => {
+      if (started !== undefined) return;
+      options.onPhase?.("load");
+      stopListening = measurements.listen(options.dispatcher);
+      started = clock.now();
+      const { watch } = options;
+      // The generator's own health, a window a second (PF25).
+      const measured = (options.health ?? (() => new GeneratorHealth()))();
+      health = measured;
+      ticking = (async () => {
+        while (!finished) {
+          // eslint-disable-next-line no-await-in-loop -- one window at a time
+          await Promise.race([clock.sleep(HEALTH_WINDOW_MS), done]);
+          if (finished) return;
+          measured.tick();
+          if (options.onWindow) {
+            options.onWindow({ figures: measurements.drain(), iterations: iterations - sent });
+            sent = iterations;
           }
-        })()
-      : Promise.resolve();
-    try {
-      if (options.model.kind === "closed") {
-        await runClosed({ ...driver, ...options.model });
-      } else {
-        arrivals = await runOpen({ ...driver, ...options.model });
+          options.onTick?.(soFar());
+        }
+      })();
+      watching = watch
+        ? (async () => {
+            while (!finished) {
+              // eslint-disable-next-line no-await-in-loop -- one check at a time, on a steady beat
+              await Promise.race([clock.sleep(watch.everyMs), done]);
+              if (finished) return;
+              watch.check(soFar());
+            }
+          })()
+        : Promise.resolve();
+    };
+    let warming = false;
+    const run = async (plan: Plan): Promise<void> => {
+      const weighted = plan.mix.map(({ scenario, weight }) => ({ item: scenario, weight }));
+      const startsAt = plan.startAtMs + plan.offsetMs;
+      if (startsAt > 0) await waitUntil(clock, loadStart + startsAt, signal);
+      // The warm-up: the model's first stretch, untimed and unmeasured. It picks from its own sequence, so the measured
+      // load picks the same scenarios for a seed however many warm-up iterations ran.
+      if (plan.warmUpMs > 0) {
+        if (!warming && started === undefined) {
+          warming = true;
+          options.onPhase?.("warm-up");
+        }
+        const warmUp = {
+          clock,
+          pick: createPicker(weighted, plan.seed),
+          ...(signal ? { signal } : {}),
+          iterate: (scenario: LoadScenario, vu: number) => load.iterate(scenario, { vu, timed: false }),
+          onIteration: () => undefined,
+        };
+        const model = warmUpModel(plan.model, plan.warmUpMs);
+        if (model.kind === "closed") await runClosed({ ...warmUp, ...model });
+        else await runOpen({ ...warmUp, ...model });
+        // A group's measured schedule begins when its warm-up's time is up, not when its last iteration happens to end.
+        if (grouped) await waitUntil(clock, loadStart + startsAt + plan.warmUpMs, signal);
       }
+      begin();
+      const skipped = signal?.aborted === true;
+      if (!skipped) spans.set(plan.name, { startMs: clock.now() - loadStart });
+      const driver = {
+        clock,
+        ...(signal ? { signal } : {}),
+        pick: createPicker(weighted, plan.seed),
+        iterate: (scenario: LoadScenario, vu: number) => load.iterate(scenario, { vu, timed: true }),
+        onIteration: (completed: Parameters<LoadMeasurements["recordIteration"]>[0]) => {
+          iterations += 1;
+          measurements.recordIteration(completed);
+        },
+      };
+      if (plan.model.kind === "closed") {
+        await runClosed({ ...driver, ...plan.model });
+      } else {
+        const ran = await runOpen({ ...driver, ...plan.model });
+        arrivals = { arrived: (arrivals?.arrived ?? 0) + ran.arrived, dropped: (arrivals?.dropped ?? 0) + ran.dropped };
+      }
+      const span = spans.get(plan.name);
+      if (span) span.endMs = clock.now() - loadStart;
+    };
+    try {
+      await Promise.all(plans.map(run));
+      // A share with no group has nothing to run, and still measures (nothing) like any other.
+      begin();
     } finally {
       finished = true;
       wake();
       await watching;
       await ticking;
-      health.stop();
-      stop();
+      health?.stop();
+      stopListening();
     }
     return {
       kind: "ran",
       figures: measurements.figures(),
-      wallMs: clock.now() - started,
+      wallMs: clock.now() - (started as number),
       iterations: iterations - sent,
       ...(arrivals ? { arrivals } : {}),
       seed,
-      stopped: options.signal?.aborted === true,
-      generator: health.summary(),
+      stopped: signal?.aborted === true,
+      ...(health ? { generator: health.summary() } : {}),
+      ...(grouped ? { groups: plans.map(spanOf) } : {}),
     };
   } finally {
     options.onPhase?.("tear-down");

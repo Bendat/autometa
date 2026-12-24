@@ -25,18 +25,34 @@ export interface ModelOverrides {
   readonly iterations?: number;
 }
 
+/** A model as config declares it: `perf.model`, or a group's. */
+export type ConfiguredModel = NonNullable<PerfConfig["model"]>;
+
 /** The part of `perf` this reads. */
 export type PerfModelSource = Pick<PerfConfig, "model"> & { readonly limits?: PerfConfig["limits"]; readonly warmUp?: PerfConfig["warmUp"] };
+
+/** The ceilings a load is checked against, in ms for the duration. */
+export interface LoadLimits {
+  readonly vus: number;
+  readonly rate: number;
+  readonly durationMs: number;
+}
 
 export interface ResolvedLoadModel {
   readonly model: LoadModel;
   /** How long the model runs unmeasured first; 0 for none. */
   readonly warmUpMs: number;
-  /** The ceilings the load was checked against, in ms for the duration. */
-  readonly limits: { readonly vus: number; readonly rate: number; readonly durationMs: number };
+  /** The ceilings the load was checked against. */
+  readonly limits: LoadLimits;
 }
 
-const msOf = (value: number | string): number => (typeof value === "number" ? value : parseDurationString(value));
+export const msOf = (value: number | string): number => (typeof value === "number" ? value : parseDurationString(value));
+
+/** A moment of a load's clock as `m:ss`: `1:05`. */
+export const formatClock = (ms: number): string => {
+  const seconds = Math.floor(ms / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+};
 
 /** `90000` as `1m 30s`: the largest units, the zero ones left out. */
 export const formatDuration = (ms: number): string => {
@@ -62,7 +78,7 @@ const stagesOf = (stages: ReadonlyArray<{ readonly duration: number | string; re
   });
 };
 
-const closedModel = (model: Extract<PerfConfig["model"], { kind: "closed" }>, overrides: ModelOverrides): LoadModel => {
+const closedModel = (model: Extract<ConfiguredModel, { kind: "closed" }>, overrides: ModelOverrides): LoadModel => {
   if (overrides.rate !== undefined) {
     throw new UsageError(
       "--rate sets an open model's arrivals; this environment's perf.model is closed. Use --vus, --iterations or --duration."
@@ -81,7 +97,7 @@ const closedModel = (model: Extract<PerfConfig["model"], { kind: "closed" }>, ov
   };
 };
 
-const openModel = (model: Extract<PerfConfig["model"], { kind: "open" }>, overrides: ModelOverrides): LoadModel => {
+const openModel = (model: Extract<ConfiguredModel, { kind: "open" }>, overrides: ModelOverrides): LoadModel => {
   if (overrides.iterations !== undefined) {
     throw new UsageError(
       "--iterations sets a closed model's length; this environment's perf.model is open. Use --rate, --duration or --vus."
@@ -100,10 +116,15 @@ const openModel = (model: Extract<PerfConfig["model"], { kind: "open" }>, overri
   return { kind: "open", stages, maxVus: overrides.vus ?? model.maxVus };
 };
 
-const lengthOf = (model: LoadModel): number | undefined =>
+/** A configured model as the driver runs it: times in ms, an open model's rate and stages as ramps. */
+export const driverModel = (model: ConfiguredModel, overrides: ModelOverrides = {}): LoadModel =>
+  model.kind === "closed" ? closedModel(model, overrides) : openModel(model, overrides);
+
+/** How long a model's schedule is, when it says. */
+export const lengthOf = (model: LoadModel): number | undefined =>
   model.kind === "closed" ? model.durationMs : model.stages.reduce((sum, stage) => sum + stage.durationMs, 0);
 
-const refuse = (asked: string, limit: string, key: string): never => {
+export const refuse = (asked: string, limit: string, key: string): never => {
   throw new DiagnosticError(
     AM3602,
     `The load asks for ${asked}, above its limit of ${limit}. Raise environments.<name>.perf.limits.${key} if the target can take it.`,
@@ -111,14 +132,20 @@ const refuse = (asked: string, limit: string, key: string): never => {
   );
 };
 
+export const limitsOf = (limits: PerfConfig["limits"]): LoadLimits => ({
+  vus: limits?.vus ?? DEFAULT_LIMITS.vus,
+  rate: limits?.rate ?? DEFAULT_LIMITS.rate,
+  durationMs: limits?.duration !== undefined ? msOf(limits.duration) : DEFAULT_LIMITS.durationMs,
+});
+
 /** The model the driver runs, or a refusal: a usage error for an override that does not fit, AM3602 above a limit. */
 export function resolveLoadModel(perf: PerfModelSource, overrides: ModelOverrides = {}): ResolvedLoadModel {
-  const model = perf.model.kind === "closed" ? closedModel(perf.model, overrides) : openModel(perf.model, overrides);
-  const limits = {
-    vus: perf.limits?.vus ?? DEFAULT_LIMITS.vus,
-    rate: perf.limits?.rate ?? DEFAULT_LIMITS.rate,
-    durationMs: perf.limits?.duration !== undefined ? msOf(perf.limits.duration) : DEFAULT_LIMITS.durationMs,
-  };
+  // The config takes `model` or `groups`; a load with groups is resolved by `resolveLoadGroups`.
+  if (perf.model === undefined) {
+    throw new RangeError("perf declares no model");
+  }
+  const model = driverModel(perf.model, overrides);
+  const limits = limitsOf(perf.limits);
   const vus = model.kind === "closed" ? model.vus : model.maxVus;
   if (vus > limits.vus) refuse(`${vus} virtual users`, String(limits.vus), "vus");
   if (model.kind === "open") {

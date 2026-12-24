@@ -38,3 +38,13 @@ export function splitModel(model: LoadModel, workers: number, k: number): ModelS
 
 /** The most workers a load can use: one virtual user each, at least. */
 export const mostWorkers = (model: LoadModel): number => (model.kind === "closed" ? model.vus : model.maxVus);
+
+/**
+ * Worker `k`'s share of one group of a load (PF49), or `undefined` when it carries none of it: a group with fewer users
+ * than there are workers goes to the first workers, one user each, and an open one's rate is divided among those alone,
+ * so no arrival lands where there is no user for it.
+ */
+export function splitGroup(model: LoadModel, workers: number, k: number): ModelShare | undefined {
+  const carriers = Math.min(workers, mostWorkers(model));
+  return k < carriers ? splitModel(model, carriers, k) : undefined;
+}

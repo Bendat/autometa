@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { LoadModel } from "./run-load";
-import { mostWorkers, shareOf, splitModel } from "./split";
+import { mostWorkers, shareOf, splitGroup, splitModel } from "./split";
 
 describe("sharing a load between workers (PF38)", () => {
   it("splits a closed model's users as evenly as can be, and nothing else", () => {
@@ -45,5 +45,27 @@ describe("sharing a load between workers (PF38)", () => {
     expect(() => splitModel(model, 2, 2)).toThrow(RangeError);
     expect(() => splitModel(model, 0, 0)).toThrow(RangeError);
     expect(mostWorkers(model)).toBe(2);
+  });
+});
+
+describe("sharing a group between workers (PF49)", () => {
+  it("puts one user on each of the first workers when a closed group has fewer users than workers", () => {
+    const model: LoadModel = { kind: "closed", vus: 2, durationMs: 1000 };
+    expect([0, 1, 2].map((k) => splitGroup(model, 3, k))).toEqual([
+      { model: { kind: "closed", vus: 1, durationMs: 1000 }, offsetMs: 0 },
+      { model: { kind: "closed", vus: 1, durationMs: 1000 }, offsetMs: 0 },
+      undefined,
+    ]);
+  });
+
+  it("gives an open group's rate to the workers that have a user for it, so no arrival is left without one", () => {
+    const model: LoadModel = { kind: "open", stages: [{ durationMs: 1000, from: 20, to: 20 }], maxVus: 1 };
+    expect(splitGroup(model, 2, 0)).toEqual({ model, offsetMs: 0 });
+    expect(splitGroup(model, 2, 1)).toBeUndefined();
+  });
+
+  it("splits a group with users enough as a model is split", () => {
+    const model: LoadModel = { kind: "open", stages: [{ durationMs: 1000, from: 20, to: 20 }], maxVus: 4 };
+    expect(splitGroup(model, 2, 1)).toEqual(splitModel(model, 2, 1));
   });
 });

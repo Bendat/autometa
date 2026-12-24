@@ -39,3 +39,29 @@ describe("the live line (PF31)", () => {
     expect(liveLine({ soFar: soFar(800, 0, 0, []), vus: 2 })).toBe("VUs 2 · errors 0.0% · 0:00");
   });
 });
+
+describe("the live line of a load with groups (PF51)", () => {
+  const figures = (feed: number, search: number) => ({
+    ...soFar(0, 0, 0, []).figures,
+    scenarios: [
+      { scenario: "Place an order", latency: histogram(...Array.from({ length: feed }, () => 900)), service: histogram(1), errors: 0, late: 0 },
+      { scenario: "Search the menu", latency: histogram(...Array.from({ length: search }, () => 212)), service: histogram(1), errors: 1, late: 0 },
+    ],
+  });
+  const groups = [
+    { name: "feed", kind: "open" as const, users: 50, scenarios: ["Place an order"] },
+    { name: "search", kind: "closed" as const, users: 20, scenarios: ["Search the menu"] },
+  ];
+
+  it("has a segment a group: an open one's rate, a closed one's users and p95", () => {
+    const before: RanLoad = { ...soFar(133_000, 800, 0, []), figures: figures(200, 600) };
+    const now: RanLoad = { ...soFar(134_000, 1000, 0, []), figures: figures(398, 602) };
+    expect(liveLine({ soFar: now, previous: before, vus: 70, groups, plannedMs: 360_000 })).toMatch(
+      /^feed 198\/s · search 20 users p95 21[0-4] ms · errors 0\.1% · 2:14 of 6:00$/u
+    );
+  });
+
+  it("leaves out what a group has not measured yet", () => {
+    expect(liveLine({ soFar: soFar(800, 0, 0, []), vus: 70, groups })).toBe("feed · search 20 users · errors 0.0% · 0:00");
+  });
+});
