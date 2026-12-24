@@ -4546,7 +4546,7 @@ AM3603: A load runs in an environment that declares one: pick it with -e <name>,
 
 **Status:** emitted. **Severity:** error. **Exit code:** 2 from `autometa perf`; `4` from `autometa verify`. The [preflight](./cli.md#the-preflight) of `autometa run` prints it and the run goes on, since a plain run gives the tag no meaning; `--strict` stops it with `4`.
 
-**Meaning.** A scenario's `@perf:weight=` tag does not give a number above 0, so a load cannot weight its mix. `autometa perf` does not start; `verify`, `steps` and the preflight say so before any load is tried, under the same code and from the same grammar.
+**Meaning.** A scenario's `@perf:weight=` tag does not give a number above 0, so a load cannot weight its mix. `autometa perf` does not start; `verify` and the preflight of `autometa run` say so before any load is tried, under the same code and from the same grammar.
 
 **Emitted by.** `planProject` in `@autometa/project` at plan time, and `@autometa/cli` (`packages/cli/src/perf/selection.ts`) at load time.
 
