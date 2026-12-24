@@ -75,7 +75,7 @@ export default defineConfig({
 });
 ```
 
-Use additional keys (e.g. `playwright`, `vitest`) when you need host-specific overrides. The `default` block is always required and acts as the fallback for every environment.
+`default`, `environments` and `environment` are the only keys at the top: any other is unknown ([AM1004](./error-codes.md#am1004)). To give one host its own settings, write an environment for it (`environments: { playwright: { ... } }`) and select it with `-e playwright` or `AUTOMETA_ENVIRONMENT=playwright`. The `default` block is always required and acts as the fallback for every environment.
 
 ## Field reference
 
@@ -283,7 +283,7 @@ What to know before you use it:
 - **Profiles add names.** An environment's `reporting.redact` is added to the default's list, duplicates removed. A profile cannot turn off masking for a name the default lists.
 - **Workers see the same list.** Vitest, Jest and Playwright workers register the names from the config they run under, reading the same layers, so a failure inside a worker is masked too.
 
-`reporting.redact` masks a value that is already in the environment when the run starts. It does not stop a value from being printed by your own `console.log`, and it does not mask a value you split or transform before you print it.
+`reporting.redact` masks a value that is already in the environment when the run starts. What a step prints with `console.log` is masked where Autometa captures the console: on the standalone runtime (unless `test.console` is `inherit`) and on Playwright, not on Vitest or Jest. It does not mask a value you split or transform before you print it.
 
 ### reporting.mask
 

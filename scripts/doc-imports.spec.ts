@@ -53,12 +53,11 @@ const PENDING: Readonly<Record<string, readonly string[]>> = {
   "reference/api/assertions": ["@autometa/assertions", "@autometa/autometa/assert"],
   "reference/api/http-client": ["@autometa/messages/testing"],
   "reference/api/suite-tree-api": ["@autometa/autometa/executor"],
-  "reference/technical/error-codes": ["@autometa/assertions", "@autometa/errors", "@autometa/project/runtime"],
-  "reference/technical/events": ["@autometa/autometa/executor", "@autometa/errors/node", "@autometa/events", "@autometa/injection", "@autometa/messages/view"],
+  "reference/technical/error-codes": ["@autometa/assertions", "@autometa/project/runtime"],
+  "reference/technical/events": ["@autometa/autometa/executor", "@autometa/errors/node", "@autometa/messages/view"],
   "reference/technical/messages": ["@autometa/autometa/executor", "@autometa/messages", "@autometa/messages/testing"],
   "reference/technical/report": ["@autometa/report"],
-  "reference/technical/statuses": ["@autometa/events"],
-  "reference/technical/terminal-output": ["@autometa/errors/node", "@autometa/events", "@autometa/messages/terminal", "@autometa/messages/view"],
+  "reference/technical/terminal-output": ["@autometa/errors/node", "@autometa/messages/terminal", "@autometa/messages/view"],
 };
 
 function* pages(dir: string): Generator<string> {

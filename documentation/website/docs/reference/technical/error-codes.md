@@ -32,8 +32,8 @@ Every diagnostic is a `DiagnosticError` from `@autometa/errors`, an `AutomationE
 | Field | What it is |
 | --- | --- |
 | `code` | `AM` and four digits: `AM2507`. |
-| `message` | The code, a colon, one space, and the text: `AM2507: Two scopes are called "shop".` One form, for every diagnostic. |
-| `detail` | The text without the code: `Two scopes are called "shop".` For a caller that adds its own words. |
+| `message` | The code, a colon, one space, and the text: `AM2507: State slot "placed" of "api/orders" was read before anything set it in this scenario.` One form, for every diagnostic. |
+| `detail` | The text without the code: `State slot "placed" of "api/orders" was read before anything set it in this scenario.` For a caller that adds its own words. |
 | `name` | The error's class, as a string: `"SuiteTreeError"`. |
 | `exitCode` | Set when the error stops a command: `2` for a usage or config error, `3` for a load error. Absent on an error that fails a step. |
 | `docs` | The address of the code's section on this page, `https://bendat.github.io/autometa/docs/reference/error-codes#am2507`. It is a getter, so it is not in the serialised error a test runner prints. |
@@ -45,7 +45,7 @@ The code is in the message on purpose. A test runner prints the message of an er
 Catch a diagnostic with `isDiagnosticError`, which answers by shape: an `Error` whose `code` is `AM` and four digits. Do not use `instanceof DiagnosticError` for it: a config file (an ES module) and the CLI (CommonJS) can each hold a copy of the package, and an error built by one is not an `instanceof` the other's class.
 
 ```ts title="steps/orders.steps.ts"
-import { isDiagnosticError } from "@autometa/errors";
+import { isDiagnosticError } from "@autometa/autometa/errors";
 
 Given("the orders API is configured", ({ env, skip }) => {
   try {
@@ -123,7 +123,7 @@ One table for every command. It documents the intent. The last column says what 
 | `7` | Env check partial | Yes, for [`autometa env check`](./cli.md#autometa-env-check): some selected node's env is complete and some is not (a `requires` that is not met, a missing key, or a value that does not parse). |
 | `8` | Report gate failed | Yes, for [`autometa coverage openapi`](./cli.md#autometa-coverage-openapi) when a `--threshold` is missed or a `--fail-on` finding is present. The report files are still written. |
 | `78` | Env unavailable | Yes, for [`autometa env check`](./cli.md#autometa-env-check): no selected node's env is complete. |
-| `130` | Interrupted | Yes, for [`autometa run --watch`](./cli.md#watch-mode) on the standalone runtime, which exits `130` on Ctrl-C once the run in progress has ended. As a native runner's result: a runner killed by a signal is reported as `128` plus the signal number, so `130` for Ctrl+C. Nothing else installs a signal handler. |
+| `130` | Interrupted | Yes, for [`autometa run --watch`](./cli.md#watch-mode) on the standalone runtime, which exits `130` on Ctrl-C once the run in progress has ended. As a native runner's result: a runner killed by a signal is reported as `128` plus the signal number, so `130` for Ctrl+C. A standalone run with [several workers](./cli.md#workers) handles Ctrl-C too: the workers finish the scenario they are in, what had run is reported, and the command exits `130`. |
 
 ### A diagnostic thrown while a file loads
 
