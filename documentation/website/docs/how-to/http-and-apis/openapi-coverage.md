@@ -31,12 +31,13 @@ export default defineConfig({
 ```
 
 ```ts title="src/suite.ts"
-import { defineSuite, httpClient, slot } from "@autometa/autometa";
+import { defineEnv, defineSuite, e, httpClient, slot } from "@autometa/autometa";
 
 export const root = defineSuite({
+  env: defineEnv({ CAFE_URL: e.url() }),
   state: { placed: slot<{ id: number }>() },
   fixtures() {
-    return { http: httpClient({ baseUrl: `${process.env.CAFE_URL}/v1`, spec: "cafe" }) };
+    return { http: httpClient(({ env }) => ({ baseUrl: `${env.CAFE_URL}/v1`, spec: "cafe" })) };
   },
 });
 export const { When } = root;
