@@ -200,6 +200,28 @@ describe("two workers' seconds as one", () => {
     }
   });
 
+  it("adds the workers' users second by second before taking the window's peak, so peaks apart in time do not add", () => {
+    const [one, two] = [recorder(), recorder()];
+    /** `count` users of a worker, busy from `fromMs` to just short of a second later. */
+    const busy = ({ clock, begin, run }: ReturnType<typeof recorder>, fromMs: number, count: number): void => {
+      clock.ms = fromMs;
+      for (let user = 0; user < count; user += 1) begin();
+      clock.ms = fromMs + 900;
+      for (let user = 0; user < count; user += 1) run(900);
+    };
+    // In one two-second window: three users at once in the first worker's first second, three in the second's second.
+    busy(one, 0, 3);
+    busy(one, 1000, 1);
+    busy(two, 0, 1);
+    busy(two, 1000, 3);
+    const builder = new SeriesBuilder(["feed"], { plannedMs: 700_000 });
+    builder.add(one.recorded.drain(true));
+    builder.add(two.recorded.drain(true));
+    expect(builder.figures().windowMs).toBe(2000);
+    // Four at once at most, not the six that each worker's peak would add up to.
+    expect(builder.figures().points[0]?.groups[0]?.activeUsers).toBe(4);
+  });
+
   it("takes the most users of a widened window's seconds, not their sum, after adding each second's workers", () => {
     const builder = new SeriesBuilder(["feed"], { plannedMs: 700_000 });
     const second = (at: number, activeUsers: number) => ({
