@@ -195,6 +195,16 @@ const loadModelSchema = {
   ],
 } as const;
 
+/** What a period kept of one scenario, step definition or operation, each named by `key`. */
+const periodEntriesSchema = <Key extends string>(key: Key) => ({
+  type: "array",
+  items: {
+    type: "object",
+    required: [key, "latency", "errors"],
+    properties: { [key]: { type: "string" }, latency: histogramSchema, errors: { type: "integer", minimum: 0 } },
+  },
+});
+
 export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
   $schema: DRAFT,
   $id: LOAD_SUMMARY_MEDIA_TYPE,
@@ -273,6 +283,22 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
           endMs: { type: "number", minimum: 0 },
           scenarios: { type: "array", items: { type: "string" } },
           iterations: { type: "integer", minimum: 0 },
+        },
+      },
+    },
+    periods: {
+      type: "array",
+      items: {
+        type: "object",
+        required: ["name", "fromMs", "toMs", "scenarios", "steps", "operations"],
+        properties: {
+          name: { type: "string" },
+          fromMs: { type: "number", minimum: 0 },
+          toMs: { type: "number", minimum: 0 },
+          baseline: { const: true },
+          scenarios: periodEntriesSchema("id"),
+          steps: periodEntriesSchema("definition"),
+          operations: periodEntriesSchema("key"),
         },
       },
     },
@@ -363,6 +389,7 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
           measured: { type: "number" },
           passed: { type: "boolean" },
           stopOnFail: { const: true },
+          period: { type: "string" },
         },
       },
     },
@@ -390,6 +417,7 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
             bound: { type: "string" },
             comparison: { enum: ["<", "<=", ">", ">=", "="] },
             figure: { type: "number" },
+            period: { type: "string" },
             failingMs: { type: "number", minimum: 0 },
           },
         },

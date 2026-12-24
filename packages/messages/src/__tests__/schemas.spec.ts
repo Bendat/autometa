@@ -105,6 +105,20 @@ const LOAD_SUMMARY: LoadSummaryRecord = {
   thresholds: [{ target: "run", metric: "errorRate", bound: "< 1%", comparison: "<", figure: 0.01, measured: 0, passed: true }],
 };
 
+/** A load with periods: each one's figures, and a threshold judged on one of them. */
+const PERIODS = [
+  {
+    name: "quiet",
+    fromMs: 0,
+    toMs: 30_000,
+    baseline: true,
+    scenarios: [{ id: "features/cafe.feature#The café under load › Order a coffee", latency: HISTOGRAM, errors: 0 }],
+    steps: [{ definition: "I order an {string}", latency: HISTOGRAM, errors: 0 }],
+    operations: [{ key: "createOrder", latency: HISTOGRAM, errors: 1 }],
+  },
+  { name: "busy", fromMs: 40_000, toMs: 60_000, scenarios: [], steps: [], operations: [] },
+] as const;
+
 describe("record schemas", () => {
   it("has a schema for every media type this package owns, identified by it", () => {
     // The HTTP exchange record is owned, and its schema tested, by `@autometa/http` (D-55 item 4).
@@ -154,6 +168,17 @@ describe("record schemas", () => {
       },
       loadSummaryAttachment({ ...LOAD_SUMMARY, workers: 2, stoppedBy: { worker: 2, error: "out of memory" } }),
     ],
+    [
+      LOAD_SUMMARY_MEDIA_TYPE,
+      {
+        ...LOAD_SUMMARY,
+        periods: PERIODS,
+        stopped: true,
+        thresholds: [{ ...LOAD_SUMMARY.thresholds[0], period: "busy", stopOnFail: true }],
+        stoppedBy: { target: "run", metric: "errorRate", bound: "< 1%", comparison: "<", figure: 0.01, period: "busy", failingMs: 10_000 },
+      },
+      loadSummaryAttachment({ ...LOAD_SUMMARY, periods: PERIODS }),
+    ],
   ])("accepts a valid %s record, as serialised for attach", (mediaType, record, attachment) => {
     const schema = RECORD_SCHEMAS[mediaType]!;
     expect(validateRecord(schema, record)).toEqual([]);
@@ -171,6 +196,30 @@ describe("record schemas", () => {
       ])
     );
     expect(validateRecord(schema, { version: 1 })).toContain("(record): must have required property 'id' (id)");
+  });
+
+  it("rejects a load summary whose period is malformed", () => {
+    const schema = RECORD_SCHEMAS[LOAD_SUMMARY_MEDIA_TYPE]!;
+    expect(
+      validateRecord(schema, {
+        ...LOAD_SUMMARY,
+        periods: [
+          { ...PERIODS[0], baseline: false, scenarios: [{ latency: HISTOGRAM, errors: 0 }], operations: [{ key: "createOrder", errors: 0 }] },
+          { name: "busy", fromMs: -1, scenarios: [], steps: [{ definition: "x", latency: HISTOGRAM }], operations: [] },
+        ],
+        thresholds: [{ ...LOAD_SUMMARY.thresholds[0], period: 2 }],
+      })
+    ).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining("/periods/0/baseline"),
+        expect.stringContaining("/periods/0/scenarios/0"),
+        expect.stringContaining("/periods/0/operations/0"),
+        expect.stringContaining("/periods/1"),
+        expect.stringContaining("/periods/1/fromMs"),
+        expect.stringContaining("/periods/1/steps/0"),
+        expect.stringContaining("/thresholds/0/period"),
+      ])
+    );
   });
 
   it("rejects a load summary whose histogram, model or threshold is malformed", () => {

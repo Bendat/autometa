@@ -316,6 +316,8 @@ export interface LoadThresholdOutcome {
   readonly passed: boolean;
   /** The bound was declared with `stopOnFail`: the load is stopped once it keeps failing. Absent otherwise. */
   readonly stopOnFail?: true;
+  /** The period whose figures the bound was judged on (`perf.thresholds.periods`). Absent for the whole load's. */
+  readonly period?: string;
 }
 
 /** What stopped a load before it ran its course, other than an interrupt. */
@@ -348,6 +350,24 @@ export interface LoadSummaryGroup {
   readonly iterations: number;
 }
 
+/**
+ * A period of a load: a named window on the load's clock, and what was measured of the iterations due in it, from
+ * `fromMs` up to, and not including, `toMs`. A step or an operation is kept when a threshold names it.
+ */
+export interface LoadSummaryPeriod {
+  readonly name: string;
+  readonly fromMs: number;
+  readonly toMs: number;
+  /** The period the others are compared with. Absent otherwise. */
+  readonly baseline?: true;
+  /** By identity, as a group lists them: a feature's `uri`, `#` and the full name. `latency` is from when each was due. */
+  readonly scenarios: readonly { readonly id: string; readonly latency: LoadHistogram; readonly errors: number }[];
+  /** By the definition's expression, pooled across the scenarios that use it. */
+  readonly steps: readonly { readonly definition: string; readonly latency: LoadHistogram; readonly errors: number }[];
+  /** By operation key; `errors` are the calls that ended without a 1xx to 3xx status. */
+  readonly operations: readonly { readonly key: string; readonly latency: LoadHistogram; readonly errors: number }[];
+}
+
 /** `application/vnd.autometa.load-summary+json`, version 1. */
 export interface LoadSummaryRecord {
   readonly version: 1;
@@ -360,6 +380,8 @@ export interface LoadSummaryRecord {
   readonly workers: number;
   /** The load's groups, in the order config declares them (D-220): one at least. */
   readonly groups: readonly LoadSummaryGroup[];
+  /** The load's periods (D-220), in the order config declares them. Absent when it declares none. */
+  readonly periods?: readonly LoadSummaryPeriod[];
   /** How long the measured load took: from the first group to be measured to the end of the last. */
   readonly wallMs: number;
   readonly iterations: number;

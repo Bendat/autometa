@@ -32,6 +32,7 @@ export {
   type RecordAttachment,
   type LoadHistogram,
   type LoadSummaryGroup,
+  type LoadSummaryPeriod,
   type LoadSummaryModel,
   type LoadSummaryRecord,
   type LoadThresholdOutcome,
