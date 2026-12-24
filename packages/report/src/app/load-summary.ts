@@ -593,6 +593,15 @@ export interface GateRow {
   readonly over?: string | undefined;
   /** The place to open, when the record has one. */
   readonly place?: Place | undefined;
+  /** A request that several steps call: each of them, to pick from ("Called by 3 steps"), in the record's order. */
+  readonly callers?: readonly GateCaller[] | undefined;
+}
+
+/** A step that calls a request a threshold bounds. */
+export interface GateCaller {
+  readonly name: string;
+  readonly scenario: string;
+  readonly place: Place;
 }
 
 export interface Gate {
@@ -650,7 +659,17 @@ function gateRow(record: LoadSummaryRecord, outcome: LoadThresholdOutcome): Gate
     against: `against ${outcome.bound}`,
     ...(outcome.passed ? {} : { over: overText(outcome) }),
     place: placeOf(record, outcome),
+    ...callersOf(record, outcome),
   };
+}
+
+/** The steps that call a bounded request, when there is more than one of them to choose from. */
+function callersOf(record: LoadSummaryRecord, outcome: LoadThresholdOutcome): { callers?: GateCaller[] } {
+  if (outcome.target !== "operation") return {};
+  const callers = record.steps
+    .filter((step) => !step.setUp && step.operations.some((call) => call.key === outcome.name))
+    .map((step) => ({ name: stepName(step), scenario: step.scenario, place: stepPlace(step) }));
+  return callers.length > 1 ? { callers } : {};
 }
 
 /** The run's flags, added up: its errors no threshold gates, its late starts, its steps mostly outside requests. */

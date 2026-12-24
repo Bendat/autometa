@@ -86,6 +86,7 @@ export function Row({
   action,
   selected,
   onSelect,
+  children,
 }: {
   mark?: ComponentChildren;
   chips?: readonly ChipFact[];
@@ -93,9 +94,11 @@ export function Row({
   mono?: boolean;
   path?: string;
   figures?: ComponentChildren;
-  action?: { label: string; onClick: () => void } | undefined;
+  action?: { label: string; onClick: () => void; expanded?: boolean } | undefined;
   selected?: boolean;
   onSelect?: () => void;
+  /** What the row opens below itself, such as a short list to pick from. */
+  children?: ComponentChildren;
 }) {
   const body = (
     <>
@@ -124,10 +127,15 @@ export function Row({
         <div class="row-body">{body}</div>
       )}
       {action && (
-        <button class="linkish row-action" onClick={action.onClick}>
+        <button
+          class="linkish row-action"
+          {...(action.expanded !== undefined ? { "aria-expanded": action.expanded } : {})}
+          onClick={action.onClick}
+        >
           {action.label}
         </button>
       )}
+      {children && <div class="row-more">{children}</div>}
     </li>
   );
 }
@@ -235,7 +243,13 @@ export function Disclosure({
 }) {
   const [open, setOpen] = useState(initial);
   const id = useRef(`dc${++sequence}`).current;
+  // The whole summary on hover, whatever it holds: a clamped summary must never hide words for good.
+  const summaryRef = useRef<HTMLSpanElement>(null);
   useEffect(() => setOpen(initial), [initial]);
+  useEffect(() => {
+    const element = summaryRef.current;
+    if (element) element.title = element.textContent ?? "";
+  });
   return (
     <div class={`disc ${open ? "open" : ""} ${cls}`}>
       <button
@@ -252,7 +266,11 @@ export function Disclosure({
           <Icon name="chevron" size={14} />
         </span>
         <span class="disc-title">{title}</span>
-        {summary !== undefined && <span class="disc-sum">{summary}</span>}
+        {summary !== undefined && (
+          <span class="disc-sum" ref={summaryRef}>
+            {summary}
+          </span>
+        )}
       </button>
       {open && (
         <div

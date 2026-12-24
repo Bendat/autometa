@@ -111,7 +111,14 @@ function GateRowView({
   onSelect?: () => void;
   jump: (place: Place) => void;
 }) {
-  const { place } = row;
+  const { place, callers } = row;
+  // A request several steps call opens a short list of them; one caller is opened straight away.
+  const [listing, setListing] = useState(false);
+  const action = callers
+    ? { label: `Called by ${callers.length} steps`, onClick: () => setListing(!listing), expanded: listing }
+    : place
+      ? { label: openLabel(row), onClick: () => jump(place) }
+      : undefined;
   return (
     <Row
       mark={<StatusMark status={row.outcome.passed ? "unknown" : "failed"} size={14} label={false} />}
@@ -127,8 +134,21 @@ function GateRowView({
       }
       {...(selected !== undefined ? { selected } : {})}
       {...(onSelect ? { onSelect } : {})}
-      action={place ? { label: openLabel(row), onClick: () => jump(place) } : undefined}
-    />
+      action={action}
+    >
+      {callers && listing && (
+        <ul class="row-callers">
+          {callers.map((caller) => (
+            <li key={`${caller.place.scenario}#${String(caller.place.step)}`}>
+              <button class="linkish" onClick={() => jump(caller.place)}>
+                {caller.name}
+              </button>{" "}
+              <span class="note">in {caller.scenario}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Row>
   );
 }
 
@@ -936,14 +956,8 @@ function Scenarios({
     plural(operations, "operation"),
     ...(flagged.size > 0 ? [`${flagged.size} flagged`] : []),
   ].join(" · ");
-  if (total === 0) {
-    return (
-      <section class="sheet ld-sec ld-static" aria-label="Scenarios">
-        <h2>Scenarios</h2>
-        <span class="muted">None measured</span>
-      </section>
-    );
-  }
+  // A section with nothing in it is not drawn (D-218 L4): a dry run or an empty stream shows its verdict and details.
+  if (total === 0) return null;
   const query = listing.query.trim().toLowerCase();
   const worse = worstFirst(record);
   const named = new Map<string, number>();
@@ -1104,14 +1118,7 @@ function Scenarios({
 
 function Errors({ record }: { record: LoadSummaryRecord }) {
   const groups = errorGroupsOf(record);
-  if (groups.length === 0) {
-    return (
-      <section class="sheet ld-sec ld-static" aria-label="Errors">
-        <h2>Errors</h2>
-        <span class="muted">None</span>
-      </section>
-    );
-  }
+  if (groups.length === 0) return null;
   const total = groups.reduce((sum, group) => sum + group.count, 0);
   return (
     <section class="sheet ld-sec" aria-label="Errors">

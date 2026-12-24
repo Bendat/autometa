@@ -739,3 +739,74 @@ describe("one disclosure idiom (D-218 L6)", () => {
     expect(step.querySelector("table")?.textContent).toContain("printReceipt");
   });
 });
+
+describe("empty sections (D-218 L4)", () => {
+  it("draws no Scenarios or Errors section when the load holds none", async () => {
+    const document = await open(cafeLoad({ iterations: 0, scenarios: [], steps: [], operations: [], errors: {}, thresholds: [] }));
+    expect(section(document, "Scenarios")).toBeUndefined();
+    expect(section(document, "Errors")).toBeUndefined();
+    expect(section(document, "Run details")).toBeDefined();
+    expect(text(document)).not.toContain("None");
+  });
+
+  it("draws no Errors section when nothing failed", async () => {
+    const document = await open(cafeLoad({ errors: {} }));
+    expect(section(document, "Errors")).toBeUndefined();
+    expect(section(document, "Scenarios")).toBeDefined();
+  });
+});
+
+describe("a disclosure's summary (DL27)", () => {
+  it("carries its whole text as its title, so a clamped summary hides nothing", async () => {
+    const document = await open();
+    const summary = must(section(document, "Scenarios")?.querySelector(".disc-sum"));
+    expect(summary.getAttribute("title")).toBe(summary.textContent);
+    expect(summary.getAttribute("title")).toContain("4 operations");
+  });
+});
+
+describe("a request threshold's row", () => {
+  const failingRequest = (record: LoadSummaryRecord): LoadSummaryRecord => ({
+    ...record,
+    thresholds: record.thresholds.map((outcome) =>
+      outcome.target === "operation" ? { ...outcome, measured: 480, passed: false } : outcome
+    ),
+  });
+  const requestRow = (document: ReportDocument): HTMLElement =>
+    must(
+      all(document, ".gate-line .lg-row").find((row) => row.querySelector(".chip")?.textContent?.startsWith("Failed · request"))
+    );
+
+  it("opens the step that calls it, when one does", async () => {
+    const document = await open(failingRequest(cafeLoad()));
+    expect(requestRow(document).querySelector(".row-action")?.textContent).toBe("Open the step");
+  });
+
+  it("says how many steps call it, and lists them to pick from, when several do", async () => {
+    const base = cafeLoad();
+    const espresso = must(base.steps[0]);
+    const document = await open(
+      failingRequest(
+        cafeLoad({
+          steps: [
+            { ...espresso, operations: [...espresso.operations, { key: "getOrder", count: 100, totalMs: 2_000 }] },
+            ...base.steps.slice(1),
+          ],
+        })
+      )
+    );
+    const action = must(requestRow(document).querySelector<HTMLElement>(".row-action"));
+    expect(action.textContent).toBe("Called by 2 steps");
+    expect(action.getAttribute("aria-expanded")).toBe("false");
+    action.click();
+    await tick();
+    const callers = [...requestRow(document).querySelectorAll(".row-callers li")].map((item) => item.textContent);
+    expect(callers).toEqual([
+      "When I order an espresso in Order a coffee",
+      "Then the order is ready within 3 minutes in Order a coffee",
+    ]);
+    must(requestRow(document).querySelector<HTMLElement>(".row-callers button")).click();
+    await tick();
+    expect(text(document)).toContain("The step's wall time, mean");
+  });
+});

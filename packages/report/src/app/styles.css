@@ -1168,16 +1168,26 @@ kbd {
   gap: 8px;
   font-weight: 500;
 }
+/* Two lines, then an ellipsis (DL27, Q-216); the whole summary is its title, and shows on focus and when open. */
 .disc-sum {
   margin-left: auto;
   color: var(--muted);
   font-size: 13px;
-  display: inline-flex;
-  gap: 12px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  text-align: right;
   min-width: 0;
+}
+.disc-sum > * + * {
+  margin-left: 12px;
+}
+.disc-btn:focus-visible .disc-sum,
+.disc.open > .disc-btn .disc-sum,
+.disc.open > .disc-h > .disc-btn .disc-sum {
+  -webkit-line-clamp: unset;
 }
 .disc-h {
   margin: 0;
@@ -3382,16 +3392,6 @@ button.ld-row:hover {
   padding-top: 8px;
   padding-bottom: 8px;
 }
-.ld .ld-static {
-  display: flex;
-  justify-content: space-between;
-  padding-top: 16px;
-  padding-bottom: 16px;
-}
-.ld-static h2 {
-  font-size: 14px;
-  padding-left: 22px;
-}
 .ld-scroll {
   overflow-x: auto;
   max-width: 100%;
@@ -3747,8 +3747,21 @@ button.ld-row:hover {
 }
 .lg-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: 8px;
+}
+.row-more {
+  flex-basis: 100%;
+  padding-left: 32px;
+}
+.row-callers {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 .row-body {
   display: flex;
