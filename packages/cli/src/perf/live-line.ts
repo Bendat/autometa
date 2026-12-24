@@ -6,7 +6,7 @@ import { LatencyHistogram } from "./histogram";
 import { loadScenarioId } from "./load-runtime";
 import type { ScenarioFigures } from "./measurements";
 import { formatClock } from "./model";
-import type { RanLoad } from "./run-load";
+import type { RanLoad } from "./outcome";
 import { formatMs } from "./summary";
 
 export interface LiveLineInput {

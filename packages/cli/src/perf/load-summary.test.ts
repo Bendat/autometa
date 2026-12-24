@@ -10,7 +10,7 @@ import { BUCKETS_PER_BAR, compactHistogram, loadSummaryOf, recordStep } from "./
 import { loadScenarioId } from "./load-runtime";
 import { processTeardownFailures, TEARDOWN_ERRORS_KEPT, teardownFailureOf } from "./teardown";
 import type { StepFigures } from "./measurements";
-import type { LoadOutcome } from "./run-load";
+import type { LoadOutcome } from "./outcome";
 import { createStopCheck, evaluateThresholds, type ThresholdResult } from "./thresholds";
 
 const histogram = (...values: number[]) => {

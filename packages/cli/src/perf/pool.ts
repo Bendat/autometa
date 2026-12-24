@@ -27,7 +27,9 @@ import {
 } from "./pool-protocol";
 import { lengthOf } from "./model";
 import { workerTeardownFailure } from "./teardown";
-import { addArrivals, DEFAULT_GROUP, type GroupSpan, type LoadModel, type RanLoad } from "./run-load";
+import { addArrivals, DEFAULT_GROUP } from "./run-load";
+import type { GroupSpan, RanLoad } from "./outcome";
+import type { LoadModel } from "./model";
 import type { SeriesBuilder } from "./series";
 import { splitGroup, splitModel } from "./split";
 

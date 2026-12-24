@@ -10,19 +10,16 @@ import { teardownText } from "@autometa/messages/internal";
 
 import { createPicker, runClosed, runOpen, type DriverClock, type OpenModelSummary } from "./driver";
 import type { ExemplarRecorder } from "./exemplar-recorder";
-import type { ExemplarCandidate } from "./exemplars";
-import { GeneratorHealth, type GeneratorSummary } from "./generator-health";
+import { GeneratorHealth } from "./generator-health";
 import { groupSeed } from "./groups";
 import { loadScenarioId, SMOKE_USER_ID, type LoadRuntime, type LoadScenario } from "./load-runtime";
 import { LoadMeasurements, type LoadFigures, type LoadMeasurementsOptions } from "./measurements";
 import { periodAt, type PeriodPlan } from "./periods";
+import type { LoadModel } from "./model";
+import type { GroupSpan, LoadOutcome, RanLoad, SmokeFailure } from "./outcome";
 import type { Stage } from "./schedule";
-import { SeriesRecorder, type SeriesBuilder, type SeriesFigures, type SeriesPlan, type SeriesSecond } from "./series";
+import { SeriesRecorder, type SeriesBuilder, type SeriesPlan, type SeriesSecond } from "./series";
 import { mergeTeardownFailures, teardownFailureOf } from "./teardown";
-
-export type LoadModel =
-  | { readonly kind: "closed"; readonly vus: number; readonly iterations?: number; readonly durationMs?: number; readonly pacingMs?: number }
-  | { readonly kind: "open"; readonly stages: readonly Stage[]; readonly maxVus: number; readonly maxQueued?: number };
 
 /** A group of a load (PF45), as this process runs it: its own model, start, warm-up and scenarios. */
 export interface RunGroup {
@@ -35,15 +32,6 @@ export interface RunGroup {
   /** A worker's stagger of this group (PF49), added to its start. */
   readonly offsetMs?: number;
   readonly mix: ReadonlyArray<{ readonly scenario: LoadScenario; readonly weight: number }>;
-}
-
-/** When a group was measured, on the load's clock, and its scenarios by identity. */
-export interface GroupSpan {
-  readonly name: string;
-  readonly scenarios: readonly string[];
-  readonly startMs: number;
-  /** When its last iteration ended; `startMs` for a group the load was stopped before. */
-  readonly endMs: number;
 }
 
 /** Where a load has got to: set-up (`BeforeAll`), the smoke pass, the warm-up, the measured load, tear-down. */
@@ -124,51 +112,6 @@ export interface RunLoadOptions {
   /** For tests: the dispatcher to listen on. Default: the shared event bus. */
   readonly dispatcher?: EventDispatcher;
 }
-
-/** A load that ran, as the summary and the thresholds read it. */
-export type RanLoad = Extract<LoadOutcome, { kind: "ran" }>;
-
-/** A scenario whose warm-up iteration failed: the load did not start. */
-export interface SmokeFailure {
-  readonly scenario: string;
-  readonly error: unknown;
-}
-
-export type LoadOutcome =
-  | {
-      readonly kind: "smoke-failed";
-      readonly failures: readonly SmokeFailure[];
-      readonly teardownFailures?: readonly LoadTeardownFailure[];
-    }
-  | {
-      readonly kind: "ran";
-      readonly figures: LoadFigures;
-      readonly wallMs: number;
-      readonly iterations: number;
-      /** The iterations that were due on a schedule, and how many never ran: an open model's and a paced closed one's. */
-      readonly arrivals?: OpenModelSummary;
-      /** Of `arrivals`, the paced closed models' slots. */
-      readonly paced?: OpenModelSummary;
-      readonly seed: number;
-      /** The load was stopped before it ran its course (its signal was cancelled). */
-      readonly stopped: boolean;
-      /** What the generator measured of itself over the load (PF25). */
-      readonly generator?: GeneratorSummary;
-      /** When each group was measured; a load with one model is one group, named `default`. */
-      readonly groups: readonly GroupSpan[];
-      /** The load over time, once it has run: absent when none was asked for. */
-      readonly series?: SeriesFigures;
-      /** With `onWindow`: the seconds of the series not yet handed to it. */
-      readonly seriesSeconds?: readonly SeriesSecond[];
-      /** How far the load's clock has got, on the figures of a load still running: whether a period is open. */
-      readonly clockMs?: number;
-      /** The duration ceiling kept iterations from starting: the load was stopped there (PF36). */
-      readonly cutAtLimit?: true;
-      /** The iterations kept in full, for the summary to choose from (PF22). */
-      readonly exemplars?: readonly ExemplarCandidate[];
-      /** The tear-downs that failed, one by one or already added up by a worker. Absent when every one passed. */
-      readonly teardownFailures?: readonly LoadTeardownFailure[];
-    };
 
 /** Two counts of due iterations, either of which may be absent. */
 export const addArrivals = (sum: OpenModelSummary | undefined, more: OpenModelSummary | undefined): OpenModelSummary | undefined =>

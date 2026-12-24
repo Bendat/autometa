@@ -23,7 +23,8 @@ import { createLoadRuntime, loadScenarioId, type LoadScenario } from "./load-run
 import { periodPlanOf } from "./periods";
 import { mergeTeardownFailures } from "./teardown";
 import { PERF_PROTOCOL_VERSION, type LoadMainMessage, type LoadWorkerInit, type LoadWorkerMessage } from "./pool-protocol";
-import { runLoad, type LoadOutcome } from "./run-load";
+import { runLoad } from "./run-load";
+import type { LoadOutcome } from "./outcome";
 import { seriesPlanOf } from "./series";
 import { stepDefinitionsOf } from "./step-definitions";
 import { registerLoadSecrets } from "./secrets";

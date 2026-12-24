@@ -6,7 +6,8 @@ import { createPicker } from "./driver";
 import type { GeneratorHealth } from "./generator-health";
 import { groupSeed } from "./groups";
 import { loadScenarioId, type LoadRuntime, type LoadScenario } from "./load-runtime";
-import { runLoad, type RanLoad, type RunGroup, type RunLoadOptions } from "./run-load";
+import { runLoad, type RunGroup, type RunLoadOptions } from "./run-load";
+import type { RanLoad } from "./outcome";
 
 const scenario = (name: string): LoadScenario => ({
   name,

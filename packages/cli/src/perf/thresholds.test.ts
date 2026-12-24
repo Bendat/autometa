@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { LatencyHistogram } from "./histogram";
-import type { LoadOutcome } from "./run-load";
+import type { LoadOutcome } from "./outcome";
 import { AM3606, AM3609, stopsOnFail, checkThresholdNames, createStopCheck, evaluateThresholds, thresholdLines } from "./thresholds";
 
 const histogram = (...values: number[]) => {

@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { GeneratorHealth } from "./generator-health";
 import type { LoadRuntime, LoadScenario } from "./load-runtime";
-import { runLoad, type RanLoad, type RunLoadOptions } from "./run-load";
+import { runLoad, type RunLoadOptions } from "./run-load";
+import type { RanLoad } from "./outcome";
 import { createStopCheck, evaluateThresholds, type StoppingThreshold } from "./thresholds";
 
 const scenario = (name: string): LoadScenario => ({ name, fullName: name, path: [], suites: [], tags: [], body: () => undefined });

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { LatencyHistogram } from "./histogram";
 import { liveLine } from "./live-line";
-import type { RanLoad } from "./run-load";
+import type { RanLoad } from "./outcome";
 
 const histogram = (...values: number[]) => {
   const recorded = new LatencyHistogram();

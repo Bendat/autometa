@@ -10,7 +10,7 @@ import { formatMs } from "./format-ms";
 import { generatorLines } from "./generator-health";
 import { LatencyHistogram, type LatencyHistogramJSON } from "./histogram";
 import { loadScenarioId } from "./load-runtime";
-import type { LoadOutcome } from "./run-load";
+import type { LoadOutcome } from "./outcome";
 import { groupLines, periodLines, scenariosHeading } from "./summary-blocks";
 
 export { formatMs };

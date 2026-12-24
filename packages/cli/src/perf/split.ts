@@ -3,7 +3,7 @@
  * A closed model's virtual users are split as evenly as can be; an open model's rate, users and queue are divided, and
  * each worker starts a little later than the one before, so their arrivals interleave rather than land together.
  */
-import type { LoadModel } from "./run-load";
+import type { LoadModel } from "./model";
 
 /** `total` split `workers` ways as evenly as can be: worker `k` (from 0) gets the one more of any remainder first. */
 export const shareOf = (total: number, workers: number, k: number): number =>

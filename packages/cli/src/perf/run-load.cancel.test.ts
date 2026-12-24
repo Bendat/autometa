@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { GeneratorHealth } from "./generator-health";
 import type { LoadRuntime, LoadScenario } from "./load-runtime";
-import { runLoad, type LoadOutcome, type LoadPhase, type RanLoad, type RunLoadOptions } from "./run-load";
+import { runLoad, type LoadPhase, type RunLoadOptions } from "./run-load";
+import type { LoadOutcome, RanLoad } from "./outcome";
 
 const scenario = (name: string): LoadScenario => ({ name, fullName: name, path: [], suites: [], tags: [], body: () => undefined });
 const menu = [{ scenario: scenario("Search the menu"), weight: 1 }];

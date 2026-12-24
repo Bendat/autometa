@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { LoadModel } from "./run-load";
+import type { LoadModel } from "./model";
 import { mostWorkers, shareOf, splitGroup, splitModel } from "./split";
 
 describe("sharing a load between workers (PF38)", () => {

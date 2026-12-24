@@ -13,7 +13,8 @@ import { bucketOf, HISTOGRAM_SCALE, LatencyHistogram, type LatencyHistogramJSON 
 import type { BucketParts, PeriodFigures, StepFigures } from "./measurements";
 import { loadScenarioId } from "./load-runtime";
 import type { LoadPeriod } from "./periods";
-import type { LoadModel, LoadOutcome } from "./run-load";
+import type { LoadModel } from "./model";
+import type { LoadOutcome } from "./outcome";
 import { recordSeries } from "./series";
 import { teardownFailuresOfLoad } from "./teardown";
 import type { StoppingThreshold, ThresholdResult } from "./thresholds";

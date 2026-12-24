@@ -11,7 +11,7 @@ import { LatencyHistogram, type LatencyHistogramJSON } from "./histogram";
 import { loadScenarioId } from "./load-runtime";
 import { isFailedOutcome, type PeriodFigures } from "./measurements";
 import { periodAt, type LoadPeriod } from "./periods";
-import type { LoadOutcome } from "./run-load";
+import type { LoadOutcome } from "./outcome";
 import { formatMs } from "./summary";
 
 /** A threshold names a scenario, a step or a period the load does not have. Exit code 2. */

@@ -7,8 +7,12 @@ import { perfDurationMs, type PerfConfig } from "@autometa/config";
 import { DiagnosticError } from "@autometa/errors";
 
 import { UsageError } from "../commands/run";
-import type { LoadModel } from "./run-load";
 import type { Stage } from "./schedule";
+
+/** A model as the driver runs it: a closed model's users, or an open model's stages, in milliseconds. */
+export type LoadModel =
+  | { readonly kind: "closed"; readonly vus: number; readonly iterations?: number; readonly durationMs?: number; readonly pacingMs?: number }
+  | { readonly kind: "open"; readonly stages: readonly Stage[]; readonly maxVus: number; readonly maxQueued?: number };
 
 /** The load asks for more than its limits allow. Exit code 2. */
 export const AM3602 = "AM3602";

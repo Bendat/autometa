@@ -10,7 +10,7 @@ import type { LoadFigures } from "./measurements";
 
 import { runPooledLoad } from "./pool";
 import type { LoadMainMessage, LoadWorkerMessage } from "./pool-protocol";
-import type { LoadModel } from "./run-load";
+import type { LoadModel } from "./model";
 
 const nothing = { scenarios: [], steps: [], operations: [], errors: {}, unattributed: 0 };
 

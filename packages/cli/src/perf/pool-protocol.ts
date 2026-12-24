@@ -12,7 +12,8 @@ import type { GeneratorSummary } from "./generator-health";
 import type { ExemplarCandidate } from "./exemplars";
 import type { LoadFigures } from "./measurements";
 import type { OpenModelSummary } from "./driver";
-import type { GroupSpan, LoadModel } from "./run-load";
+import type { GroupSpan } from "./outcome";
+import type { LoadModel } from "./model";
 import type { SeriesSecond } from "./series";
 
 export const PERF_PROTOCOL_VERSION = 9;

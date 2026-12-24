@@ -18,7 +18,8 @@ import {
   type LoadLimits,
   type ModelOverrides,
 } from "./model";
-import { warmUpModel, type LoadModel } from "./run-load";
+import { warmUpModel } from "./run-load";
+import type { LoadModel } from "./model";
 import type { Stage } from "./schedule";
 import type { WeightedScenario } from "./selection";
 import { mostWorkers } from "./split";
