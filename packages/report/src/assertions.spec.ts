@@ -20,6 +20,81 @@ const PASSED = SCENARIO.steps.findIndex((step) => !step.isBackground && step.sta
 
 const row = (extra: Partial<AssertionRow>): AssertionRow => ({ matcher: "toBe", mode: "hard", passed: true, ...extra });
 
+const FAILED = SCENARIO.steps.findIndex((step) => step.status === "failed") + 1;
+
+/** The message `toMatchObject` fails with: the sentence, both values on a line each, then jest's text diff. */
+const MATCH_MESSAGE = [
+  "ensure(received).toMatchObject(expected)",
+  "Object does not match the provided subset",
+  "",
+  'Expected: {"total": {"amount": "10.00", "currency": "GBP"}}',
+  'Received: {"total": {"amount": "9.50", "currency": "GBP"}}',
+  "",
+  "\u001b[32m- Expected  - 1\u001b[39m",
+  "\u001b[31m+ Received  + 1\u001b[39m",
+  "",
+  "  Object {",
+  '    "total": Object {',
+  '-     "amount": "10.00",',
+  '+     "amount": "9.50",',
+  '      "currency": "GBP",',
+  "    },",
+  "  }",
+].join("\n");
+
+const mismatch = (extra: Partial<AssertionRow> = {}): AssertionRow =>
+  row({
+    matcher: "toMatchObject",
+    passed: false,
+    failure: {
+      message: MATCH_MESSAGE,
+      expected: { total: { amount: "10.00", currency: "GBP" } },
+      actual: { total: { currency: "GBP", amount: "9.50" } },
+    },
+    ...extra,
+  });
+
+/**
+ * The stream without the records the fixture already attaches to the failed step, and with `message` (and a stack that
+ * repeats it) as what the step failed with.
+ */
+function failingWith(envelopes: Envelope[], message: string, keep: (body: string) => boolean): Envelope[] {
+  return envelopes.flatMap((envelope) => {
+    const attachment = envelope.attachment;
+    if (attachment?.mediaType === ASSERTION_MEDIA_TYPE && !keep(attachment.body)) {
+      return [];
+    }
+    const finished = envelope.testStepFinished;
+    if (finished?.testStepResult.status === "FAILED") {
+      return [
+        {
+          testStepFinished: {
+            ...finished,
+            testStepResult: {
+              ...finished.testStepResult,
+              message,
+              exception: { type: "EnsureError", message, stackTrace: `EnsureError: ${message}\n    at step (steps.ts:1:1)` },
+            },
+          },
+        } as unknown as Envelope,
+      ];
+    }
+    return [envelope];
+  });
+}
+
+const ours = (body: string): boolean => !body.includes("4.10");
+
+const logLine = (envelope: Envelope): Envelope =>
+  ({
+    attachment: {
+      ...envelope.attachment,
+      mediaType: "text/plain",
+      fileName: "till.log",
+      body: "drawer opened",
+    },
+  }) as unknown as Envelope;
+
 /** The fixture with `records` attached to the step or hook at `position` of the scenario's test case. */
 function withRecords(places: readonly { position: number; records: readonly AssertionRow[] }[]): Envelope[] {
   const envelopes = fixtureEnvelopes(`${RUN}.ndjson`);
@@ -56,6 +131,9 @@ describe("the sentence of an assertion", () => {
     [row({ matcher: "each", folded: { checked: 50, failed: 2, total: 50 } }), "each element: 48 of 50 passed"],
     [row({ matcher: "each", label: "prices", folded: { checked: 2, failed: 1, total: 5 } }), "prices: 1 of 2 passed, stopped before the other 3"],
     [row({ matcher: "omitted", omitted: { passed: 50 } }), "and 50 more passed"],
+    [row({ matcher: "status", label: "the order's status", expected: "201" }), "the order's status is 201"],
+    [row({ matcher: "not.header", label: "etag", expected: "'a'" }), "etag is not 'a'"],
+    [row({ matcher: "check", label: "etag", expected: "'a'" }), "etag 'a'"],
   ])("%o reads %s", (record, sentence) => {
     expect(sentenceOf(record)).toBe(sentence);
   });
@@ -110,6 +188,110 @@ describe("a scenario's steps", () => {
     expect(texts(document)).toEqual(["first is 1 (got 2)", "second is", "third is 1 (got 2)", "the total is 4.10 (got '0.00')"]);
     expect([...document.querySelectorAll(".as")].map((each) => each.getAttribute("class"))).toEqual(["as no", "as ok", "as no", "as no"]);
     expect(document.querySelector(".as-note")?.textContent).toBe("soft");
+  });
+
+  it("opens the rows directly under the count, before logs and attachments", async () => {
+    const envelopes = withRecords([{ position: PASSED, records: [row({ label: "first" }), row({ label: "second" })] }]);
+    const at = envelopes.findIndex((e) => e.attachment?.body.includes('"first"'));
+    envelopes.splice(at, 0, logLine(envelopes[at] as Envelope));
+    const document = await open(envelopes);
+    const count = counts(document).find((each) => each.textContent?.trim() === "2 assertions");
+
+    count?.click();
+    await scheduler.flush();
+
+    const list = count?.nextElementSibling;
+    expect(list?.getAttribute("class")).toBe("asserts");
+    expect(list?.querySelectorAll(".as")).toHaveLength(2);
+    expect(list?.nextElementSibling?.textContent).toContain("till.log");
+  });
+
+  const shownDiffs = (document: ReportDocument): Element[] => [...document.querySelectorAll('[aria-label="Expected versus actual"]')];
+  const errorText = (document: ReportDocument): string => document.querySelector(".step pre.err")?.textContent ?? "";
+
+  it("shows a failed comparison's diff once: the record's, with keys in one order", async () => {
+    const document = await open(failingWith(withRecords([{ position: FAILED, records: [mismatch()] }]), MATCH_MESSAGE, ours));
+
+    expect(shownDiffs(document)).toHaveLength(1);
+    // The step already says the message: the row does not say it again.
+    expect(document.querySelector(".as-failure")).toBeNull();
+    expect(document.querySelector(".as-more[open] [aria-label='Expected versus actual']")).not.toBeNull();
+    expect(errorText(document)).toContain("Object does not match the provided subset");
+    expect(errorText(document)).toContain("Received:");
+    for (const block of document.querySelectorAll(".step.broke pre.err, .as-failure")) {
+      expect(block.textContent).not.toContain("- Expected");
+      expect(block.textContent).not.toContain("Object {");
+    }
+    const changed = [...document.querySelectorAll(".diff .a, .diff .d")].map((line) => line.textContent?.trim());
+    expect(changed).toEqual([expect.stringContaining('"amount": "10.00"'), expect.stringContaining('"amount": "9.50"')]);
+  });
+
+  it("shows one diff for each soft failure, and none of the error's text diffs", async () => {
+    const indented = MATCH_MESSAGE.split("\n")
+      .map((line) => (line ? `   ${line}` : line))
+      .join("\n");
+    const message = `2 assertions failed\n\n1) toMatchObject\n${indented}\n\n2) toMatchObject\n${indented}`;
+    const soft = (label: string): AssertionRow => mismatch({ label, mode: "soft" });
+    const document = await open(failingWith(withRecords([{ position: FAILED, records: [soft("first"), soft("second")] }]), message, ours));
+
+    expect(shownDiffs(document)).toHaveLength(2);
+    expect(document.querySelector(".as-failure")).toBeNull();
+    expect(errorText(document)).toContain("2) toMatchObject");
+    expect(errorText(document)).not.toContain("- Expected");
+  });
+
+  it("keeps a row's message when the step failed with another", async () => {
+    const document = await open(failingWith(withRecords([{ position: FAILED, records: [mismatch()] }]), "the till is shut", ours));
+
+    expect(document.querySelector(".as-failure")?.textContent).toContain("Object does not match the provided subset");
+  });
+
+  it("keeps the error's text diff when no record draws one", async () => {
+    const document = await open(failingWith(withRecords([]), MATCH_MESSAGE, ours));
+
+    expect(shownDiffs(document)).toHaveLength(0);
+    expect(errorText(document)).toContain("- Expected");
+  });
+
+  it.each([
+    ["header", "Matcher: header"],
+    ["check", undefined],
+  ])("heads a failure of the matcher %s with its name, never a generic check", async (matcher, heading) => {
+    const message = "the response's etag differs\n\nMatcher: check";
+    const record = row({ matcher, label: "etag", expected: "'a1'", passed: false, failure: { message } });
+    const document = await open(failingWith(withRecords([{ position: FAILED, records: [record] }]), message, ours));
+
+    const shown = document.getElementById("app")?.textContent ?? "";
+    expect(shown).not.toContain("Matcher: check");
+    expect(errorText(document).includes("Matcher:")).toBe(heading !== undefined);
+    if (heading) {
+      expect(errorText(document)).toContain(heading);
+    }
+    expect(texts(document)[0]).toBe(matcher === "check" ? "etag 'a1'" : "etag is 'a1'");
+  });
+
+  it.each([
+    [{ withheld: true }, "values withheld"],
+    [{ withheld: true, failure: { message: "m", expected: "a1", actual: "Bearer ‹masked›" } }, "values masked"],
+    [{ withheld: true, expected: "'‹BARISTA_TOKEN›'" }, "values masked"],
+    [{ expected: "'‹masked›'" }, undefined],
+    [{}, undefined],
+  ])("says about a row %o: %s", async (extra, note) => {
+    const record = row({ label: "token", passed: false, failure: { message: "m" }, ...extra });
+    const document = await open(failingWith(withRecords([{ position: FAILED, records: [record] }]), "m", ours));
+
+    expect(document.querySelector(".as-note")?.textContent).toBe(note);
+  });
+
+  it("says a table's rows and columns, with the compared cells folded", async () => {
+    const compared = { columns: ["drink"], rows: 1, actual: "[ { drink: 'Latte' } ]" };
+    const record = row({ matcher: "toMatchTable", label: "lines", passed: false, compared, failure: { message: "m" } });
+    const document = await open(failingWith(withRecords([{ position: FAILED, records: [record] }]), "m", ours));
+
+    expect(texts(document)[0]).toBe("lines matches the table (1 row: drink)");
+    const folded = [...document.querySelectorAll(".as details.as-more")].find((each) => each.textContent?.startsWith("compared"));
+    expect(folded?.hasAttribute("open")).toBe(false);
+    expect(folded?.textContent).toContain("Latte");
   });
 
   it("shows a hook's assertions the same way", async () => {

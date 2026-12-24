@@ -79,6 +79,20 @@ const Json = ({ data }: { data: object }) => (
   </div>
 );
 
+/** The same value with every object's keys in order, so that the order of keys is never shown as a difference. */
+const keysInOrder = (value: unknown): unknown => {
+  if (Array.isArray(value)) {
+    return value.map(keysInOrder);
+  }
+  return value && typeof value === "object"
+    ? Object.fromEntries(
+        Object.entries(value)
+          .sort(([one], [two]) => (one < two ? -1 : one > two ? 1 : 0))
+          .map(([key, inner]) => [key, keysInOrder(inner)])
+      )
+    : value;
+};
+
 /** Expected versus actual: a line diff for structures, and the two values on a line each otherwise. */
 export function DiffView({
   expected,
@@ -90,7 +104,7 @@ export function DiffView({
   const text = (value: unknown): string =>
     typeof value === "string"
       ? value
-      : JSON.stringify(value, null, 2) ?? String(value);
+      : JSON.stringify(keysInOrder(value), null, 2) ?? String(value);
   const structured = typeof expected === "object" || typeof actual === "object";
   const parts = structured ? diffLines(text(expected), text(actual)) : [];
   return (
@@ -418,50 +432,36 @@ const assertionOf = (attachment: Attachment | undefined): AssertionRow | undefin
 };
 
 /**
- * A step's or hook's evidence in the order it was made: one quiet line for each attachment, and a row for each assertion.
- * The rows are behind their count, closed unless the step or hook went wrong. An exchange's text is shown inside its
- * record.
+ * A step's or hook's evidence: a row for each assertion, directly under their count, then one quiet line for each other
+ * attachment, in the order it was made. The rows are closed unless the step or hook went wrong. An exchange's text is
+ * shown inside its record.
  */
 export function Attachments({
   ids,
   attachments,
   broke = false,
+  said,
 }: {
   ids: readonly string[];
   attachments: Record<string, Attachment>;
   broke?: boolean;
+  /** The error the step or hook already shows, which a row does not say again. */
+  said?: string | undefined;
 }) {
   const [open, setOpen] = useState(broke);
   useEffect(() => setOpen(broke), [broke]);
   const items = ids
     .map((id) => attachments[id])
     .filter((attachment): attachment is Attachment => attachment !== undefined);
-  const assertions: AssertionRow[] = [];
+  const assertions: { id: string; row: AssertionRow }[] = [];
   const shown: ComponentChildren[] = [];
-  let rows: ComponentChildren[] = [];
-  const endRows = (): void => {
-    if (rows.length > 0) {
-      shown.push(
-        <ul class="asserts" key={`rows-${shown.length}`} aria-label="Assertions">
-          {rows}
-        </ul>
-      );
-      rows = [];
-    }
-  };
   for (let at = 0; at < items.length; at += 1) {
     const attachment = items[at] as Attachment;
     const next = items[at + 1];
-    const assertion = assertionOf(attachment);
-    if (assertion) {
-      assertions.push(assertion);
-      if (open) {
-        rows.push(<AssertionLine key={attachment.id} row={assertion} />);
-      }
-      continue;
-    }
-    endRows();
-    if (isTranscriptOf(attachment, next)) {
+    const row = assertionOf(attachment);
+    if (row) {
+      assertions.push({ id: attachment.id, row });
+    } else if (isTranscriptOf(attachment, next)) {
       shown.push(
         <AttachmentView
           key={attachment.id}
@@ -476,27 +476,33 @@ export function Attachments({
       );
     }
   }
-  endRows();
   return (
     <>
       {assertions.length > 0 && (
-        <AssertionCount rows={assertions} open={open} toggle={() => setOpen(!open)} />
+        <>
+          <AssertionCount
+            rows={assertions.map(({ row }) => row)}
+            open={open}
+            toggle={() => setOpen(!open)}
+          />
+          {open && (
+            <ul class="asserts" aria-label="Assertions">
+              {assertions.map(({ id, row }) => (
+                <AssertionLine key={id} row={row} said={said} />
+              ))}
+            </ul>
+          )}
+        </>
       )}
       {shown}
     </>
   );
 }
 
-/** The expected and actual of the first failed assertion record among a step's attachments, if a writer sent one. */
-export function failedAssertion(
+/** The assertion records among a step's or hook's attachments, in the order they were made. */
+export function assertionRows(
   ids: readonly string[],
   attachments: Record<string, Attachment>
-): { expected: unknown; actual: unknown } | undefined {
-  for (const id of ids) {
-    const failure = assertionOf(attachments[id]);
-    if (failure && !failure.passed && failure.failure && "expected" in failure.failure && "actual" in failure.failure) {
-      return { expected: failure.failure.expected, actual: failure.failure.actual };
-    }
-  }
-  return undefined;
+): AssertionRow[] {
+  return ids.flatMap((id) => assertionOf(attachments[id]) ?? []);
 }

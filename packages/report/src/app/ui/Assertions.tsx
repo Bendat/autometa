@@ -1,24 +1,28 @@
 // One assertion record as a row of the step or hook that made it.
-import { countOf, sentenceOf, type AssertionRow } from "../assertions.js";
+import { countOf, keptBack, sentenceOf, type AssertionRow } from "../assertions.js";
 import { redactLabel } from "../../model/redact.js";
+import { drawsDiff, isSaid, rowMessage } from "../failure-text.js";
 import { DiffView } from "./Attachments.js";
 import { Icon } from "./icons.js";
 
-const Extra = ({ title, children }: { title: string; children: preact.ComponentChildren }) => (
-  <details class="as-more">
+const Extra = ({ title, open, children }: { title: string; open?: boolean; children: preact.ComponentChildren }) => (
+  <details class="as-more" open={open}>
     <summary>{title}</summary>
     <div class="body">{children}</div>
   </details>
 );
 
-export function AssertionLine({ row }: { row: AssertionRow }) {
+export function AssertionLine({ row, said }: { row: AssertionRow; said?: string | undefined }) {
   const failure = row.failure;
   const failures = row.folded?.failures ?? [];
-  const diff = failure && "expected" in failure && "actual" in failure;
+  const diff = drawsDiff(row);
+  // Beside a diff, the message is left out when the step's own error already says it.
+  const message = row.failure ? rowMessage(row) : "";
+  const repeated = diff && isSaid(message, said);
   const notes = [
     row.mode === "soft" && !row.passed ? "soft" : "",
     row.attempts !== undefined ? `${row.attempts} ${row.attempts === 1 ? "attempt" : "attempts"}` : "",
-    row.withheld ? "values withheld" : "",
+    keptBack(row) ?? "",
   ].filter(Boolean);
   return (
     <li class={`as ${row.passed ? "ok" : "no"}`}>
@@ -42,8 +46,8 @@ export function AssertionLine({ row }: { row: AssertionRow }) {
           </Extra>
         )}
         {failure && failures.length === 0 && (
-          <Extra title="failure">
-            <pre class="mono plain">{redactLabel(failure.message)}</pre>
+          <Extra title="failure" open={diff}>
+            {!repeated && <pre class="mono plain as-failure">{redactLabel(message)}</pre>}
             {diff && <DiffView expected={failure.expected} actual={failure.actual} />}
           </Extra>
         )}

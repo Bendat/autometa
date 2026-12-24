@@ -21,7 +21,8 @@ import {
   showFilteredTree,
 } from "../state.js";
 import { summarizeNode } from "../../model/summary.js";
-import { Attachments, DiffView, failedAssertion } from "./Attachments.js";
+import { stepMessage } from "../failure-text.js";
+import { Attachments, assertionRows } from "./Attachments.js";
 import { Disclosure, StatusBadge, StepText, toneOf, allHeld } from "./bits.js";
 import { HistoryLine } from "./History.js";
 import { Icon, StatusMark } from "./icons.js";
@@ -129,7 +130,8 @@ function StepRow({ step, notRun }: { step: StepRes; notRun: boolean }) {
   const definition = step.stepDefId
     ? stepDefs.value.get(step.stepDefId)
     : undefined;
-  const diff = failedAssertion(step.attachments, current.attachments);
+  const rows = assertionRows(step.attachments, current.attachments);
+  const said = step.error && stepMessage(step.error.message, rows);
   const wrong = broke(step.status);
   const label = notRun ? "Not run" : STATUS_LABEL[step.status];
   return (
@@ -181,14 +183,13 @@ function StepRow({ step, notRun }: { step: StepRes; notRun: boolean }) {
             {step.error && (
               <>
                 <pre class="err" role="alert" tabIndex={0}>
-                  {step.error.message}
+                  {said}
                 </pre>
-                {diff && (
-                  <DiffView expected={diff.expected} actual={diff.actual} />
-                )}
                 {step.error.stack && (
                   <Disclosure cls="mini" title="Stack trace">
-                    <pre class="mono err stack">{step.error.stack}</pre>
+                    <pre class="mono err stack">
+                      {stepMessage(step.error.stack, rows)}
+                    </pre>
                   </Disclosure>
                 )}
               </>
@@ -197,6 +198,7 @@ function StepRow({ step, notRun }: { step: StepRes; notRun: boolean }) {
               ids={step.attachments}
               attachments={current.attachments}
               broke={wrong}
+              said={said}
             />
           </div>
         )}
@@ -216,6 +218,12 @@ function HookRow({ hook }: { hook: HookRes }) {
     return null;
   }
   const wrong = hook.status !== "passed";
+  const said =
+    hook.error &&
+    stepMessage(
+      hook.error.message,
+      assertionRows(hook.attachments, current.attachments)
+    );
   return (
     <div
       class={`step hook st-${hook.status} ${wrong ? "broke" : ""}`}
@@ -239,13 +247,14 @@ function HookRow({ hook }: { hook: HookRes }) {
           <div class="under">
             {hook.error && (
               <pre class="err" tabIndex={0}>
-                {hook.error.message}
+                {said}
               </pre>
             )}
             <Attachments
               ids={hook.attachments}
               attachments={current.attachments}
               broke={wrong}
+              said={said}
             />
           </div>
         )}

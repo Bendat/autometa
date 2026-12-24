@@ -1,4 +1,5 @@
 // The words of an assertion record, as a step lists it: "status is 201", "total is '10.00' (got '9.5')".
+import { isUnnamed } from "./failure-text.js";
 
 /** What the report reads of `application/vnd.autometa.assertion+json` (`AssertionRecord` in `@autometa/messages`). */
 export interface AssertionRow {
@@ -43,6 +44,10 @@ const VERBS: Record<string, string> = {
   toSatisfyAll: "all satisfy",
   toSatisfyAny: "has one that satisfies",
   toThrow: "throws",
+  // The checks of a mapped HTTP step, named for what they check.
+  status: "is",
+  header: "is",
+  body: "is",
 };
 
 const spaced = (name: string): string =>
@@ -134,12 +139,27 @@ export function sentenceOf(row: AssertionRow): string {
   const got = gotOf(row);
   return [
     row.label ?? "value",
-    phraseOf(row.matcher),
+    isUnnamed(row.matcher) ? "" : phraseOf(row.matcher),
     row.expected,
   ]
     .filter(Boolean)
     .join(" ")
     .concat(tableText(row), got === undefined ? "" : ` (got ${got})`);
+}
+
+/** A mask as `@autometa/http` writes it in a value's place: `‹masked›`, or the name of a declared secret. */
+const MASK = /‹[^‹›]*›/u;
+
+/**
+ * What a row says of values it keeps back. A withheld record either shows a mask where a value was, or holds no value
+ * at all.
+ */
+export function keptBack(row: AssertionRow): "values masked" | "values withheld" | undefined {
+  if (!row.withheld) {
+    return undefined;
+  }
+  const held = [row.expected, row.compared?.actual, row.failure?.expected, row.failure?.actual];
+  return MASK.test(JSON.stringify(held)) ? "values masked" : "values withheld";
 }
 
 /** How many assertions the rows stand for. */
