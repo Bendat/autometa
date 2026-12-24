@@ -25,7 +25,7 @@ export interface GuardedRequest {
 export type RequestGuard = (request: GuardedRequest) => void;
 
 /** Marks what a guard threw, so the client hands it on as it is. A symbol, as the transport may be another copy's. */
-const REFUSED = Symbol.for("@autometa/http/request-guard/refused");
+const REFUSED = Symbol.for("@autometa/http/refused-request");
 
 /** Whether `error` is a guard's refusal, thrown from a transport before a hop was sent. */
 export function isRefusedRequest(error: unknown): boolean {

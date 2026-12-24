@@ -15,7 +15,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 import { DiagnosticError } from "@autometa/errors";
 import { installRequestGuard } from "@autometa/http/internal";
-import { getGlobalDispatcher, type Dispatcher } from "undici";
+import { getGlobalDispatcher, setGlobalDispatcher, type Dispatcher } from "undici";
 
 /** A request went to an origin `perf.targets` does not list. Exit code 2: the config, not the target, is what to change. */
 export const AM3601 = "AM3601";
@@ -69,11 +69,6 @@ export interface TargetGuard {
   uninstall(): void;
 }
 
-/** Where Node's `fetch`, and undici's, look up the dispatcher they send with: `.2` is undici 8's. */
-const GLOBAL_DISPATCHERS = [Symbol.for("undici.globalDispatcher.1"), Symbol.for("undici.globalDispatcher.2")];
-
-const globals = globalThis as unknown as Record<symbol, Dispatcher | undefined>;
-
 /**
  * Asks `check` before every dispatch of a dispatcher, which `fetch` makes once for each hop of a redirect. What it is
  * asked to send is handed on untouched, so it works whichever version of undici the dispatcher and the caller are.
@@ -94,21 +89,17 @@ function dispatcherGuard(check: (options: Dispatcher.DispatchOptions) => void) {
   };
   return {
     guard,
-    /** Guards the global dispatcher there is now; one set since the last call is guarded too. */
+    /**
+     * Guards the global dispatcher there is now, the one Node's `fetch` sends with as well as undici's; one set since
+     * the last call is guarded too.
+     */
     install: (): void => {
-      // Importing undici has made one: asked for here, so that none appears later, unguarded.
-      getGlobalDispatcher();
-      for (const key of GLOBAL_DISPATCHERS) {
-        const current = globals[key];
-        if (current !== undefined) globals[key] = guard(current);
-      }
+      const current = getGlobalDispatcher();
+      if (!guarded.has(current)) setGlobalDispatcher(guard(current));
     },
     uninstall: (): void => {
-      for (const key of GLOBAL_DISPATCHERS) {
-        const current = globals[key];
-        const own = current === undefined ? undefined : guarded.get(current);
-        if (own !== undefined) globals[key] = own;
-      }
+      const own = guarded.get(getGlobalDispatcher());
+      if (own !== undefined) setGlobalDispatcher(own);
     },
   };
 }
