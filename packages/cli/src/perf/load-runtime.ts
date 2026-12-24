@@ -153,7 +153,13 @@ export interface LoadRuntime {
   iterate(scenario: LoadScenario, start: IterationStart, during?: () => void): Promise<IterationResult>;
 }
 
-export function createLoadRuntime(): LoadRuntime {
+export interface LoadRuntimeOptions {
+  /** `"all"` records the assertions of warm-up and timed iterations too (`perf.assertionRecords`). */
+  readonly assertionRecords?: "smoke" | "all";
+}
+
+export function createLoadRuntime(options: LoadRuntimeOptions = {}): LoadRuntime {
+  const recordsAll = options.assertionRecords === "all";
   const root: SuiteNode = { heading: { title: "(root)" }, beforeAll: [], afterAll: [], suites: [] };
   const scenarios: LoadScenario[] = [];
   const failures: LoadFailure[] = [];
@@ -323,8 +329,9 @@ export function createLoadRuntime(): LoadRuntime {
           const user = virtualUserId(start);
           // Only the smoke pass records its assertions, for its report: a record finds where its assertion was
           // written, which over a load would cost more than the step it is in. Warm-up runs as the load does.
+          // A load asked to record them all pays that.
           const run = () => runAsVirtualUser(user, scenario.body);
-          await (user === SMOKE_USER_ID ? run() : unrecorded(run));
+          await (recordsAll || user === SMOKE_USER_ID ? run() : unrecorded(run));
         } catch (thrown) {
           threw = true;
           error = thrown;

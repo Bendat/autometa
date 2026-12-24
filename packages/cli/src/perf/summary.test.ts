@@ -1,8 +1,9 @@
-import type { LoadSummaryRecord, LoadThresholdOutcome } from "@autometa/messages";
+import { LOAD_SUMMARY_SCHEMA, type LoadSummaryRecord, type LoadThresholdOutcome } from "@autometa/messages";
+import { validateRecord } from "@autometa/messages/testing";
 import { describe, expect, it } from "vitest";
 
 import { HISTOGRAM_SCALE, LatencyHistogram } from "./histogram";
-import { compactHistogram } from "./load-summary";
+import { compactHistogram, loadSummaryOf } from "./load-summary";
 import { formatMs, summaryLines } from "./summary";
 
 const histogram = (...values: number[]) => {
@@ -312,5 +313,32 @@ describe("the load summary's examples (PF31)", () => {
     expect(summaryLines(ran, record, false).filter((line) => line.includes("Example:"))[0]).toBe(
       "    Example: worker 2, VU 3, 33.0 ms · write the report with --format messages:<path> to open it"
     );
+  });
+
+  it("says when every iteration kept its assertion records, and nothing when only the smoke pass did", () => {
+    const ran = {
+      kind: "ran" as const,
+      wallMs: 10_000,
+      iterations: 100,
+      seed: 1,
+      stopped: false,
+      groups: [],
+      figures: { scenarios: [], steps: [], operations: [], errors: {}, unattributed: 0 },
+    };
+    const sentence = "Assertion records were kept in every iteration: latencies include their cost.";
+    const record = loadSummaryOf({
+      environment: "load",
+      targets: ["http://127.0.0.1:4000"],
+      outcome: ran,
+      weights: new Map(),
+      groups: [{ name: "default", model: { kind: "closed", vus: 1, iterations: 1 }, startAtMs: 0, warmUpMs: 0, scenarios: [] }],
+      thresholds: [],
+      assertionRecords: "all",
+    });
+    expect(record.assertionRecords).toBe("all");
+    expect(validateRecord(LOAD_SUMMARY_SCHEMA, record)).toEqual([]);
+    expect(summaryLines(ran, record)).toContain(sentence);
+    const { assertionRecords: _left, ...without } = record;
+    expect(summaryLines(ran, without)).not.toContain(sentence);
   });
 });

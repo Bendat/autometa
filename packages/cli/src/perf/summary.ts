@@ -4,7 +4,7 @@
  * where they go.
  */
 import type { LoadSummaryRecord } from "@autometa/messages";
-import { exampleLine, scenarioExample } from "@autometa/messages/internal";
+import { assertionRecordsText, exampleLine, scenarioExample } from "@autometa/messages/internal";
 
 import { formatMs } from "./format-ms";
 import { generatorLines } from "./generator-health";
@@ -35,6 +35,8 @@ export function summaryLines(
     `${outcome.iterations} iterations in ${formatMs(outcome.wallMs)}, ${rate.toFixed(1)} a second (seed ${outcome.seed})`,
   ];
   if (outcome.generator) lines.push(...generatorLines(outcome.generator));
+  const recorded = record ? assertionRecordsText(record) : undefined;
+  if (recorded !== undefined) lines.push(recorded);
   if (outcome.stopped) {
     lines.push("The load was stopped before it ran its course: these figures cover what ran.");
   }

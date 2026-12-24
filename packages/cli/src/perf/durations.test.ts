@@ -75,6 +75,7 @@ const NOT_DURATIONS = [
   "groups.*.model.stages.[].target",
   "groups.*.model.maxVus",
   "transport",
+  "assertionRecords",
   "workers",
   "limits.vus",
   "limits.rate",

@@ -97,6 +97,8 @@ export interface PerfCommandOptions extends ModelOverrides {
    * the model, picking with the seed plus its place (the first worker with the seed itself).
    */
   readonly workers?: number;
+  /** `--record-assertions`: every iteration records its assertions, whatever `perf.assertionRecords` says. */
+  readonly recordAssertions?: boolean;
   /** `--dry-run`: print what the load would run, and run nothing. */
   readonly dryRun?: boolean;
   /**
@@ -197,7 +199,9 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
     groups: options.groups,
     modules: options.modules,
   });
-  const load = createLoadRuntime();
+  // The flag wins over config. Only `"all"` is carried on: the default goes unsaid.
+  const recording = options.recordAssertions || perf.assertionRecords === "all" ? { assertionRecords: "all" as const } : {};
+  const load = createLoadRuntime(recording);
   const registered = await registerFeatures({
     cwd,
     projectRoot,
@@ -401,6 +405,7 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
                   cwd,
                   configPath: filePath,
                   environment,
+                  ...recording,
                   ...(options.tags !== undefined ? { tags: options.tags } : {}),
                   ...(options.groups ? { groups: options.groups } : {}),
                   ...(options.modules ? { modules: options.modules } : {}),
@@ -483,6 +488,7 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
       thresholds: results,
       periods,
       workers,
+      ...recording,
       ...(lostWorker
         ? { stoppedBy: { worker: lostWorker.worker, error: redact(lostWorker.error.message) } }
         : stoppedBy
@@ -664,6 +670,7 @@ export function registerPerfCommand(program: Command): Command {
     .option("--iterations <n>", "A closed model's iterations for each virtual user", positiveInteger("--iterations"))
     .option("--seed <n>", "The seed the mix is picked with (default 1)", nonNegativeInteger)
     .option("--workers <n>", "How many processes carry the load, each with its share of the model (default 1)", positiveInteger("--workers"))
+    .option("--record-assertions", "Record the assertions of every iteration, not the smoke pass's alone: latencies include the cost")
     .option(
       "--format <format>",
       "json:<path> writes the load-summary record alone; messages[:path] the Messages stream (default reports/run.ndjson). " +
@@ -688,6 +695,7 @@ export function registerPerfCommand(program: Command): Command {
           seed?: number;
           workers?: number;
           format?: string[];
+          recordAssertions?: boolean;
           dryRun?: boolean;
         }
       ) => {
@@ -706,6 +714,7 @@ export function registerPerfCommand(program: Command): Command {
             ...(flags.seed !== undefined ? { seed: flags.seed } : {}),
             ...(flags.workers !== undefined ? { workers: flags.workers } : {}),
             ...(flags.format && flags.format.length > 0 ? { formats: flags.format } : {}),
+            ...(flags.recordAssertions ? { recordAssertions: true } : {}),
             ...(flags.dryRun ? { dryRun: true } : {}),
           });
           process.exitCode = exitCode;

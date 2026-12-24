@@ -552,6 +552,7 @@ const PerfObjectSchema = z.object({
   groups: z.record(z.string().min(1, "a group needs a name"), PerfGroupSchema).optional(),
   warmUp: PerfDurationSchema.optional(),
   transport: z.enum(["undici", "fetch"]).optional(),
+  assertionRecords: z.enum(["smoke", "all"]).optional(),
   workers: z.number().int().positive().optional(),
   limits: PerfLimitsSchema.optional(),
   periods: z.record(z.string().min(1, "a period needs a name"), PerfPeriodSchema).optional(),

@@ -488,6 +488,7 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
         },
       },
     },
+    assertionRecords: { const: "all" },
     stoppedBy: {
       oneOf: [
         {

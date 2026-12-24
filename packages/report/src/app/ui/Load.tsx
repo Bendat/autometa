@@ -2,6 +2,7 @@
 // figures, flags and words are worked out in `../load-summary.ts`; this file only draws them. A load with nothing
 // wrong says so in one line and keeps everything else closed.
 import {
+  assertionRecordsText,
   generatorBottleneckText,
   groupText,
   mainProcessLagText,
@@ -1383,6 +1384,7 @@ function Details({ record }: { record: LoadSummaryRecord }) {
         {record.generator?.mainProcess?.overloaded && (
           <p class="ld-lag t-pending">{mainProcessLagText(record.generator.mainProcess)}</p>
         )}
+        {record.assertionRecords && <p class="ld-lag note">{assertionRecordsText(record)}</p>}
         {record.thresholds.length > 0 && (
           <Disclosure title="All thresholds" summary={count(record.thresholds.length)}>
             <ThresholdTable record={record} />

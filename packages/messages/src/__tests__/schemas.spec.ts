@@ -297,6 +297,14 @@ describe("record schemas", () => {
     );
   });
 
+  it('accepts a load that kept assertion records in every iteration, and no other word for it', () => {
+    const schema = RECORD_SCHEMAS[LOAD_SUMMARY_MEDIA_TYPE]!;
+    expect(validateRecord(schema, { ...LOAD_SUMMARY, assertionRecords: "all" })).toEqual([]);
+    for (const assertionRecords of ["smoke", true, "every"]) {
+      expect(validateRecord(schema, { ...LOAD_SUMMARY, assertionRecords }), String(assertionRecords)).not.toEqual([]);
+    }
+  });
+
   it("accepts how far the main process of a load with workers fell behind, and refuses a part of it or a wrong one", () => {
     const schema = RECORD_SCHEMAS[LOAD_SUMMARY_MEDIA_TYPE]!;
     const mainProcess = { loopDelayP99Ms: 84.2, overloadedWindows: 6, overloaded: true };

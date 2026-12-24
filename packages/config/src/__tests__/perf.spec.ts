@@ -170,6 +170,16 @@ describe("an environment's perf block", () => {
     );
   });
 
+  it('takes assertionRecords "smoke" or "all", and refuses another value', () => {
+    for (const assertionRecords of ["smoke", "all"]) {
+      const perf = { ...load, assertionRecords };
+      const config = defineConfig({ default: base, environments: { load: { perf: perf as never } } });
+      expect(config.resolve({ environment: "load" }).config.perf).toEqual(perf);
+      expect(findUnknownConfigKeys({ default: base, environments: { load: { perf } } })).toEqual([]);
+    }
+    expect(refusal({ ...load, assertionRecords: "every" })).toContain("Invalid enum value. Expected 'smoke' | 'all', received 'every'");
+  });
+
   it("refuses a duration that is not one", () => {
     expect(refusal({ ...load, warmUp: "soon" })).toContain(`AM1007: "soon" is not a duration: ${GRAMMAR}`);
   });

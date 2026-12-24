@@ -1375,3 +1375,20 @@ describe("which of a load's processes fell behind (PF25)", () => {
     expect(text(document)).toContain(lag);
   });
 });
+
+describe("a load that kept assertion records in every iteration", () => {
+  const sentence = "Assertion records were kept in every iteration: latencies include their cost.";
+
+  it("says so in Run details alone", async () => {
+    const document = await open(cafeLoad({ assertionRecords: "all" }));
+    expect(text(document)).not.toContain(sentence);
+    await press(document, "Run details");
+    expect(section(document, "Run details")?.textContent).toContain(sentence);
+  });
+
+  it("says nothing of them for a load that kept the smoke pass's alone", async () => {
+    const document = await open(cafeLoad());
+    await press(document, "Run details");
+    expect(text(document)).not.toContain("Assertion records");
+  });
+});

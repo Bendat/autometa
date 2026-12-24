@@ -15,7 +15,7 @@ import type { OpenModelSummary } from "./driver";
 import type { GroupSpan, LoadModel } from "./run-load";
 import type { SeriesSecond } from "./series";
 
-export const PERF_PROTOCOL_VERSION = 8;
+export const PERF_PROTOCOL_VERSION = 9;
 
 /** The environment variable that makes the worker entry a load's worker. */
 export const PERF_WORKER_ENV_VAR = "AUTOMETA_PERF_WORKER";
@@ -47,6 +47,8 @@ export interface LoadWorkerInit {
   readonly featureFiles: readonly string[];
   /** The main process's bundle, which the worker imports instead of compiling the project again. */
   readonly bundle?: RunBundle;
+  /** Every iteration records its assertions, by `perf.assertionRecords` or `--record-assertions`. */
+  readonly assertionRecords?: "all";
   /** The scenarios of the load by identity (`loadScenarioId`), and their weights: the worker finds the same ones. */
   readonly mix: readonly { readonly scenario: string; readonly weight: number }[];
   /** The worker's share of the model, and how long after the start its schedule starts; absent with `loadGroups`. */

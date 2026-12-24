@@ -6,6 +6,7 @@ import {
   duration,
   generatorBottleneckText,
   mainProcessLagText,
+  assertionRecordsText,
   groupRunText,
   groupText,
   modelLength,
@@ -495,5 +496,14 @@ describe("what is said of a load's own processes falling behind", () => {
     expect(mainProcessLagText({ loopDelayP99Ms: 84 })).toBe(
       "The main process fell behind merging the workers' figures (loop delay p99 84 ms); the live line and the stop checks may lag."
     );
+  });
+});
+
+describe("what is said of a load that kept assertion records", () => {
+  it("says it of every iteration, and nothing of a load that kept the smoke pass's alone", () => {
+    expect(assertionRecordsText({ assertionRecords: "all" })).toBe(
+      "Assertion records were kept in every iteration: latencies include their cost."
+    );
+    expect(assertionRecordsText({})).toBeUndefined();
   });
 });

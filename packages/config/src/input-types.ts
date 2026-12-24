@@ -1158,6 +1158,19 @@ export interface PerfInput {
    */
   transport?: "undici" | "fetch" | undefined;
   /**
+   * Which iterations record their assertions, so that an example can list what each step asserted: `"smoke"`, the
+   * untimed iteration of each scenario alone, or `"all"`, every iteration, for debugging. Recording costs CPU an
+   * iteration, and latencies include it. `--record-assertions` sets `"all"` for one run. Default: `"smoke"`.
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, iterations: 20 }, assertionRecords: "all" } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  assertionRecords?: "smoke" | "all" | undefined;
+  /**
    * How many processes carry the load, each with its share of the model (D-214). `--workers` overrides it. No more than
    * the load's virtual users. Default: `1`, the process that runs the command.
    *

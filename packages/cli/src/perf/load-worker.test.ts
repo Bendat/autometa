@@ -110,8 +110,8 @@ describe("a load's worker", () => {
       onMessage: (handler) => void (receive = handler),
       onClose: () => undefined,
     });
-    receive({ type: "load", version: 7, init: {} as never });
+    receive({ type: "load", version: 8, init: {} as never });
     expect(await exited).toBe(1);
-    expect(sent).toMatchObject([{ type: "failed", error: { message: expect.stringContaining("speaks protocol 8") } }]);
+    expect(sent).toMatchObject([{ type: "failed", error: { message: expect.stringContaining("speaks protocol 9") } }]);
   });
 });

@@ -82,7 +82,8 @@ export function runLoadWorker(channel: LoadWorkerChannel): void {
     }
     registerLoadSecrets(executorConfig, filePath, resolved.environment);
     const projectRoot = resolveProjectRoot(filePath);
-    const load = createLoadRuntime();
+    // The main process's answer, not this config's: `--record-assertions` is known only there.
+    const load = createLoadRuntime(init.assertionRecords ? { assertionRecords: init.assertionRecords } : {});
     const registered = await registerFeatures({
       cwd: init.cwd,
       projectRoot,

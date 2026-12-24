@@ -466,3 +466,9 @@ export const generatorBottleneckText = ({ loopDelayP99Ms, overloadedWindows }: P
 /** Of the main process of a load with workers: it runs no iteration, so no latency holds its delay. */
 export const mainProcessLagText = ({ loopDelayP99Ms }: Pick<NonNullable<Generator["mainProcess"]>, "loopDelayP99Ms">): string =>
   `The main process fell behind merging the workers' figures (loop delay p99 ${duration(loopDelayP99Ms)}); the live line and the stop checks may lag.`;
+
+// ---- assertion records kept under load ----------------------------------------------------------------
+
+/** Said of a load that recorded every iteration's assertions, so its latencies are read as holding that cost. */
+export const assertionRecordsText = ({ assertionRecords }: Pick<LoadSummaryRecord, "assertionRecords">): string | undefined =>
+  assertionRecords === "all" ? "Assertion records were kept in every iteration: latencies include their cost." : undefined;

@@ -636,6 +636,11 @@ export interface LoadSummaryRecord {
       readonly overloaded: boolean;
     };
   };
+  /**
+   * Every iteration recorded its assertions, not the smoke pass's alone (`perf.assertionRecords`), so the latencies
+   * include the cost. Absent by default.
+   */
+  readonly assertionRecords?: "all";
   /** What stopped the load: a `stopOnFail` threshold, a worker that ended early, or the duration limit. */
   readonly stoppedBy?: LoadStop;
   /** The tear-downs that failed after the load: its figures are whole. Absent when every one passed, never empty. */

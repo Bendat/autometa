@@ -36,4 +36,22 @@ describe("the load runtime's assertion records", () => {
     expect(seen).toEqual([false, true, true, true]);
     expect(quiet.calls).toBe(3);
   });
+
+  it('are kept in every iteration when the load records "all"', async () => {
+    quiet.calls = 0;
+    const load = createLoadRuntime({ assertionRecords: "all" });
+    const seen: boolean[] = [];
+    load.runtime.suite("Feature: Ordering", () => {
+      load.runtime.test("Order a drink", () => {
+        seen.push(quiet.inside.getStore() === true);
+      });
+    });
+    const [scenario] = [...load.scenarios()] as [LoadScenario];
+    await load.iterate(scenario, { vu: 0, timed: false });
+    await load.iterate(scenario, { vu: 1, timed: false });
+    await load.iterate(scenario, { vu: 1, timed: true });
+    await load.iterate(scenario, { vu: 2, timed: true, group: "browsers" });
+    expect(seen).toEqual([false, false, false, false]);
+    expect(quiet.calls).toBe(0);
+  });
 });

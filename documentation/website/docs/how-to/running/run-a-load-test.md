@@ -363,6 +363,26 @@ Every iteration is listed once: a failed one that is also among the slowest is s
 
 An example shows its steps and hooks, their times, attachments and errors, but not the list of what each step asserted: only the smoke pass records its assertions. Finding where an assertion was written costs more, over a load, than many steps take, so warm-up and the load itself leave the records out. A failed assertion's error still names what failed.
 
+For debugging, every iteration can record. Set `assertionRecords: "all"` in the environment's `perf`, or pass `--record-assertions` to record them for one run:
+
+```ts title="autometa.config.ts"
+environments: {
+  load: {
+    perf: {
+      targets: ["http://127.0.0.1:4000"],
+      model: { kind: "closed", vus: 2, iterations: 20 },
+      assertionRecords: "all",
+    },
+  },
+},
+```
+
+```bash
+pnpm exec autometa perf -e load --record-assertions
+```
+
+The examples then list what each step asserted. It costs CPU an iteration, and the latencies include it: the terminal summary and the report's Run details say so.
+
 Nothing to set: every load keeps them. The terminal summary names one under each scenario that failed, or whose bound did, on the scenario, one of its steps or one of its calls:
 
 ```text

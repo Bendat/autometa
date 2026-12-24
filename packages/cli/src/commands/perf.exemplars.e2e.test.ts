@@ -10,11 +10,12 @@ import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { LOAD_SUMMARY_SCHEMA, type LoadExemplar, type LoadSummaryRecord } from "@autometa/messages";
+import { ASSERTION_MEDIA_TYPE, LOAD_SUMMARY_SCHEMA, type LoadExemplar, type LoadSummaryRecord } from "@autometa/messages";
 import { validateRecord } from "@autometa/messages/testing";
+import { Command } from "commander";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { runPerf } from "./perf";
+import { registerPerfCommand, runPerf } from "./perf";
 
 const packageDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const workRoot = join(packageDir, ".conformance", "perf-exemplars");
@@ -29,7 +30,7 @@ const LOYALTY_PIN = "loyalty-pin-4420";
 const LOYALTY_CARD = "loyalty-card-9915";
 
 /** The café: every fifth order is refused with a 503, and every order's answer names its loyalty card. */
-const startCafe = async (): Promise<{ server: Server; url: string }> => {
+const startCafe = async (): Promise<{ server: Server; url: string; reset: () => void }> => {
   let orders = 0;
   const server = createServer((request, response) => {
     orders += 1;
@@ -38,7 +39,10 @@ const startCafe = async (): Promise<{ server: Server; url: string }> => {
     response.end(JSON.stringify({ id: `order-${orders}`, loyaltyCard: LOYALTY_CARD }));
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  return { server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+  const reset = (): void => {
+    orders = 0;
+  };
+  return { server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, reset };
 };
 
 const suite = `import { defineSuite, httpClient } from "@autometa/autometa";
@@ -98,10 +102,17 @@ describe("a load's exemplars", () => {
     rmSync(workRoot, { recursive: true, force: true });
   });
   beforeEach(() => {
+    // Each test counts its orders from the first, so its smoke iteration is never the one refused.
+    cafe.reset();
     dir = join(workRoot, `project-${++counter}`);
     process.env.AUTOMETA_CACHE_DIR = join(dir, ".cache");
     process.env[CAFE_URL_VARIABLE] = cafe.url;
     process.env[TILL_CODE_VARIABLE] = TILL_CODE;
+    config();
+  });
+
+  /** The project, with what the load environment's `perf` adds. */
+  const config = (extra = "") => {
     write(dir, {
       "autometa.config.ts": `import { defineConfig } from "@autometa/config";
 export default defineConfig({
@@ -111,7 +122,7 @@ export default defineConfig({
     reporting: { redact: ["${TILL_CODE_VARIABLE}"] },
   },
   environments: {
-    load: { perf: { targets: [process.env.PERF_TEST_CAFE as string], model: { kind: "closed", vus: 2, iterations: 20 } } },
+    load: { perf: { targets: [process.env.PERF_TEST_CAFE as string], model: { kind: "closed", vus: 2, iterations: 20 }${extra} } },
   },
 });
 `,
@@ -124,11 +135,78 @@ export default defineConfig({
     Then I collect the receipt
 `,
     });
-  });
+  };
   afterEach(() => {
     delete process.env.AUTOMETA_CACHE_DIR;
     delete process.env[CAFE_URL_VARIABLE];
     delete process.env[TILL_CODE_VARIABLE];
+  });
+
+  const assertionsOf = (record: LoadSummaryRecord) =>
+    (record.exemplars ?? [])
+      .flatMap((exemplar) => itemsOf(exemplar))
+      .flatMap((item) => item.attachments.filter((attachment) => attachment.mediaType === ASSERTION_MEDIA_TYPE));
+  const recordOf = () => JSON.parse(readFileSync(join(dir, "reports", "load.json"), "utf8")) as LoadSummaryRecord;
+
+  it.each([1, 2])("list no assertions by default, with %i worker(s)", { timeout: 180_000 }, async (workers) => {
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const summary: string[] = [];
+    await runPerf({
+      cwd: dir,
+      environment: "load",
+      workers,
+      formats: ["json:reports/load.json"],
+      write: (line) => summary.push(line),
+      live: () => undefined,
+      interrupt: new AbortController().signal,
+    });
+    vi.restoreAllMocks();
+    const record = recordOf();
+    expect(record.exemplars?.length).toBeGreaterThan(0);
+    expect(assertionsOf(record)).toEqual([]);
+    expect(record).not.toHaveProperty("assertionRecords");
+    expect(summary.join("\n")).not.toContain("Assertion records");
+  });
+
+  it.each([1, 2])(
+    "list what each step asserted with --record-assertions, over a config that says smoke, with %i worker(s)",
+    { timeout: 180_000 },
+    async (workers) => {
+      config(', assertionRecords: "smoke"');
+      const printed = vi.spyOn(console, "log").mockImplementation(() => undefined);
+      vi.spyOn(process, "cwd").mockReturnValue(dir);
+      const exitCode = process.exitCode;
+      await registerPerfCommand(new Command()).parent?.parseAsync(
+        ["perf", "-e", "load", "--workers", String(workers), "--format", "json:reports/load.json", "--record-assertions"],
+        { from: "user" }
+      );
+      process.exitCode = exitCode;
+      const summary = printed.mock.calls.map(([line]) => String(line));
+      vi.restoreAllMocks();
+      const record = recordOf();
+      expect(record.assertionRecords).toBe("all");
+      expect(validateRecord(LOAD_SUMMARY_SCHEMA, record)).toEqual([]);
+      expect(assertionsOf(record).length).toBeGreaterThan(0);
+      expect(new Set(record.exemplars?.map((exemplar) => exemplar.worker)).size).toBe(workers);
+      expect(summary).toContain("Assertion records were kept in every iteration: latencies include their cost.");
+    }
+  );
+
+  it('list them with perf.assertionRecords "all"', { timeout: 180_000 }, async () => {
+    config(', assertionRecords: "all"');
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    await runPerf({
+      cwd: dir,
+      environment: "load",
+      formats: ["json:reports/load.json"],
+      write: () => undefined,
+      live: () => undefined,
+      interrupt: new AbortController().signal,
+    });
+    vi.restoreAllMocks();
+    const record = recordOf();
+    expect(record.assertionRecords).toBe("all");
+    expect(assertionsOf(record).length).toBeGreaterThan(0);
   });
 
   const secrets = [TILL_CODE, LOYALTY_PIN, LOYALTY_CARD];

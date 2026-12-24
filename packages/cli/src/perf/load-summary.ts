@@ -37,6 +37,8 @@ export interface LoadSummaryInput {
   readonly thresholds: readonly ThresholdResult[];
   /** How many processes carried the load. Default: 1. */
   readonly workers?: number;
+  /** Set when every iteration recorded its assertions. Default: the smoke pass alone, which the record does not say. */
+  readonly assertionRecords?: "all";
   /**
    * The load's groups (PF52), in the order config declares them: a load with one model is one, named `default`. Their
    * spans are the outcome's. A scenario's share is of its group's weights.
@@ -314,6 +316,7 @@ export function loadSummaryOf(input: LoadSummaryInput): LoadSummaryRecord {
     targets: [...input.targets],
     seed: outcome.seed,
     workers: input.workers ?? 1,
+    ...(input.assertionRecords ? { assertionRecords: input.assertionRecords } : {}),
     groups,
     wallMs: outcome.wallMs,
     iterations: outcome.iterations,
