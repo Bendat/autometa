@@ -2,7 +2,7 @@
  * `@autometa/http/undici`: an `HTTPTransport` over undici's `request()` on keep-alive connections (D-210). It is the
  * fetch transport with undici underneath: redirects, masking, the ledger and the request guard behave the same, and
  * a failed connection rejects as `fetch` does (`TypeError: fetch failed`, the cause carrying the code), so a
- * transport error reads the same on either. Performance mode uses it by default: it takes about a third of the CPU a
+ * transport error reads the same on either. Performance mode uses it by default: it takes about half the CPU a
  * request that `fetch` does (Q-201).
  *
  * `undici` is an optional peer dependency of `@autometa/http`: install it to use this subpath.

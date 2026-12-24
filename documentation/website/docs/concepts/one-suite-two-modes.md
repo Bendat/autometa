@@ -170,7 +170,7 @@ A load generator is a program on a machine, and it can run out before the servic
 
 ### What one process drives
 
-Virtual users are not threads or processes: one process runs them all on one event loop. A user waiting on the network costs little, so one process carries many. What costs is the work around each request: your step code, your fixtures, the HTTP client and the measuring. How far that goes depends on the suite and the machine. To cut the client's share, a load sends with the [undici transport](../reference/api/http-client.md#transports) unless told otherwise, which takes about a third of the CPU a request that `fetch` does.
+Virtual users are not threads or processes: one process runs them all on one event loop. A user waiting on the network costs little, so one process carries many. What costs is the work around each request: your step code, your fixtures, the HTTP client and the measuring. How far that goes depends on the suite and the machine. To cut the client's share, a load sends with the [undici transport](../reference/api/http-client.md#transports) unless told otherwise, which takes about half the CPU a request that `fetch` does.
 
 ### What Autometa watches
 

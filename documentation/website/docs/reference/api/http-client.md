@@ -1360,7 +1360,7 @@ The `signal` of the client, `abortSignal` and a per-call `signal` still abort a 
 
 The Fetch transport is the default: `HTTP.create()` uses it. A transport is an object with a `send` method (`HTTPTransport`, exported from `@autometa/http`), so a client can take another one.
 
-The undici transport is the other one that ships. It sends with undici's `request()` on keep-alive connections, about a third of the CPU a request that `fetch` takes, which matters when many requests run at once, as in a [load test](../../how-to/running/run-a-load-test.md). It is the fetch transport with undici underneath: redirects, masking, the exchange ledger and timeouts behave the same, and a request that fails rejects as `fetch` does, so an [`HTTPTransportError`](#when-no-response-arrives-httptransporterror) reads the same on either. Install `undici` (an optional peer dependency) to use it, and close it when you are done with it:
+The undici transport is the other one that ships. It sends with undici's `request()` on keep-alive connections, about half the CPU a request that `fetch` takes, which matters when many requests run at once, as in a [load test](../../how-to/running/run-a-load-test.md). It is the fetch transport with undici underneath: redirects, masking, the exchange ledger and timeouts behave the same, and a request that fails rejects as `fetch` does, so an [`HTTPTransportError`](#when-no-response-arrives-httptransporterror) reads the same on either. Install `undici` (an optional peer dependency) to use it, and close it when you are done with it:
 
 ```ts title="src/world.ts"
 import { HTTP } from "@autometa/autometa";

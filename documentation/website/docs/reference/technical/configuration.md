@@ -564,7 +564,7 @@ export default defineConfig({
 | `perf.groups.<name>.warmUp` | How long the group runs its model unmeasured, from its start. Default: `perf.warmUp`. |
 | `perf.warmUp` | How long the load runs unmeasured after the smoke iterations; with `groups`, each group's `warmUp` when it sets none. Default `0`. |
 | `perf.workers` | How many processes carry the load, each with its share of the model; see [Carry more users with workers](../../how-to/running/run-a-load-test.md#carry-more-users-with-workers). A whole number, no more than the load's virtual users. `--workers` overrides it. Default `1`. |
-| `perf.transport` | What a client created without a transport sends with during the load: `"undici"`, the [undici transport](../api/http-client.md#transports), about a third of the CPU a request, or `"fetch"`, as functional runs send. A client given its own transport keeps it, and the load's header names the transport. Default `"undici"`. |
+| `perf.transport` | What a client created without a transport sends with during the load: `"undici"`, the [undici transport](../api/http-client.md#transports), about half the CPU a request, or `"fetch"`, as functional runs send. A client given its own transport keeps it, and the load's header names the transport. Default `"undici"`. |
 | `perf.limits` | Ceilings on what the load may ask for; asking for more is a usage error until the ceiling is raised here, so a typo cannot become a flood. |
 | `perf.limits.vus` | The most virtual users. Default 100. |
 | `perf.limits.rate` | The highest arrival rate a second. Default 200. |
