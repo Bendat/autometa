@@ -169,13 +169,53 @@ A scenario's latency runs from when its iteration was due, not from when it bega
 
 Under the scenarios come the steps of each, then the HTTP calls, grouped by operation when the client has a spec and by step otherwise, then the errors, each with how often it happened.
 
+## Set thresholds
+
+A load passes or fails on its thresholds: bounds on the run, a scenario, a step or an HTTP call. Declare them in the environment's `perf` block:
+
+```ts
+environments: {
+  load: {
+    perf: {
+      targets: ["http://127.0.0.1:4000"],
+      model: { kind: "closed", vus: 10, iterations: 50 },
+      thresholds: {
+        run: { errorRate: "< 1%", rate: ">= 50" },
+        scenarios: { "Ordering › Order a drink": { p95: "< 300ms" } },
+        steps: { "I order an {word}": { p99: "< 500ms" } },
+        operations: { createOrder: { errorRate: "< 0.5%" } },
+      },
+    },
+  },
+},
+```
+
+- A scenario is named as the summary shows it, with its feature: `"Ordering › Order a drink"`.
+- A step is named by its definition's expression, so a bound holds wherever the step is used and whatever its arguments.
+- An operation is named by its `operationId` when the client has a spec, else by method and path template, else by the step and method, as the summary's HTTP section lists it.
+
+With no thresholds, the run's error rate must stay below 1%. After the figures, the command prints each threshold with what was measured:
+
+```text
+Thresholds
+  ✓ run errorRate < 1%  (0.4%)
+  ✓ run rate >= 50  (81.7 a second)
+  ✗ scenario "Ordering › Order a drink" p95 < 300ms  (318 ms)
+  ✓ step "I order an {word}" p99 < 500ms  (164 ms)
+  ✓ operation "createOrder" errorRate < 0.5%  (0.3%)
+1 of 5 thresholds failed.
+```
+
+A failed threshold makes the command exit with `8`, so a CI job fails on it. A scenario or step that the load does not have is refused before the load starts ([AM3606](../../reference/technical/error-codes.md#am3606)). The metrics and their units are in the [configuration reference](../../reference/technical/configuration.md#perf).
+
 ## Exit codes
 
 | Code | When |
 | --- | --- |
-| 0 | The load ran its course. |
+| 0 | The load ran its course and met its thresholds. |
 | 1 | A scenario failed its untimed run, or a feature could not be loaded: the load did not start. |
-| 2 | The command could not run as asked: no `perf` in the environment ([AM3603](../../reference/technical/error-codes.md#am3603)), nothing tagged ([AM3605](../../reference/technical/error-codes.md#am3605)), a limit ([AM3602](../../reference/technical/error-codes.md#am3602)), or a request outside the targets ([AM3601](../../reference/technical/error-codes.md#am3601)). |
+| 2 | The command could not run as asked: no `perf` in the environment ([AM3603](../../reference/technical/error-codes.md#am3603)), nothing tagged ([AM3605](../../reference/technical/error-codes.md#am3605)), a limit ([AM3602](../../reference/technical/error-codes.md#am3602)), a threshold on something the load has not ([AM3606](../../reference/technical/error-codes.md#am3606)), or a request outside the targets ([AM3601](../../reference/technical/error-codes.md#am3601)). |
+| 8 | A threshold failed. |
 | 130 | Stopped with Ctrl-C. The figures so far are printed. |
 
 The whole command is in the [CLI reference](../../reference/technical/cli.md#autometa-perf).

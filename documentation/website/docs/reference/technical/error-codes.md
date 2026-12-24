@@ -307,6 +307,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM3603`](#am3603) | error | `@autometa/cli` | emitted |
 | [`AM3604`](#am3604) | error | `@autometa/project`, `@autometa/cli` | emitted |
 | [`AM3605`](#am3605) | error | `@autometa/cli` | emitted |
+| [`AM3606`](#am3606) | error | `@autometa/cli` | emitted |
 | [`AM4101`](#am4101) | error | `@autometa/http` | emitted |
 | [`AM4102`](#am4102) | error | `@autometa/http` | emitted |
 | [`AM4103`](#am4103) | error | `@autometa/http` | retired |
@@ -4580,6 +4581,25 @@ AM3605: No scenario is in the load. Tag the scenarios to run under load @perf, o
 **Triggered by.** A suite with no `@perf` tags yet, paths or `-g`/`-m` that leave out the tagged features, or a `--tags` expression that excludes them.
 
 **Fix.** Tag the scenarios to load, or widen the paths and the expression.
+
+### `AM3606` {#am3606}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2.
+
+**Meaning.** `perf.thresholds.scenarios` names a scenario that is not in the load, or `perf.thresholds.steps` names an expression that no step definition of the load's features has. The load does not start: a name that does not match would only fail at the end of a long load. A bound on an operation is not checked here, since an operation is known only once it is called; one no call reached fails at the end.
+
+**Emitted by.** `@autometa/cli` (`packages/cli/src/perf/thresholds.ts`).
+
+**Message.**
+
+```text
+AM3606: perf.thresholds.scenarios names "Ordering › Order drinks", which is not a scenario of the load. Name one as the summary shows it: "Ordering › Order a drink", "Ordering › Read the menu".
+AM3606: perf.thresholds.steps names "I order a {string}", which is not the expression of a step definition the load uses. A step is named by its definition's expression, as written in the step file: "I order an {string}", "I read the menu".
+```
+
+**Triggered by.** A renamed scenario or step, a scenario named without its feature (`Order a drink` for `Ordering › Order a drink`), or a step named by its text (`I order an "espresso"`) and not its expression.
+
+**Fix.** Copy the name from the message, or from the summary of a load.
 
 ## AM41xx: HTTP request building
 

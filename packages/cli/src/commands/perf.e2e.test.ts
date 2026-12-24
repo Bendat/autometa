@@ -131,6 +131,37 @@ export default defineConfig({
     expect(cafe.hits() - before).toBe(11);
   });
 
+  it("fails with exit code 8 when a threshold fails, and names it", { timeout: 60_000 }, async () => {
+    project(
+      `Feature: The café under load
+
+  @perf
+  Scenario: Read the menu
+    When I read the menu
+`,
+      `{ targets: [process.env.PERF_TEST_CAFE as string], model: { kind: "closed", vus: 1, iterations: 3 }, thresholds: { run: { errorRate: "< 1%", rate: ">= 100000" }, steps: { "I read the menu": { p99: "< 10s" } } } }`
+    );
+    expect((await perf()).exitCode).toBe(8);
+    expect(lines).toContain("  ✓ run errorRate < 1%  (0.0%)");
+    expect(lines.some((line) => line.startsWith("  ✗ run rate >= 100000  ("))).toBe(true);
+    expect(lines).toContain("1 of 3 thresholds failed.");
+  });
+
+  it("refuses a threshold on a step the load has not, before it sends anything (AM3606)", { timeout: 60_000 }, async () => {
+    project(
+      `Feature: The café under load
+
+  @perf
+  Scenario: Read the menu
+    When I read the menu
+`,
+      `{ targets: [process.env.PERF_TEST_CAFE as string], model: { kind: "closed", vus: 1, iterations: 3 }, thresholds: { steps: { "I read the menus": { p99: "< 1s" } } } }`
+    );
+    const before = cafe.hits();
+    expect(await refusalOf(perf())).toMatchObject({ code: "AM3606", exitCode: 2 });
+    expect(cafe.hits()).toBe(before);
+  });
+
   it("sends nothing on a dry run", { timeout: 60_000 }, async () => {
     project(`Feature: The café under load
 

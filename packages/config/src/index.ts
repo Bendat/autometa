@@ -36,6 +36,8 @@ export {
   PartialOpenApiSpecSchema,
 } from "./schema";
 export type { ReportAccent } from "./schema";
+export { PERF_METRICS, perfMetricKind } from "./schema";
+export { DEFAULT_ABORT_DELAY_MS, keepsWithin, readPerfBound, type PerfBound, type PerfComparison } from "./perf-bounds";
 export type {
   ConfigDefinition,
   ConfigDefinitionInput,

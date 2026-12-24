@@ -1493,11 +1493,11 @@ autometa perf -e <environment> [paths...] [options]
 
 `perf` runs in this process on the standalone runtime, whatever `runner` the config names. It loads the config, the step files and the features as `autometa run --standalone` does, then:
 
-1. Checks that the environment declares `perf` ([AM3603](./error-codes.md#am3603)), that the model keeps within its limits ([AM3602](./error-codes.md#am3602)), and that at least one scenario is tagged for the load ([AM3605](./error-codes.md#am3605)).
+1. Checks that the environment declares `perf` ([AM3603](./error-codes.md#am3603)), that the model keeps within its limits ([AM3602](./error-codes.md#am3602)), that at least one scenario is tagged for the load ([AM3605](./error-codes.md#am3605)), and that every threshold names a scenario or step the load has ([AM3606](./error-codes.md#am3606)).
 2. Prints the environment, its targets, the model, the limits and the mix.
 3. Runs each suite's `BeforeAll` hooks, then each scenario once, untimed. If one fails, the load does not start.
 4. Runs the load, refusing any request to an origin `perf.targets` does not list ([AM3601](./error-codes.md#am3601)).
-5. Runs the `AfterAll` hooks and prints the figures.
+5. Runs the `AfterAll` hooks, prints the figures, and judges the thresholds (exit code `8` when one fails).
 
 A scenario is in the load when it or its feature carries `@perf` or any `@perf:` tag. `@perf:weight=N` sets its share of the mix (default 1, [AM3604](./error-codes.md#am3604) for a weight that is not a number above 0), and an outline's weight is shared by its rows. This is the command's own rule and not a tag expression: `-t` and `test.tagFilter` narrow the load further, and nothing widens it.
 
@@ -1525,7 +1525,8 @@ An override that does not fit the model is a usage error with exit code 2: `--ra
 | --- | --- |
 | `0` | The load ran its course. |
 | `1` | A scenario failed its untimed run, or a feature could not be loaded. |
-| `2` | A usage error, or AM3601 to AM3605. |
+| `2` | A usage error, or AM3601 to AM3606. |
+| `8` | A threshold failed: the load ran, and a bound on it was not met. With none declared, the run's error rate must stay below 1%. |
 | `130` | Stopped with Ctrl-C: no iteration starts after it, those running end, and the figures so far are printed. |
 
 ## `autometa list`

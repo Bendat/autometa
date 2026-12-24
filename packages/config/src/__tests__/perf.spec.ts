@@ -103,6 +103,29 @@ describe("an environment's perf block", () => {
     expect(refusal({ ...load, thresholds: { run: { p96: "< 1s" } } })).toContain('"p96" is not a metric of the run');
   });
 
+  it("refuses a figure in the wrong unit for its metric: a time, a percentage, a count or a rate", () => {
+    expect(refusal({ ...load, thresholds: { run: { p95: "< 5%" } } })).toContain(
+      'p95 is a time: write its figure in ms, s, m or h (a bare number is ms), not "< 5%"'
+    );
+    expect(refusal({ ...load, thresholds: { run: { errorRate: "< 0.01" } } })).toContain(
+      'errorRate is a percentage: write its figure with %, such as "< 1%", not "< 0.01"'
+    );
+    expect(refusal({ ...load, thresholds: { run: { dropped: "= 0ms" } } })).toContain(
+      'dropped is a count: write its figure as a number, not "= 0ms"'
+    );
+    expect(refusal({ ...load, thresholds: { scenarios: { "Ordering › Order a drink": { rate: { below: "5%" } } } } })).toContain(
+      'rate is a rate a second: write its figure as a number, not "5%"'
+    );
+    expect(() =>
+      defineConfig({
+        default: base,
+        environments: {
+          load: { perf: { ...load, thresholds: { run: { p95: "< 300", errorRate: "< 1%", errors: "<= 3", rate: ">= 20" } } } },
+        },
+      })
+    ).not.toThrow();
+  });
+
   it("refuses a duration that is not one", () => {
     expect(refusal({ ...load, warmUp: "soon" })).toContain("a duration is milliseconds or a string");
   });

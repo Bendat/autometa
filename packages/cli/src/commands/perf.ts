@@ -19,9 +19,10 @@ import { createLoadRuntime } from "../perf/load-runtime";
 import { describeModel, formatDuration, resolveLoadModel, type ModelOverrides } from "../perf/model";
 import { DEFAULT_SEED, runLoad } from "../perf/run-load";
 import { selectLoad } from "../perf/selection";
-import { stepDefinitionsOf } from "../perf/step-definitions";
+import { stepDefinitionsOf, stepExpressionsOf } from "../perf/step-definitions";
 import { summaryLines } from "../perf/summary";
 import { installTargetGuard, type TargetRefusal } from "../perf/targets";
+import { THRESHOLDS_FAILED_EXIT_CODE, checkThresholdNames, evaluateThresholds, thresholdLines } from "../perf/thresholds";
 import { registerFeatures } from "../runtime/standalone-features";
 import { resolveFeatureFiles } from "../runtime/standalone-run";
 import { reportCommandError } from "../utils/report-command-error";
@@ -149,6 +150,10 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
   if (mix.length === 0) {
     throw noScenario();
   }
+  checkThresholdNames(perf.thresholds, {
+    scenarios: mix.map(({ scenario }) => scenario.fullName),
+    steps: stepExpressionsOf(registered.plans),
+  });
 
   const total = mix.reduce((sum, { weight }) => sum + weight, 0);
   write(`Load: the "${environment}" environment, against ${perf.targets.join(", ")}`);
@@ -201,7 +206,13 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
       return { exitCode: SMOKE_FAILED_EXIT_CODE };
     }
     for (const line of summaryLines(outcome)) write(line);
-    return { exitCode: interrupt.signal.aborted ? INTERRUPTED_EXIT_CODE : 0 };
+    const results = evaluateThresholds(perf.thresholds, outcome);
+    write("");
+    for (const line of thresholdLines(results)) write(line);
+    if (interrupt.signal.aborted) {
+      return { exitCode: INTERRUPTED_EXIT_CODE };
+    }
+    return { exitCode: results.every((result) => result.passed) ? 0 : THRESHOLDS_FAILED_EXIT_CODE };
   } finally {
     interrupt.signal.removeEventListener("abort", onInterrupt);
     interrupt.dispose();

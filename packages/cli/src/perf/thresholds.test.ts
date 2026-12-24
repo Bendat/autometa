@@ -1,0 +1,104 @@
+import { describe, expect, it } from "vitest";
+
+import { LatencyHistogram } from "./histogram";
+import type { LoadOutcome } from "./run-load";
+import { AM3606, checkThresholdNames, evaluateThresholds, thresholdLines } from "./thresholds";
+
+const histogram = (...values: number[]) => {
+  const h = new LatencyHistogram();
+  for (const value of values) h.record(value);
+  return h.toJSON();
+};
+
+const ORDER = "Ordering › Order a drink";
+const MENU = "Ordering › Read the menu";
+
+/** 10 iterations in 2 s: 8 orders (2 failed), 2 menu reads; the order step is used in both. */
+const outcome: Extract<LoadOutcome, { kind: "ran" }> = {
+  kind: "ran",
+  iterations: 10,
+  wallMs: 2000,
+  seed: 1,
+  stopped: false,
+  arrivals: { arrived: 11, dropped: 1 },
+  figures: {
+    scenarios: [
+      { scenario: ORDER, latency: histogram(100, 100, 100, 100, 100, 100, 400, 400), service: histogram(1), errors: 2, late: 0 },
+      { scenario: MENU, latency: histogram(10, 10), service: histogram(1), errors: 0, late: 0 },
+    ],
+    steps: [
+      { scenario: ORDER, index: 0, keyword: "When", text: 'I order an "espresso"', definition: "I order an {string}", setUp: false, latency: histogram(50, 50, 50, 50), errors: 1 },
+      { scenario: MENU, index: 1, keyword: "When", text: 'I order an "latte"', definition: "I order an {string}", setUp: false, latency: histogram(50, 50, 50, 250), errors: 0 },
+    ],
+    operations: [{ key: "createOrder", latency: histogram(40, 40, 40, 40), outcomes: { "201": 3, "503": 1 } }],
+    errors: {},
+    unattributed: 0,
+  },
+};
+
+const judged = (thresholds: Parameters<typeof evaluateThresholds>[0]) =>
+  evaluateThresholds(thresholds, outcome).map((result) => [result.target, result.name, result.bound.text, result.passed, result.measured]);
+
+describe("a load's thresholds", () => {
+  it("default to the run's error rate below 1% when none is declared", () => {
+    expect(judged(undefined)).toEqual([["run", undefined, "< 1%", false, 0.2]]);
+  });
+
+  it("judge the run, a scenario, a step pooled by its definition and an operation", () => {
+    const results = judged({
+      run: { rate: ">= 5", dropped: "= 0", p50: "< 200ms" },
+      scenarios: { [ORDER]: { p99: "< 300ms", errors: "<= 2" } },
+      steps: { "I order an {string}": { errorRate: "< 20%", max: "< 200" } },
+      operations: { createOrder: { errorRate: "< 30%" } },
+    });
+    expect(results.map(([target, name, text, passed]) => [target, name, text, passed])).toEqual([
+      ["run", undefined, ">= 5", true],
+      ["run", undefined, "= 0", false],
+      ["run", undefined, "< 200ms", true],
+      ["scenario", ORDER, "< 300ms", false],
+      ["scenario", ORDER, "<= 2", true],
+      ["step", "I order an {string}", "< 20%", true],
+      ["step", "I order an {string}", "< 200", false],
+      ["operation", "createOrder", "< 30%", true],
+    ]);
+    // The step's error rate is pooled over both scenarios: 1 of 8.
+    expect(results[5]?.[4]).toBeCloseTo(0.125);
+    expect(results[7]?.[4]).toBeCloseTo(0.25);
+  });
+
+  it("fail a bound on an operation no call reached", () => {
+    const [result] = evaluateThresholds({ operations: { cancelOrder: { p95: "< 1s" } } }, outcome);
+    expect(result).toMatchObject({ passed: false });
+    expect(result?.measured).toBeUndefined();
+  });
+
+  it("refuse a scenario or a step that is not in the load before it starts (AM3606)", () => {
+    const names = { scenarios: [ORDER, MENU], steps: ["I order an {string}", "I read the menu"] };
+    expect(() => checkThresholdNames({ scenarios: { [ORDER]: { p95: "< 1s" } } }, names)).not.toThrow();
+    let thrown: unknown;
+    try {
+      checkThresholdNames({ scenarios: { "Ordering › Order drinks": { p95: "< 1s" } } }, names);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toMatchObject({
+      code: AM3606,
+      exitCode: 2,
+      message:
+        `AM3606: perf.thresholds.scenarios names "Ordering › Order drinks", which is not a scenario of the load. ` +
+        `Name one as the summary shows it: "${ORDER}", "${MENU}".`,
+    });
+    expect(() => checkThresholdNames({ steps: { "I order a {string}": { p95: "< 1s" } } }, names)).toThrow(
+      'perf.thresholds.steps names "I order a {string}", which is not the expression of a step definition the load uses.'
+    );
+  });
+
+  it("print a line each, failed ones marked, and a count of the failed", () => {
+    const lines = thresholdLines(evaluateThresholds({ run: { errorRate: "< 25%", p99: "< 300ms" }, operations: { cancelOrder: { p95: "< 1s" } } }, outcome));
+    expect(lines[0]).toBe("Thresholds");
+    expect(lines[1]).toBe("  ✓ run errorRate < 25%  (20.0%)");
+    expect(lines[2]).toMatch(/^ {2}✗ run p99 < 300ms {2}\(\d+ ms\)$/u);
+    expect(lines[3]).toBe('  ✗ operation "cancelOrder" p95 < 1s  (nothing was measured)');
+    expect(lines.at(-1)).toBe("2 of 3 thresholds failed.");
+  });
+});

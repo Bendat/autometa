@@ -576,6 +576,12 @@ The metrics are `p50`, `p90`, `p95`, `p99`, `p99.9`, `max` and `mean` (latency),
 scenario and the run have `rate` too (iterations a second), and the run has `dropped` (arrivals no virtual user was free
 for). A metric a target does not have is refused, with the ones it has.
 
+Each metric takes its own unit, and a figure in another is refused: a latency in `ms`, `s`, `m` or `h` (a bare number is
+milliseconds), `errorRate` with `%`, and `errors`, `dropped` and `rate` as plain numbers. An operation's error rate counts
+the calls that ended without a 1xx to 3xx status. A failed threshold makes `autometa perf` exit with `8`; a scenario or a
+step that the load does not have is refused before it starts ([AM3606](./error-codes.md#am3606)), and a bound on an
+operation that no call reached fails.
+
 A bound is a comparison and a figure, `"< 300ms"`, `"< 1%"`, `">= 20"`, `"= 0"`, or an object that stops the load once it
 is crossed:
 

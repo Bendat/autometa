@@ -402,10 +402,33 @@ export const PERF_METRICS = {
  * A target's bounds, by metric. A metric the target does not have is refused with the ones it has: a threshold that
  * bound nothing would pass every run.
  */
+/** What a metric's figure measures, so its unit can be checked: latency in time, errorRate in %, counts and rates bare. */
+export const perfMetricKind = (metric: string): "time" | "percentage" | "count" | "rate" =>
+  metric === "errorRate" ? "percentage" : metric === "errors" || metric === "dropped" ? "count" : metric === "rate" ? "rate" : "time";
+
+const UNIT_OF_FIGURE = /(ms|s|m|h|%)?\s*$/;
+
+/** Why a figure's unit does not fit its metric, or `undefined` when it does. */
+const unitProblem = (metric: string, text: string): string | undefined => {
+  const unit = UNIT_OF_FIGURE.exec(text)?.[1];
+  const kind = perfMetricKind(metric);
+  if (kind === "time") {
+    return unit === "%" ? `${metric} is a time: write its figure in ms, s, m or h (a bare number is ms), not "${text}"` : undefined;
+  }
+  if (kind === "percentage") {
+    return unit === "%" ? undefined : `${metric} is a percentage: write its figure with %, such as "< 1%", not "${text}"`;
+  }
+  return unit === undefined ? undefined : `${metric} is a ${kind === "count" ? "count" : "rate a second"}: write its figure as a number, not "${text}"`;
+};
+
 const perfMetricsSchema = (target: keyof typeof PERF_METRICS) =>
   z.record(z.string(), PerfBoundSchema).superRefine((bounds, ctx) => {
     const known: readonly string[] = PERF_METRICS[target];
-    for (const metric of Object.keys(bounds)) {
+    for (const [metric, bound] of Object.entries(bounds)) {
+      const problem = known.includes(metric) ? unitProblem(metric, typeof bound === "string" ? bound : bound.below) : undefined;
+      if (problem !== undefined) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: [metric], message: problem });
+      }
       if (!known.includes(metric)) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,

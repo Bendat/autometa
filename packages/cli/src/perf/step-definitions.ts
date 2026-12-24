@@ -15,6 +15,15 @@ interface PlannedStep {
 const expressionText = (expression: string | RegExp): string =>
   typeof expression === "string" ? expression : `/${expression.source}/`;
 
+/** The expressions of every step definition the plans hold, each once: what a threshold on a step may name. */
+export function stepExpressionsOf(plans: readonly CataloguePlan[]): string[] {
+  const expressions = new Set<string>();
+  for (const plan of plans) {
+    for (const step of plan.stepsById.values()) expressions.add(expressionText((step as PlannedStep).expression));
+  }
+  return [...expressions];
+}
+
 /** Looks a step event's `definitionId` up in the plans the features were registered with. */
 export function stepDefinitionsOf(plans: readonly CataloguePlan[]): (definitionId: string) => StepDefinitionInfo | undefined {
   const byId = new Map<string, StepDefinitionInfo>();
