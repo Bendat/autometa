@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { LatencyHistogram } from "./histogram";
 import type { LoadOutcome } from "./run-load";
@@ -155,6 +155,16 @@ describe("a load's thresholds", () => {
     expect(lines[2]).toMatch(/^ {2}✗ run p99 < 300ms {2}\(\d+ ms\)$/u);
     expect(lines[3]).toBe('  ✗ operation "cancelOrder" p95 < 1s  (nothing was measured)');
     expect(lines.at(-1)).toBe("2 of 3 thresholds failed.");
+  });
+});
+
+describe("the figures a bound reads", () => {
+  it("takes a max and a mean without working out every percentile", () => {
+    const summary = vi.spyOn(LatencyHistogram.prototype, "summary");
+    const results = evaluateThresholds({ run: { max: "< 1h", mean: "< 1h" } }, outcome);
+    expect(results.every((result) => result.passed && result.measured !== undefined)).toBe(true);
+    expect(summary).not.toHaveBeenCalled();
+    summary.mockRestore();
   });
 });
 

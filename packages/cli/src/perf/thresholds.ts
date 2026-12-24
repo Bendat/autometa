@@ -62,9 +62,9 @@ const figureOf = (metric: string, measured: Measured | undefined): number | unde
   if (percentile !== undefined) return measured.latency.percentile(percentile);
   switch (metric) {
     case "max":
-      return measured.latency.summary().max;
+      return measured.latency.max;
     case "mean":
-      return measured.latency.summary().mean;
+      return measured.latency.mean;
     case "errors":
       return measured.errors;
     case "errorRate":

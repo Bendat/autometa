@@ -33,7 +33,7 @@ export interface LiveGroup {
 const p95Of = (scenarios: readonly ScenarioFigures[]): string | undefined => {
   const pooled = new LatencyHistogram();
   for (const scenario of scenarios) pooled.merge(LatencyHistogram.fromJSON(scenario.latency));
-  const p95 = pooled.summary().p95;
+  const p95 = pooled.percentile(95);
   return p95 === undefined ? undefined : `p95 ${formatMs(p95)}`;
 };
 

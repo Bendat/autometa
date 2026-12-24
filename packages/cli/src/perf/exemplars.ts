@@ -57,9 +57,14 @@ interface Kept {
   cap: number;
 }
 
+/** The most iterations of a scenario offered before its running median is read again. */
+const MEDIAN_EVERY = 32;
+
 interface Held {
   /** Every iteration's latency, for the running median. */
   readonly latency: LatencyHistogram;
+  /** The running median as last read, and how many iterations it was read from: reading it sorts every bucket. */
+  median: { readonly ms: number; readonly count: number };
   readonly slowest: Kept;
   readonly failed: Map<string, Kept>;
   readonly typical: Kept;
@@ -94,6 +99,7 @@ export class ExemplarReservoir {
     if (!held) {
       held = {
         latency: new LatencyHistogram(),
+        median: { ms: 0, count: 0 },
         slowest: { items: [], cap: slowest },
         failed: new Map(),
         typical: { items: [], cap: typicalCandidates },
@@ -102,7 +108,12 @@ export class ExemplarReservoir {
     }
     const latencyMs = Math.max(0, facts.latencyMs);
     held.latency.record(latencyMs);
-    const median = held.latency.percentile(50) as number;
+    // Read again at every iteration while there are few, then after a sixteenth more of them, or MEDIAN_EVERY.
+    const { count } = held.latency;
+    if (count - held.median.count >= Math.min(MEDIAN_EVERY, Math.ceil(held.median.count / 16))) {
+      held.median = { ms: held.latency.percentile(50) as number, count };
+    }
+    const median = held.median.ms;
     const far = (candidate: ExemplarCandidate): number => Math.abs(candidate.exemplar.latencyMs - median);
 
     const asSlowest = admits(held.slowest, (last) => facts.latencyMs > last.exemplar.latencyMs);

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { LatencyHistogram } from "./histogram";
 import { liveLine } from "./live-line";
@@ -34,6 +34,13 @@ describe("the live line (PF31)", () => {
     expect(liveLine({ soFar: now, previous: before, vus: 50, plannedMs: 600_000 })).toMatch(
       /^VUs 50 · 31\.0 it\/s · p95 21[0-4] ms · errors 0\.4% · 4:12 of 10:00$/u
     );
+  });
+
+  it("reads the one percentile it shows, not every one", () => {
+    const summary = vi.spyOn(LatencyHistogram.prototype, "summary");
+    expect(liveLine({ soFar: soFar(1000, 2, 0, [200, 200]), vus: 2 })).toContain("p95 200 ms");
+    expect(summary).not.toHaveBeenCalled();
+    summary.mockRestore();
   });
 
   it("leaves out what it cannot know yet: the rate before a second has passed, the length of an open-ended load", () => {

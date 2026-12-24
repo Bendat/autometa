@@ -2,6 +2,7 @@
 import type { ScenarioView } from "@autometa/messages/view";
 import { describe, expect, it, vi } from "vitest";
 
+import { LatencyHistogram } from "./histogram";
 import { EXEMPLAR_LIMITS, ExemplarReservoir, pickExemplars, type ExemplarCandidate, type ExemplarFacts } from "./exemplars";
 
 const view = (name = "Order a coffee"): ScenarioView => ({
@@ -44,6 +45,17 @@ const summarised = (picked: ReturnType<typeof pickExemplars>) =>
   picked.map(({ kind, exemplar }) => `${kind} ${exemplar.latencyMs}${exemplar.errorGroup ? ` ${exemplar.errorGroup}` : ""}`);
 
 describe("the exemplar reservoir", () => {
+  it("does not work the running median out again for every iteration", () => {
+    const percentile = vi.spyOn(LatencyHistogram.prototype, "percentile");
+    const reservoir = new ExemplarReservoir();
+    offerAll(reservoir, Array.from({ length: 5000 }, (_, at) => facts(10 + (at % 50))));
+    expect(percentile.mock.calls.length).toBeLessThan(500);
+    percentile.mockRestore();
+    // Asked for, it is of every iteration offered.
+    expect(reservoir.medianOf(ORDER)).toBeGreaterThan(30);
+    expect(reservoir.medianOf(ORDER)).toBeLessThan(40);
+  });
+
   it("keeps the three slowest, the first three failures of each error group and a typical one", () => {
     const reservoir = new ExemplarReservoir();
     offerAll(reservoir, [
