@@ -2,6 +2,8 @@ import { existsSync, readdirSync, readFileSync, statSync, type Stats } from "nod
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { builtinModules } from "node:module";
+
 import { describe, expect, it } from "vitest";
 
 /**
@@ -12,6 +14,9 @@ import { describe, expect, it } from "vitest";
  * 2. A package lists in `dependencies` only what its own (non-test) source imports. A dependency the source never
  *    imports is installed for every user and used by no one. An entry in `EXEMPT` says why a dependency is listed
  *    without an import.
+ * 3. And the other way round: whatever a package's own source loads at run time it declares, as a dependency, a peer
+ *    or an optional dependency. A package found only through another package's install works by hoisting, not by
+ *    design, and breaks under a stricter installer.
  */
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -39,6 +44,21 @@ const EXEMPT: Readonly<Record<string, Readonly<Record<string, string>>>> = {
       "the Vitest executor's test config resolves the parser from this package's install",
   },
 };
+
+const BUILTINS: readonly string[] = builtinModules;
+
+/**
+ * Source files whose package specifiers are not loaded by the published package, with the reason: they are bundled
+ * at build time, or they are text the file writes out for another project to load.
+ */
+const NOT_LOADED_AT_RUN_TIME: Readonly<Record<string, string>> = {
+  "packages/report/src/app/": "the report app is bundled into the page at build time",
+  "packages/openapi/src/load/bundle.ts": "@scalar/json-magic is bundled into the build (tsup noExternal)",
+  "packages/jest-transformer/src/index.ts": "@jest/globals is required by the code it writes into the user's test file",
+  "packages/project/src/testing/": "the specifiers are text written into the generated test projects",
+};
+
+const notLoaded = (file: string): boolean => Object.keys(NOT_LOADED_AT_RUN_TIME).some((prefix) => posix(file).startsWith(prefix));
 
 const SKIPPED_DIRS = new Set(["node_modules", "dist", "build", "coverage", ".turbo", "legacy", ".reference", ".conformance"]);
 const SOURCE_FILE = /\.(?:[cm]?[jt]sx?)$/u;
@@ -125,6 +145,28 @@ const specifiersIn = (source: string): string[] => {
   return found;
 };
 
+/**
+ * The specifiers a file loads when it runs: value imports and re-exports written at the start of a line, and quoted
+ * (not template) `import(...)` and `require(...)` calls. Type-only imports load nothing, and a specifier inside a
+ * template string is text the file writes out, not one it loads.
+ */
+const runtimeSpecifiersIn = (source: string): string[] => {
+  const found: string[] = [];
+  for (const match of source.matchAll(/^\s*(import|export)\s+(type\s+)?([^"'`;]*?)\s*from\s*["']([^"']+)["']/gmu)) {
+    if (match[2] !== undefined) continue;
+    const named = /^\{([^}]*)\}$/u.exec((match[3] ?? "").trim());
+    const onlyTypes = named !== null && named[1]!.split(",").map((part) => part.trim()).filter(Boolean).every((part) => part.startsWith("type "));
+    if (!onlyTypes) found.push(match[4] ?? "");
+  }
+  for (const match of source.matchAll(/^\s*import\s+["']([^"']+)["']/gmu)) found.push(match[1] ?? "");
+  for (const match of source.matchAll(/\b(?:import|require)\s*\(\s*["']([^"']+)["']\s*\)/gu)) found.push(match[1] ?? "");
+  return found;
+};
+
+/** A package specifier, not a relative path, a `node:` builtin or a subpath import (`#...`). */
+const isBarePackage = (specifier: string): boolean =>
+  !specifier.startsWith(".") && !specifier.startsWith("/") && !specifier.startsWith("node:") && !specifier.startsWith("#") && BUILTINS.indexOf(specifier.split("/")[0] ?? "") === -1;
+
 const isImportOf = (dependency: string, specifier: string): boolean =>
   specifier === dependency || specifier.startsWith(`${dependency}/`);
 
@@ -177,6 +219,28 @@ describe("package dependencies", () => {
       }
     }
     expect(offenders).toEqual([]);
+  });
+
+  it("declares every package its source loads at run time", () => {
+    const offenders: string[] = [];
+    for (const manifest of manifests()) {
+      const declared = [
+        manifest.name,
+        ...Object.keys(manifest.dependencies),
+        ...Object.keys(manifest.peerDependencies),
+        ...Object.keys(manifest.optionalDependencies),
+      ];
+      const source = filesUnder(join(manifest.dir, "src"), (file) => SOURCE_FILE.test(file) && !TEST_FILE.test(file));
+      for (const file of source.filter((each) => !notLoaded(each))) {
+        for (const specifier of runtimeSpecifiersIn(readIfPresent(file))) {
+          if (!isBarePackage(specifier)) continue;
+          if (!declared.some((dependency) => isImportOf(dependency, specifier))) {
+            offenders.push(`${manifest.name} loads ${specifier} at run time (${posix(file)}) but does not declare it`);
+          }
+        }
+      }
+    }
+    expect([...new Set(offenders)]).toEqual([]);
   });
 
   it("keeps an exemption only for a dependency the package still lists", () => {
