@@ -106,3 +106,19 @@ describe("a load stopped before it starts", () => {
   });
 });
 
+describe("a load's figures so far", () => {
+  it("are worked out once a second, for the live line and the checks alike", async () => {
+    const ticked: RanLoad[] = [];
+    const checked: RanLoad[] = [];
+    const { running } = start({
+      model: { kind: "closed", vus: 1, durationMs: 3500, pacingMs: 100 },
+      onTick: (soFar) => void ticked.push(soFar),
+      watch: { everyMs: 1000, check: (soFar) => void checked.push(soFar) },
+    });
+    await vi.advanceTimersByTimeAsync(4000);
+    await running;
+    expect(ticked.length).toBeGreaterThanOrEqual(3);
+    expect(checked).toHaveLength(ticked.length);
+    checked.forEach((soFar, at) => expect(soFar.figures).toBe(ticked[at]?.figures));
+  });
+});

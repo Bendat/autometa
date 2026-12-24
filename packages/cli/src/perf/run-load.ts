@@ -395,6 +395,8 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       // The generator's own health, a window a second (PF25).
       const measured = (options.health ?? (() => new GeneratorHealth()))();
       health = measured;
+      // A check on the same beat as the live line reads the same figures: working them out reads every histogram.
+      const alongside = watch?.everyMs === HEALTH_WINDOW_MS ? watch : undefined;
       ticking = (async () => {
         while (!finished) {
           // eslint-disable-next-line no-await-in-loop -- one window at a time
@@ -416,10 +418,13 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
           } else if (series) {
             options.series?.builder?.add(series.drain());
           }
-          options.onTick?.(soFar());
+          let figures: RanLoad | undefined;
+          const current = (): RanLoad => (figures ??= soFar());
+          options.onTick?.(current());
+          alongside?.check(current());
         }
       })();
-      watching = watch
+      watching = watch && !alongside
         ? (async () => {
             while (!finished) {
               // eslint-disable-next-line no-await-in-loop -- one check at a time, on a steady beat
