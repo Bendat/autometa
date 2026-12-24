@@ -60,6 +60,7 @@ export default defineConfig({
       mask?: { headers?: string[]; query?: string[]; fields?: string[] }; // names the HTTP client masks
       report?: { accent?: "indigo" | "blue" | "cyan" | "ink" | "plum" | "magenta" | "orange"; panels?: string[] };
     };
+    tracing?: { propagate?: boolean; sample?: number; baggage?: boolean; link?: string };
     // OpenAPI specs to generate typed code from (`autometa generate openapi`)
     openapi?: {
       specs?: Record<string, { source: string; validate?: "error" | "warn" }>;
@@ -187,6 +188,30 @@ are added, and the first name that is not blank wins:
 | `reporting.report` | How [Autometa Report](./report.md) looks and what it adds: its `accent` and its `panels`. Unset by default: the report keeps its own accent and only its own tabs. `autometa-report` reads it under the profile that applies. Example: `reporting: { report: { accent: "orange", panels: ["report/owners.panel.ts"] } }`. |
 | `reporting.report.accent` | The accent colour of [Autometa Report](./report.md): `indigo` (the default), `blue`, `cyan`, `ink`, `plum`, `magenta` or `orange`. See [`reporting.report.accent`](#reportingreportaccent). |
 | `reporting.report.panels` | Modules that add tabs to [Autometa Report](./report.md#panels): paths relative to the config's folder. See [`reporting.report.panels`](#reportingreportpanels). |
+
+### `tracing` keys
+
+| Key | Description |
+| --- | --- |
+| `tracing` | Distributed tracing for the requests of the `@autometa/http` client. Unset by default: no header is added. See [Trace a test run](../../how-to/http-and-apis/tracing.md). Example: `tracing: { propagate: true, link: "https://traces.example/trace/{traceId}" }`. |
+| `tracing.propagate` | Sends a W3C `traceparent` header on every request, one trace for each attempt of a scenario and one span id for each request. Defaults to `false`. A client's `tracing: false` wins over it. Example: `tracing: { propagate: true }`. |
+| `tracing.sample` | The share of attempts, from 0 to 1, whose `traceparent` carries the sampled flag, which asks your services to keep the trace. Defaults to `1`: under load, that is as much tracing as your services have traffic. Example: `tracing: { propagate: true, sample: 0.1 }`. |
+| `tracing.baggage` | Also sends a W3C `baggage` header with `autometa.run` and `autometa.scenario`. Defaults to `false`. Example: `tracing: { propagate: true, baggage: true }`. |
+| `tracing.link` | Where your tracing backend shows a trace: an `http` or `https` URL holding `{traceId}`. [Autometa Report](./report.md) links each exchange and scenario to it. Unset by default: ids without a link. Example: `tracing: { propagate: true, link: "https://traces.example/trace/{traceId}" }`. |
+
+An environment's `tracing` changes the keys it names and keeps the default's others:
+
+```ts title="autometa.config.ts"
+import { defineConfig } from "@autometa/autometa/config";
+
+export default defineConfig({
+  default: {
+    roots: { features: ["features"], steps: ["src/suite.ts"] },
+    tracing: { link: "https://traces.example/trace/{traceId}" },
+  },
+  environments: { staging: { tracing: { propagate: true } } },
+});
+```
 
 The keys under `modules` are in [Module keys](#module-keys), `openapi` in [OpenAPI specs](#openapi-specs) and `env` in [Env](#env).
 

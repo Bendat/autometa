@@ -549,7 +549,7 @@ Cucumber's `meta` has no place for the environment (profile) a run used, so `aut
 { "version": 1, "environment": "component", "cli": "1.0.0" }
 ```
 
-The name is the one the CLI resolved: `-e`, `AUTOMETA_ENVIRONMENT` or the config's selector, else `default` (see [Environments (profiles)](./cli.md#environments-profiles)). `meta.implementation` names the release, the `@autometa/autometa` installed for the project, and `cli` is the version of `@autometa/cli` that wrote the stream; the two can differ. A project that installs the CLI without the umbrella package has the CLI's version in `meta` and no `cli`. The attachment has the run's `testRunStartedId` and no test case. [Autometa Report](./report.md#shards-and-environments) reads it: it refuses to combine streams of different environments, and records the environment in each history point.
+The name is the one the CLI resolved: `-e`, `AUTOMETA_ENVIRONMENT` or the config's selector, else `default` (see [Environments (profiles)](./cli.md#environments-profiles)). `meta.implementation` names the release, the `@autometa/autometa` installed for the project, and `cli` is the version of `@autometa/cli` that wrote the stream; the two can differ. A project that installs the CLI without the umbrella package has the CLI's version in `meta` and no `cli`. `traceLink` is the config's [`tracing.link`](./configuration.md#tracing-keys), present only when the config sets one. The attachment has the run's `testRunStartedId` and no test case. [Autometa Report](./report.md#shards-and-environments) reads it: it refuses to combine streams of different environments, and records the environment in each history point.
 
 ```bash
 pnpm exec autometa run --standalone -e component --format messages:reports/component.ndjson

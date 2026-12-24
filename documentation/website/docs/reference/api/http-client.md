@@ -991,6 +991,7 @@ Run it with `autometa run --standalone --format messages:reports/run.ndjson` and
 | `error` | Only when no response arrived: `{ "type": "HTTPTransportError" }`, the class of the error. |
 | `redirects` | Only when the call followed redirects: `{ status, url, location }` for each hop, in order. The one place a record holds a URL, and its credentials are masked (the [built-in names](#built-in-names) and any query parameter a `mask` names). |
 | `revealed` | Only when a `reveal` showed something a wider scope masks: `{ headers, query, fields }`, the names and never the values. The report marks them "Shown by rule". |
+| `trace` | Only when the call carried [trace context](#trace-context): `{ traceId, spanIds, sampled, startMs }`, the ids of its `traceparent`, one span id for each request sent, and when the first was sent in milliseconds since 1970. |
 
 **Attaching an OpenAPI spec.** Give the client its spec and the ledger names the operation each call belongs to. [`autometa coverage openapi`](../../how-to/http-and-apis/openapi-coverage.md) counts these records (coverage is computed from the run, never from your step code). The spec is the one the config already names in `openapi.specs`, so the client takes it by that name:
 
@@ -1212,6 +1213,41 @@ A plugin that throws from `onSettled` fails the call; it is never mistaken for a
 
 In a suite tree you do not add the plugin: [`httpClient`](#the-httpclient-fixture) installs it on the client it builds, and on every client derived from it. Elsewhere, add `ledgerPlugin()` to the clients whose calls you want recorded.
 
+### Trace context
+
+With [`tracing.propagate`](../technical/configuration.md#tracing-keys) in the config, or `tracing: true` on a client, each request carries a W3C `traceparent` header: `00-<trace id>-<span id>-<flags>`. [Trace a test run](../../how-to/http-and-apis/tracing.md) shows the setup.
+
+```ts title="src/clients.ts"
+import { HTTP } from "@autometa/autometa";
+
+export const cafe = HTTP.create({ baseUrl: process.env.CAFE_URL ?? "http://localhost:4000", tracing: true });
+export const payments = cafe.with({ baseUrl: "https://payments.example", tracing: false });
+```
+
+| What | Rule |
+| --- | --- |
+| Trace id | One for each attempt of a scenario, shared by every client. A call made outside a scenario, in a script or a feature hook, has one of its own. |
+| Span id | One for each request sent, so each retry has its own. |
+| Flags | `01` when the trace is sampled, `00` when it is not: see [`tracing.sample`](../technical/configuration.md#tracing-keys). |
+| `baggage` | With `tracing.baggage`, `autometa.run` and `autometa.scenario`, after any members the request already has. |
+| Your own header | A `traceparent` on the client, the request or the call's `headers` option is sent as you wrote it, and no `baggage` is added. |
+| A client's `tracing` | `false` sends no context whatever the config says; `true` sends it whatever the config says. |
+
+The headers are added before the plugins run. A plugin reads the ids of the request from `exchange.trace` (`{ traceId, spanId, sampled }`), and `onSettled` from `trace`, the same shape as the record's `trace`.
+
+```ts title="src/plugins/log-failures.ts"
+import type { HTTPPlugin } from "@autometa/autometa";
+
+export const logFailures: HTTPPlugin = {
+  name: "log-failures",
+  onSettled({ response, trace }) {
+    if (trace && (!response || response.status >= 500)) console.log(`server trace ${trace.traceId}`);
+  },
+};
+```
+
+While a request with Autometa's `traceparent` is being sent through `fetch`, a second `traceparent` that an instrumentation in the test process adds is removed, so the server reads one header and it is the recorded one.
+
 ### The `httpClient` fixture
 
 `@autometa/http/runner` exports `httpClient(options | (world) => options, { scope }?)`, the client as a [package fixture](../../guide/suite-tree.md#http) of the suite tree: it puts `http` at the top of the world, one client per scenario by default. A project that uses HTTP lists `@autometa/http` and imports it from here; `@autometa/autometa` does not export it from its root. It is a separate entry point, so `@autometa/http` itself imports nothing from the suite tree; `@autometa/suite-tree` and `@autometa/env` are optional peer dependencies, needed only by `/runner` (install them if you use `@autometa/http` without core). The entry point shares the main entry's classes: a client it builds is an `instanceof HTTP`, its failures are `instanceof HTTPError`, and `HTTP.registerSharedPlugin` reaches it. `@autometa/http` exports `HTTP`, `HTTPError`, `HTTPTransportError`, `HTTPSchemaValidationError` and `HTTPPollTimeoutError` as values, so `rejects.toThrow(HTTPError)` works with an import from that package alone.
@@ -1221,6 +1257,7 @@ In a suite tree you do not add the plugin: [`httpClient`](#the-httpclient-fixtur
 | `baseUrl`, `headers`, `timeout`, `retry`, `spec`, `parseAs`, `transport`, `plugins` | as in `HTTP.create`. Plugins run after the ledger |
 | `signal` | an `AbortSignal` added to the scope's own |
 | `redirects`, `mask` | as in `HTTP.create`: [redirects](#redirects) and [masking by name](#masking-by-name) |
+| `tracing` | as in `HTTP.create`: [trace context](#trace-context). Default: what the config says |
 | `capture` | `true`, or `{ bodyLimit }` (default 4000): after each call, attach a text rendering of the exchange to the running step, with every line redacted, and a [credential header](#credential-headers) masked by name. Off by default |
 
 What every call through the client, and through any client derived from it, gets: a ledger record (see above); redaction of the env's `.secret()` values in `capture`'s text and in the `request`, `response`, `cause` and `originalError` an `HTTPError` holds ([what an error holds](#what-an-error-holds)), however deep a secret sits in a body (a body that refers to itself is shown as `[Circular]` where it loops); and cancellation when the fixture's scope ends, after the scope's cleanups and teardowns have run, so a cleanup can still call the client (calls in flight are aborted then; calls made later fail at once with an `HTTPTransportError` whose cause says that the scenario, or the scope the fixture was given, has ended). The function form receives the factory world (`env`, `app`, `cleanup`) and may be `async`; a step then waits for the fixture like any [asynchronous fixture](../../guide/suite-tree.md#asynchronous-fixtures).

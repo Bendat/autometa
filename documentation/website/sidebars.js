@@ -106,6 +106,7 @@ const sidebars = {
         "how-to/http-and-apis/openapi",
         "how-to/http-and-apis/openapi-coverage",
         "how-to/http-and-apis/calls-outside-your-api",
+        "how-to/http-and-apis/tracing",
       ],
     },
     {
