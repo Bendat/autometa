@@ -26,6 +26,19 @@ import {
 /** An iteration's scenario, by its identity in the load. */
 const idOf = (iteration: Iteration): string => loadScenarioId({ uri: iteration.uri, fullName: iteration.scenario });
 
+/** Steps as they are listed: each scenario's together, the scenarios in the order first seen, then by place in it. */
+export function inStepOrder<T>(steps: readonly T[], at: (step: T) => { readonly scenario: string; readonly uri?: string; readonly index: number }): T[] {
+  const seen = new Map<string, number>();
+  const placed = steps.map((step) => {
+    const { scenario, uri, index } = at(step);
+    const id = loadScenarioId({ uri, fullName: scenario });
+    const position = seen.get(id) ?? seen.size;
+    seen.set(id, position);
+    return { step, position, index };
+  });
+  return placed.sort((a, b) => a.position - b.position || a.index - b.index).map(({ step }) => step);
+}
+
 /** The ledger's record (`@autometa/http`), as far as a load reads it. */
 const HTTP_EXCHANGE_MEDIA_TYPE = "application/vnd.autometa.http-exchange+json";
 
@@ -470,9 +483,7 @@ export class LoadMeasurements {
         errors: entry.errors,
         late: entry.late,
       })),
-      steps: [...this.stepEntries]
-        .sort(([, a], [, b]) => (a.scenario === b.scenario && a.uri === b.uri ? a.index - b.index : 0))
-        .map(([stepKey, entry]) => ({
+      steps: inStepOrder([...this.stepEntries], ([, entry]) => entry).map(([stepKey, entry]) => ({
           scenario: entry.scenario,
           ...(entry.uri !== undefined ? { uri: entry.uri } : {}),
           index: entry.index,

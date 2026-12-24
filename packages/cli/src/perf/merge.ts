@@ -3,14 +3,15 @@
  * send, and the main process adds it to the run's totals. Histograms merge by adding counts, so nothing is lost.
  */
 import { LatencyHistogram, type LatencyHistogramJSON } from "./histogram";
-import type {
-  BucketParts,
-  LoadFigures,
-  OperationFigures,
-  PeriodFigures,
-  ScenarioFigures,
-  StepFigures,
-  StepOperationFigures,
+import {
+  inStepOrder,
+  type BucketParts,
+  type LoadFigures,
+  type OperationFigures,
+  type PeriodFigures,
+  type ScenarioFigures,
+  type StepFigures,
+  type StepOperationFigures,
 } from "./measurements";
 import { loadScenarioId } from "./load-runtime";
 
@@ -111,9 +112,7 @@ const period = (one: PeriodFigures, other: PeriodFigures): PeriodFigures => ({
 export function mergeFigures(a: LoadFigures, b: LoadFigures): LoadFigures {
   return {
     scenarios: byKey(a.scenarios, b.scenarios, idOf, scenario),
-    steps: byKey(a.steps, b.steps, (entry) => `${idOf(entry)}\u0000${entry.index}`, step).sort((x, y) =>
-      idOf(x) === idOf(y) ? x.index - y.index : 0
-    ),
+    steps: inStepOrder(byKey(a.steps, b.steps, (entry) => `${idOf(entry)}\u0000${entry.index}`, step), (entry) => entry),
     operations: byKey(a.operations, b.operations, (entry) => entry.key, operation),
     errors: counts(a.errors, b.errors),
     unattributed: a.unattributed + b.unattributed,

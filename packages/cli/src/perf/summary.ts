@@ -9,6 +9,7 @@ import { exampleLine, scenarioExample } from "@autometa/messages/internal";
 import { formatMs } from "./format-ms";
 import { generatorLines } from "./generator-health";
 import { LatencyHistogram, type LatencyHistogramJSON } from "./histogram";
+import { loadScenarioId } from "./load-runtime";
 import type { LoadOutcome } from "./run-load";
 import { groupLines, periodLines, scenariosHeading } from "./summary-blocks";
 
@@ -65,11 +66,12 @@ export function summaryLines(
   }
   if (figures.steps.length > 0) {
     lines.push("", "Steps");
-    let scenario: string | undefined;
+    let heading: string | undefined;
     for (const step of figures.steps) {
-      if (step.scenario !== scenario) {
-        scenario = step.scenario;
-        lines.push(`  ${scenario}`);
+      const id = loadScenarioId({ uri: step.uri, fullName: step.scenario });
+      if (id !== heading) {
+        heading = id;
+        lines.push(`  ${step.scenario}`);
       }
       lines.push(
         `    ${step.keyword} ${step.text}${step.setUp ? "  (set-up)" : ""}`,
