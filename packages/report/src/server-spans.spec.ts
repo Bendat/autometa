@@ -136,6 +136,59 @@ describe("server spans in the report", () => {
     expect(exchanges(passed)[0]?.hasAttribute("open")).toBe(false);
   });
 
+  it("draws each span in order, indented by depth, with a bar from where it started", async () => {
+    const spans = [
+      span(1, FIRST, { startMs: 1000, durationMs: 10 }),
+      span(3, id(1), { startMs: 1005, durationMs: 5 }),
+      span(2, id(1), { startMs: 1002, durationMs: 2 }),
+    ];
+    const [exchange] = exchanges(await open(traced(PASSED, [FIRST], record(spans))));
+
+    expect(namesIn(exchange)).toEqual(["span 1", "span 2", "span 3"]);
+    const styles = (selector: string): string[] =>
+      [...(exchange?.querySelectorAll(selector) ?? [])].map((each) => (each.getAttribute("style") ?? "").replace(/\s/g, ""));
+    expect(styles(".srvname").map((style) => /padding-left:(\d+)/.exec(style)?.[1])).toEqual(["0", "14", "14"]);
+    expect(styles(".srvbar > span").map((style) => /margin-left:(\d+)%/.exec(style)?.[1])).toEqual(["0", "20", "50"]);
+    expect(styles(".srvbar > span").map((style) => /(?:^|;)width:(\d+)%/.exec(style)?.[1])).toEqual(["100", "20", "50"]);
+  });
+
+  it("says what is missing from the spans it has", async () => {
+    const fetched = record([span(1, FIRST)], { status: "partial", omitted: { spans: 7, logs: 0 } });
+    const [exchange] = exchanges(await open(traced(PASSED, [FIRST], fetched)));
+
+    expect(exchange?.querySelector(".srvnote")?.textContent).toBe(
+      "Spans were still arriving when the fetch ended. 7 more spans of this trace were cut."
+    );
+  });
+
+  it("puts a span's log lines under it, and the rest once under the first request with spans", async () => {
+    const logs = [
+      { timeMs: 1, severity: "ERROR", message: "of the second span", spanId: id(3) },
+      { timeMs: 2, severity: "WARN", message: "of no span" },
+    ];
+    const fetched = record([span(1, FIRST), span(3, SECOND)], { logs });
+    const [first, second] = exchanges(await open(traced(PASSED, [FIRST, SECOND], fetched)));
+
+    const lines = (row: Element | undefined, selector: string): (string | null)[] =>
+      [...(row?.querySelectorAll(selector) ?? [])].map((each) => each.textContent);
+    expect(lines(first, ".srv > .srvlogs li")).toEqual(["WARN of no span"]);
+    expect(lines(second, ".srv > .srvlogs li")).toEqual([]);
+    expect(lines(second, ".srvmore .srvlogs li")).toEqual(["ERROR of the second span"]);
+  });
+
+  it("opens the request of a failed step when its transcript follows it", async () => {
+    const envelopes = traced(FAILED, [FIRST], record([span(1, FIRST, { status: "error" })]));
+    const at = envelopes.findIndex((each) => each.attachment?.body.includes('"durationMs":12'));
+    const exchange = envelopes[at]?.attachment as NonNullable<Envelope["attachment"]>;
+    envelopes.splice(at + 1, 0, {
+      attachment: { ...exchange, mediaType: "text/plain", fileName: "GET /orders.txt", body: "GET /orders HTTP/1.1" },
+    });
+    const [shown] = exchanges(await open(envelopes));
+
+    expect(shown?.textContent).toContain("GET /orders HTTP/1.1");
+    expect(shown?.hasAttribute("open")).toBe(true);
+  });
+
   it("keeps a span no request can be given among the scenario's other spans", async () => {
     const scheduler = manualScheduler();
     const document = await open(traced(PASSED, [FIRST, SECOND], record([span(1, FIRST), span(9, id(77))])), scheduler);
@@ -164,9 +217,11 @@ describe("server spans in the report", () => {
 
   it("says which requests the cap left out", async () => {
     const summary = { version: 1, capped: 1, cappedTraceIds: [TRACE] };
-    const [exchange] = exchanges(await open(traced(PASSED, [FIRST], undefined, summary)));
+    const document = await open(traced(PASSED, [FIRST], undefined, summary));
+    const [exchange] = exchanges(document);
 
     expect(exchange?.querySelector(".srvnote")?.textContent).toBe("No server spans: not fetched, over the cap on traces.");
+    expect(document.body.textContent).not.toContain("trace-summary");
   });
 
   it("looks as it did for a run nothing was fetched for", async () => {
@@ -175,15 +230,17 @@ describe("server spans in the report", () => {
     expect(document.querySelector(".srv, .srvsum, .srvnote")).toBeNull();
   });
 
-  it("keeps the spans of every stream of a combined run", () => {
+  it("keeps the spans, and the traces left out, of every stream of a combined run", () => {
     const first = readRun(traced(PASSED, [FIRST], record([span(1, FIRST)])));
-    const second = readRun(traced(PASSED, [SECOND], record([span(3, SECOND)], { traceId: "f".repeat(32) })));
+    const summary = { version: 1, capped: 1, cappedTraceIds: ["e".repeat(32)] };
+    const second = readRun(traced(PASSED, [SECOND], record([span(3, SECOND)], { traceId: "f".repeat(32) }), summary));
     const combined = combineRuns([
       { label: "one", run: first },
       { label: "two", run: { ...second, scenarios: [] } },
     ]);
 
     expect(Object.keys(combined.traces ?? {}).sort()).toEqual([TRACE, "f".repeat(32)].sort());
+    expect(combined.tracesCapped).toEqual(["e".repeat(32)]);
   });
 });
 

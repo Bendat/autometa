@@ -56,7 +56,8 @@ const optionError = (option: string, takes: string): DiagnosticError =>
 
 const UNITS: Readonly<Record<string, number>> = { ms: 1, s: 1000, m: 60_000 };
 
-const waitMs = (text: string): number => {
+/** `--wait` in milliseconds. */
+export const waitMs = (text: string): number => {
   const [, amount, unit] = /^\s*(\d+(?:\.\d+)?)\s*(ms|s|m)\s*$/.exec(text) ?? [];
   if (amount === undefined || unit === undefined) {
     throw optionError("--wait", "a duration such as 500ms, 60s or 2m");

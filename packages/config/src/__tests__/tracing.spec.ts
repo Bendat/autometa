@@ -36,6 +36,30 @@ describe("tracing", () => {
     expect(found.map((key) => key.path)).toEqual(["default.tracing.export.endpont"]);
   });
 
+  it.each([
+    { otlp: { url: "http://localhost:16686/api/v3/traces/{traceId}", headers: { "x-team": "orders" } } },
+    { use: "./traces/backend.ts", options: { api: "https://traces.example" } },
+  ])("takes source: %j", (source) => {
+    const tracing = { source, attributes: ["app.tenant.tier"], logs: true };
+    expect(defineConfig({ default: { ...base, tracing } }).resolve().config.tracing).toEqual(tracing);
+  });
+
+  it.each([
+    ["a url with no place for the id", { otlp: { url: "http://localhost:16686/api/v3/traces" } }],
+    ["a url that is not http", { otlp: { url: "file:///{traceId}" } }],
+    ["both kinds at once", { otlp: { url: "http://x/{traceId}" }, use: "./backend.ts" }],
+    ["a misspelt key", { otlp: { url: "http://x/{traceId}", header: {} } }],
+    ["no module name", { use: "" }],
+  ])("refuses a source with %s", (_, source) => {
+    expect(() => defineConfig({ default: { ...base, tracing: { source: source as never } } }).resolve()).toThrow();
+  });
+
+  it("refuses an empty attribute name", () => {
+    expect(() => defineConfig({ default: { ...base, tracing: { attributes: [""] } } })).toThrow(
+      /tracing\.attributes takes attribute names/
+    );
+  });
+
   it("merges an environment's keys over the default's", () => {
     const config = defineConfig({
       default: { ...base, tracing: { sample: 0.5, link: "http://localhost:16686/trace/{traceId}" } },
