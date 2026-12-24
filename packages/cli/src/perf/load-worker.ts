@@ -31,8 +31,12 @@ export interface LoadWorkerChannel {
 }
 
 /** The scenarios the main process named, found among this process's: a project that registers otherwise is refused. */
-function mixOf(init: LoadWorkerInit, scenarios: readonly LoadScenario[]): { scenario: LoadScenario; weight: number }[] {
-  return init.mix.map(({ scenario: name, weight }) => {
+function mixOf(
+  init: LoadWorkerInit,
+  mix: LoadWorkerInit["mix"],
+  scenarios: readonly LoadScenario[]
+): { scenario: LoadScenario; weight: number }[] {
+  return mix.map(({ scenario: name, weight }) => {
     const scenario = scenarios.find((candidate) => loadScenarioId(candidate) === name);
     if (!scenario) {
       throw new DiagnosticError(AM3503, `Worker ${init.number} did not find the scenario "${name}" the main process loaded.`, { exitCode: 1 });
@@ -86,7 +90,9 @@ export function runLoadWorker(channel: LoadWorkerChannel): void {
     if (loadFailure) {
       throw loadFailure.error;
     }
-    const mix = mixOf(init, load.scenarios());
+    const found = load.scenarios();
+    const mix = mixOf(init, init.mix, found);
+    const loadGroups = init.loadGroups?.map((group) => ({ ...group, mix: mixOf(init, group.mix, found) }));
 
     const agent = (perf.transport ?? "undici") === "undici" ? new Agent() : undefined;
     const restoreTransport = agent ? installDefaultTransport(() => createUndiciTransport({ dispatcher: agent })) : () => undefined;
@@ -103,12 +109,9 @@ export function runLoadWorker(channel: LoadWorkerChannel): void {
       await started;
       const outcome = await runLoad({
         load,
-        mix,
-        model: init.model,
+        ...(loadGroups ? { groups: loadGroups } : { mix, ...(init.model ? { model: init.model } : {}), warmUpMs: init.warmUpMs, offsetMs: init.offsetMs }),
         seed: init.seed,
-        warmUpMs: init.warmUpMs,
         smoke: false,
-        offsetMs: init.offsetMs,
         signal: stop.signal,
         definitionOf: stepDefinitionsOf(registered.plans),
         onWindow: (window) => channel.send({ type: "window", ...window }),
@@ -125,6 +128,7 @@ export function runLoadWorker(channel: LoadWorkerChannel): void {
               iterations: outcome.iterations,
               ...(outcome.arrivals ? { arrivals: outcome.arrivals } : {}),
               ...(outcome.generator ? { generator: outcome.generator } : {}),
+              ...(outcome.groups ? { groups: outcome.groups } : {}),
             },
           },
           resolve

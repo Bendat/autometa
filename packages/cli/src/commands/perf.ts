@@ -4,7 +4,8 @@
  *
  * Four locks keep a load from being run by accident or at the wrong place: the command is its own (a plain run never
  * loads), the environment must declare `perf` (and `default` cannot), every request is checked against the targets
- * before it is sent (AM3601), and the model must keep within the environment's limits (AM3602).
+ * before it is sent (AM3601), and the model must keep within the environment's limits (AM3602). A load with
+ * `perf.groups` (D-220) runs each group's model side by side, and keeps their sum within the limits.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -20,15 +21,24 @@ import { resolveProjectCacheDir, resolveProjectRoot, toRelative } from "@automet
 import { Command, InvalidArgumentError } from "commander";
 
 import { loadExecutorConfig } from "../loaders/config";
+import {
+  assignGroups,
+  groupHeaderLines,
+  groupLimitsLine,
+  measuredFromMs,
+  resolveLoadGroups,
+  type AssignedGroup,
+  type ResolvedLoadGroups,
+} from "../perf/groups";
 import { createLoadRuntime, loadScenarioId } from "../perf/load-runtime";
 import { startLoadStream, type LoadStream } from "../perf/load-stream";
 import { loadSummaryOf } from "../perf/load-summary";
 import { describeModel, formatDuration, resolveLoadModel, type ModelOverrides } from "../perf/model";
-import { liveLine } from "../perf/live-line";
+import { liveLine, type LiveGroup } from "../perf/live-line";
 import { DEFAULT_SEED, runLoad, type LoadModel, type RanLoad } from "../perf/run-load";
 import { registerLoadSecrets } from "../perf/secrets";
 import { runPooledLoad } from "../perf/pool";
-import { selectLoad } from "../perf/selection";
+import { selectLoad, type WeightedScenario } from "../perf/selection";
 import { mostWorkers } from "../perf/split";
 import { stepDefinitionsOf, stepExpressionsOf } from "../perf/step-definitions";
 import { summaryLines } from "../perf/summary";
@@ -145,13 +155,20 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
   }
   registerLoadSecrets(executorConfig, filePath, environment);
 
-  const { model, warmUpMs, limits } = resolveLoadModel(perf, options);
+  // A load has `perf.model` or `perf.groups` (D-220): one of the two is resolved here.
+  const plan = perf.groups ? resolveLoadGroups(perf, options) : undefined;
+  const single = plan ? undefined : resolveLoadModel(perf, options);
+  const models = plan ? plan.groups.map((group) => group.model) : [(single as NonNullable<typeof single>).model];
+  // With groups, the record's `model` is the first group's and its warm-up the longest; each group's model is its own.
+  const model = models[0] as LoadModel;
+  const warmUpMs = plan ? Math.max(0, ...plan.groups.map((group) => group.warmUpMs)) : (single?.warmUpMs ?? 0);
+  const users = models.reduce((sum, each) => sum + mostWorkers(each), 0);
   const seed = options.seed ?? DEFAULT_SEED;
   const workers = options.workers ?? perf.workers ?? 1;
-  if (workers > mostWorkers(model)) {
+  if (workers > users) {
     throw new DiagnosticError(
       AM3607,
-      `--workers ${workers} is more workers than the load has virtual users (${mostWorkers(model)}): each worker carries one at least. ` +
+      `--workers ${workers} is more workers than the load has virtual users (${users}): each worker carries one at least. ` +
         "Use fewer workers, or more users.",
       { exitCode: 2 }
     );
@@ -194,18 +211,24 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
   if (mix.length === 0) {
     throw noScenario();
   }
+  const groups: AssignedGroup[] | undefined = plan ? assignGroups(plan.groups, mix) : undefined;
   checkThresholdNames(perf.thresholds, {
     scenarios: mix.map(({ scenario }) => ({ fullName: scenario.fullName, ...(scenario.uri ? { uri: scenario.uri } : {}) })),
     steps: stepExpressionsOf(registered.plans),
   });
 
-  const total = mix.reduce((sum, { weight }) => sum + weight, 0);
   write(`Load: the "${environment}" environment, against ${perf.targets.join(", ")}`);
-  write(`Model: ${describeModel(model)}`);
-  if (warmUpMs > 0) {
-    write(`Warm-up: ${formatDuration(warmUpMs)} of the model, unmeasured`);
+  if (groups && plan) {
+    for (const line of groupHeaderLines(groups)) write(line);
+    write(groupLimitsLine(plan));
+  } else if (single) {
+    write(`Model: ${describeModel(single.model)}`);
+    if (single.warmUpMs > 0) {
+      write(`Warm-up: ${formatDuration(single.warmUpMs)} of the model, unmeasured`);
+    }
+    const { limits } = single;
+    write(`Limits: ${limits.vus} virtual users, ${limits.rate} a second, ${formatDuration(limits.durationMs)}`);
   }
-  write(`Limits: ${limits.vus} virtual users, ${limits.rate} a second, ${formatDuration(limits.durationMs)}`);
   const transportName = perf.transport ?? "undici";
   write(`Transport: ${transportName} (a client given its own transport keeps it)`);
   // The sequence a load picks depends on the seed and the worker count (D-214): the line says how to pick it again.
@@ -215,8 +238,20 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
     write("Retries and repeats do not apply to a load: each iteration runs once.");
   }
   write(`Mix (seed ${seed}):`);
-  for (const { scenario, weight } of mix) {
-    write(`  ${((weight / total) * 100).toFixed(1).padStart(5)}%  ${scenario.fullName}`);
+  // A weight is a share of its group's mix (D-220 b); a load with one model is one mix.
+  const writeMix = (scenarios: readonly WeightedScenario[], indent: string): void => {
+    const total = scenarios.reduce((sum, { weight }) => sum + weight, 0);
+    for (const { scenario, weight } of scenarios) {
+      write(`${indent}${((weight / total) * 100).toFixed(1).padStart(5)}%  ${scenario.fullName}`);
+    }
+  };
+  if (groups) {
+    for (const group of groups) {
+      write(`  ${group.name}`);
+      writeMix(group.mix, "    ");
+    }
+  } else {
+    writeMix(mix, "  ");
   }
   if (options.dryRun) {
     write("Dry run: nothing was sent.");
@@ -273,8 +308,19 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
   const terminal = options.live === undefined && process.stderr.isTTY === true;
   const live = options.live ?? (terminal ? (line: string) => void process.stderr.write(`\r\x1b[2K${line}`) : undefined);
   let previous: RanLoad | undefined;
+  const planned = plan ? groupsPlannedOf(plan) : plannedOf(model);
+  const liveGroups = groups?.map(
+    (group): LiveGroup => ({
+      name: group.name,
+      kind: group.model.kind,
+      users: mostWorkers(group.model),
+      scenarios: group.mix.map(({ scenario }) => loadScenarioId(scenario)),
+    })
+  );
   const tickLive = (soFar: RanLoad): void => {
-    live?.(liveLine({ soFar, ...(previous ? { previous } : {}), vus: vusOf(model), ...plannedOf(model) }));
+    live?.(
+      liveLine({ soFar, ...(previous ? { previous } : {}), vus: users, ...planned, ...(liveGroups ? { groups: liveGroups } : {}) })
+    );
     previous = soFar;
   };
   // A worker's refused request (PF35), as the guard of this process would have thrown it.
@@ -288,9 +334,8 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
     const outcome = await runLoad({
       load,
       mix,
-      model,
+      ...(groups ? { groups } : { model, warmUpMs }),
       seed,
-      warmUpMs,
       signal: stop.signal,
       definitionOf: stepDefinitionsOf(registered.plans),
       ...(watch ? { watch } : {}),
@@ -313,7 +358,17 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
                   mix: mix.map(({ scenario, weight }) => ({ scenario: loadScenarioId(scenario), weight })),
                   warmUpMs,
                 },
-                model,
+                ...(groups
+                  ? {
+                      groups: groups.map((group) => ({
+                        name: group.name,
+                        model: group.model,
+                        startAtMs: group.startAtMs,
+                        warmUpMs: group.warmUpMs,
+                        mix: group.mix.map(({ scenario, weight }) => ({ scenario: loadScenarioId(scenario), weight })),
+                      })),
+                    }
+                  : { model }),
                 seed,
                 signal: stop.signal,
                 onTick: tickLive,
@@ -366,6 +421,15 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
         warmUpMs,
         outcome,
         weights: new Map(mix.map(({ scenario, weight }) => [loadScenarioId(scenario), weight])),
+        ...(groups
+          ? {
+              groups: groups.map((group) => ({
+                name: group.name,
+                model: group.model,
+                scenarios: group.mix.map(({ scenario }) => loadScenarioId(scenario)),
+              })),
+            }
+          : {}),
         thresholds: results,
         workers,
         ...(lostWorker
@@ -405,13 +469,15 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
   }
 }
 
-const vusOf = (model: LoadModel): number => (model.kind === "closed" ? model.vus : model.maxVus);
-
 /** A load's planned length, for the live line: a closed model's duration, an open model's stages. */
 const plannedOf = (model: LoadModel): { plannedMs?: number } => {
   if (model.kind === "open") return { plannedMs: model.stages.reduce((sum, stage) => sum + stage.durationMs, 0) };
   return model.durationMs !== undefined ? { plannedMs: model.durationMs } : {};
 };
+
+/** A load with groups' planned measured length: from the first measured schedule to the last group's end. */
+const groupsPlannedOf = ({ groups, endMs }: ResolvedLoadGroups): { plannedMs?: number } =>
+  endMs === undefined ? {} : { plannedMs: endMs - Math.min(...groups.map(measuredFromMs)) };
 
 /** What `--format` asks for: anything but `json:<path>` and `messages[:path]` is refused before the load starts. */
 function outputsOf(formats: readonly string[]): { json: string[]; messages: string[] } {

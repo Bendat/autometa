@@ -8,12 +8,24 @@ import type { SerializedError } from "../runtime/workers/protocol";
 import type { GeneratorSummary } from "./generator-health";
 import type { LoadFigures } from "./measurements";
 import type { OpenModelSummary } from "./driver";
-import type { LoadModel } from "./run-load";
+import type { GroupSpan, LoadModel } from "./run-load";
 
-export const PERF_PROTOCOL_VERSION = 1;
+export const PERF_PROTOCOL_VERSION = 2;
 
 /** The environment variable that makes the worker entry a load's worker. */
 export const PERF_WORKER_ENV_VAR = "AUTOMETA_PERF_WORKER";
+
+/** A worker's share of one group of a load (PF49). */
+export interface LoadWorkerGroup {
+  readonly name: string;
+  readonly model: LoadModel;
+  readonly startAtMs: number;
+  readonly warmUpMs: number;
+  /** How long after the group's start the worker's share of it starts. */
+  readonly offsetMs: number;
+  /** The group's scenarios by identity, and their weights within it. */
+  readonly mix: readonly { readonly scenario: string; readonly weight: number }[];
+}
 
 /** What a worker is handed once: where the project is, what the main process compiled, and its share of the load. */
 export interface LoadWorkerInit {
@@ -32,8 +44,10 @@ export interface LoadWorkerInit {
   readonly bundle?: RunBundle;
   /** The scenarios of the load by identity (`loadScenarioId`), and their weights: the worker finds the same ones. */
   readonly mix: readonly { readonly scenario: string; readonly weight: number }[];
-  /** The worker's share of the model, and how long after the start its schedule starts. */
-  readonly model: LoadModel;
+  /** The worker's share of the model, and how long after the start its schedule starts; absent with `loadGroups`. */
+  readonly model?: LoadModel;
+  /** The worker's share of each group it carries any of; present for a load with groups, and then maybe empty. */
+  readonly loadGroups?: readonly LoadWorkerGroup[];
   readonly offsetMs: number;
   readonly seed: number;
   readonly warmUpMs: number;
@@ -45,6 +59,8 @@ export interface LoadWorkerDone {
   readonly iterations: number;
   readonly arrivals?: OpenModelSummary;
   readonly generator?: GeneratorSummary;
+  /** For a load with groups: when this worker measured each it carries. */
+  readonly groups?: readonly GroupSpan[];
 }
 
 export type LoadMainMessage =

@@ -51,6 +51,11 @@ describe("a load's groups (PF45)", () => {
     ]);
   });
 
+  it("reads only the model flags of the command's options", () => {
+    const options = { cwd: "/project", workers: 2, seed: 4 };
+    expect(resolveLoadGroups({ groups: { search } }, options).groups).toHaveLength(1);
+  });
+
   it("refuses the command line's model flags, which would not say which group they mean", () => {
     for (const override of [{ vus: 2 }, { rate: 5 }, { duration: "1m" }, { iterations: 3 }]) {
       expect(refusalOf(() => resolveLoadGroups({ groups: { search } }, override)).message).toContain("perf.groups");

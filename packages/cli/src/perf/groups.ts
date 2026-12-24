@@ -114,7 +114,8 @@ const asking = (groups: readonly string[]): string => `the ${namesOf(groups)} ${
 
 /** `perf.groups` as the load runs them, or a refusal: AM3602 when together they pass a limit at some moment. */
 export function resolveLoadGroups(perf: PerfGroupsSource, overrides: ModelOverrides = {}): ResolvedLoadGroups {
-  if (Object.values(overrides).some((each) => each !== undefined)) {
+  // The command hands over all its options: only the four that set a model count.
+  if ([overrides.vus, overrides.rate, overrides.duration, overrides.iterations].some((each) => each !== undefined)) {
     throw new UsageError(
       "--vus, --rate, --duration and --iterations set perf.model; this environment's load has perf.groups, each with a " +
         "model of its own. Change the group's model in the config."

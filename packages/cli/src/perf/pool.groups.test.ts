@@ -1,0 +1,112 @@
+// How a load with groups is shared between worker processes and added up (design performance-mode PF49). The workers
+// here are stand-ins that answer as a worker does; no process starts.
+import type { ChildProcess } from "node:child_process";
+import { EventEmitter } from "node:events";
+
+import { describe, expect, it } from "vitest";
+
+import { runPooledLoad, type PoolGroup } from "./pool";
+import type { LoadMainMessage, LoadWorkerInit } from "./pool-protocol";
+
+const groups: readonly PoolGroup[] = [
+  {
+    name: "feed",
+    model: { kind: "open", stages: [{ durationMs: 1000, from: 20, to: 20 }], maxVus: 8 },
+    startAtMs: 500,
+    warmUpMs: 100,
+    mix: [{ scenario: "Place an order", weight: 1 }],
+  },
+  {
+    name: "search",
+    model: { kind: "closed", vus: 1, durationMs: 1000 },
+    startAtMs: 0,
+    warmUpMs: 0,
+    mix: [{ scenario: "Search the menu", weight: 2 }],
+  },
+];
+
+/** A worker that says it is ready, and on "start" reports the spans `spansOf` gives it and ends. */
+const standIns = (spansOf: (init: LoadWorkerInit) => readonly { name: string; startMs: number; endMs: number }[]) => {
+  const inits: LoadWorkerInit[] = [];
+  const start = (): ChildProcess => {
+    let own: LoadWorkerInit | undefined;
+    const child = Object.assign(new EventEmitter(), {
+      connected: true,
+      exitCode: null as number | null,
+      signalCode: null,
+      kill: () => true,
+      send: (message: LoadMainMessage) => {
+        if (message.type === "load") {
+          own = message.init;
+          inits.push(message.init);
+          queueMicrotask(() => child.emit("message", { type: "ready", version: message.version }));
+        } else if (message.type === "start") {
+          queueMicrotask(() => {
+            const figures = { scenarios: [], steps: [], operations: [], errors: {}, unattributed: 0 };
+            const spans = spansOf(own as LoadWorkerInit).map((span) => ({ ...span, scenarios: [] }));
+            child.emit("message", { type: "done", done: { figures, iterations: 1, groups: spans } });
+            child.exitCode = 0;
+            child.emit("exit", 0);
+          });
+        }
+      },
+    });
+    return child as unknown as ChildProcess;
+  };
+  return { inits, start };
+};
+
+const init = { cwd: "/", configPath: "/autometa.config.ts", environment: "load", featureFiles: [], mix: [], warmUpMs: 0 };
+
+describe("a load with groups over workers (PF49)", () => {
+  it("gives every worker its share of each group, one user to each of the first workers of a small closed group", async () => {
+    const workers = standIns(() => []);
+    await runPooledLoad({ workers: 2, init, groups, seed: 3, start: workers.start });
+    expect(workers.inits.map((each) => each.seed)).toEqual([3, 4]);
+    expect(workers.inits.map((each) => each.model)).toEqual([undefined, undefined]);
+    expect(workers.inits[0]?.loadGroups).toEqual([
+      {
+        ...groups[0],
+        model: { kind: "open", stages: [{ durationMs: 1000, from: 10, to: 10 }], maxVus: 4 },
+        offsetMs: 0,
+      },
+      { ...groups[1], offsetMs: 0 },
+    ]);
+    // 20 a second in all, so the second worker's arrivals start 50 ms later; the search's one user is the first's.
+    expect(workers.inits[1]?.loadGroups).toEqual([
+      {
+        ...groups[0],
+        model: { kind: "open", stages: [{ durationMs: 1000, from: 10, to: 10 }], maxVus: 4 },
+        offsetMs: 50,
+      },
+    ]);
+  });
+
+  it("measures each group from its earliest worker to its latest, and the load over them all", async () => {
+    const workers = standIns((own) =>
+      own.number === 1
+        ? [
+            { name: "feed", startMs: 610, endMs: 1600 },
+            { name: "search", startMs: 2, endMs: 1002 },
+          ]
+        : [{ name: "feed", startMs: 650, endMs: 1700 }]
+    );
+    const outcome = await runPooledLoad({ workers: 2, init, groups, seed: 1, start: workers.start });
+    expect(outcome.groups).toEqual([
+      { name: "feed", scenarios: ["Place an order"], startMs: 610, endMs: 1700 },
+      { name: "search", scenarios: ["Search the menu"], startMs: 2, endMs: 1002 },
+    ]);
+    expect(outcome.wallMs).toBe(1698);
+    expect(outcome.iterations).toBe(2);
+  });
+
+  it("says a group no worker measured started when it was due and took no time", async () => {
+    const workers = standIns(() => [{ name: "feed", startMs: 600, endMs: 600 }]);
+    const outcome = await runPooledLoad({ workers: 1, init, groups, seed: 1, start: workers.start });
+    expect(outcome.groups?.map((group) => [group.startMs, group.endMs])).toEqual([
+      [600, 600],
+      [0, 0],
+    ]);
+    expect(outcome.wallMs).toBe(0);
+  });
+});

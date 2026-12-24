@@ -9,6 +9,7 @@ import { installedTransport } from "@autometa/http/default-transport";
 import { validateRecord } from "@autometa/messages/testing";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { AM3610 } from "../perf/groups";
 import { LatencyHistogram } from "../perf/histogram";
 import { AM3601 } from "../perf/targets";
 import { AM3603, AM3605, AM3607, runPerf } from "./perf";
@@ -534,5 +535,115 @@ export default defineConfig({
 `);
     expect((await perf()).exitCode).toBe(1);
     expect(lines).toContain("The load did not start: a scenario failed its warm-up iteration, so every iteration would fail.");
+  });
+
+  describe("a load with groups (D-220)", () => {
+    const cafeInGroups = `Feature: The café under load
+
+  @perf @search
+  Scenario: Read the menu
+    When I read the menu
+
+  @perf @feed
+  Scenario: Read the new prices
+    When I read the menu
+`;
+    const grouped = (groups: string) => `{ targets: [process.env.PERF_TEST_CAFE as string], groups: ${groups} }`;
+    const searchAndFeed = grouped(`{
+      search: { select: "@search", model: { kind: "closed", vus: 2, iterations: 5 } },
+      feed: { select: "@feed", startAt: "1s", warmUp: "300ms", model: { kind: "open", rate: 20, duration: "1s", maxVus: 2 } },
+    }`);
+    const header = () => [
+      `Load: the "load" environment, against ${cafe.url}`,
+      "Groups: search · closed, 2 users from 0:00, 5 iterations each · 1 scenario",
+      "        feed · open, 20 a second from 0:01 (warmed 300ms) for 1s (up to 2 users) · 1 scenario",
+      "Limits: 4 of 100 users at the peak (0:01), 20 of 200 a second, up to 15m",
+      "Transport: undici (a client given its own transport keeps it)",
+    ];
+
+    it("says each group before it sends anything, on a dry run", { timeout: 60_000 }, async () => {
+      project(cafeInGroups, searchAndFeed);
+      const before = cafe.hits();
+      expect((await perf({ dryRun: true })).exitCode).toBe(0);
+      expect(cafe.hits()).toBe(before);
+      expect(lines).toEqual([
+        ...header(),
+        "Workers: 1 · repeat with --seed 1 --workers 1",
+        "Mix (seed 1):",
+        "  search",
+        "    100.0%  The café under load › Read the menu",
+        "  feed",
+        "    100.0%  The café under load › Read the new prices",
+        "Dry run: nothing was sent.",
+      ]);
+    });
+
+    it("runs the groups in two workers, one starting late, and records each", { timeout: 120_000 }, async () => {
+      project(cafeInGroups, searchAndFeed);
+      const before = cafe.hits();
+      const { exitCode } = await perf({ workers: 2, formats: ["json:reports/load.json"] });
+      expect(exitCode).toBe(0);
+      expect(lines.slice(0, 5)).toEqual(header());
+      const record = JSON.parse(readFileSync(join(dir, "reports/load.json"), "utf8")) as LoadSummaryRecord;
+      expect(validateRecord(LOAD_SUMMARY_SCHEMA, record)).toEqual([]);
+      const [search, feed] = record.groups ?? [];
+      const ids = record.scenarios.map((each) => `${each.uri}#${each.scenario}`);
+      expect(search).toMatchObject({ name: "search", model: { kind: "closed", vus: 2, iterations: 5 }, iterations: 10 });
+      expect(feed).toMatchObject({ name: "feed", model: { kind: "open", maxVus: 2 } });
+      expect([...(search?.scenarios ?? []), ...(feed?.scenarios ?? [])].sort()).toEqual([...ids].sort());
+      // Twenty arrivals a second for a second, between the two workers, each measured or dropped for want of a user.
+      expect((feed?.iterations ?? 0) + (record.arrivals?.dropped ?? 0)).toBe(20);
+      expect(record.arrivals?.arrived).toBe(20);
+      // Measured from its start and its warm-up: 1.3 s into the load at the earliest.
+      expect(feed?.startMs).toBeGreaterThanOrEqual(1300);
+      expect(feed?.endMs).toBeGreaterThan(feed?.startMs ?? 0);
+      expect(search?.startMs).toBeLessThan(1000);
+      expect(record.scenarios.map((each) => [each.group, each.share]).sort()).toEqual([
+        ["feed", 1],
+        ["search", 1],
+      ]);
+      // The smoke pass, the feed's warm-up (three arrivals a worker), then what each group measured.
+      expect(cafe.hits() - before).toBe(2 + 6 + record.iterations);
+    });
+
+    it("refuses a scenario in two groups or in none, before it sends anything (AM3610)", { timeout: 60_000 }, async () => {
+      const before = cafe.hits();
+      project(cafeInGroups, grouped(`{ all: { select: "@perf", model: { kind: "closed", vus: 1, iterations: 1 } }, feed: { select: "@feed", model: { kind: "closed", vus: 1, iterations: 1 } } }`));
+      const twice = await refusalOf(perf());
+      expect(twice).toMatchObject({ code: AM3610, exitCode: 2 });
+      expect(twice?.message).toContain('selected by two groups, "all" and "feed"');
+      dir = join(workRoot, `project-${++counter}`);
+      process.env.AUTOMETA_CACHE_DIR = join(dir, ".cache");
+      project(cafeInGroups, grouped(`{ feed: { select: "@feed", model: { kind: "closed", vus: 1, iterations: 1 } } }`));
+      const none = await refusalOf(perf());
+      expect(none).toMatchObject({ code: AM3610, exitCode: 2 });
+      expect(none?.message).toContain('No group selects "The café under load › Read the menu"');
+      expect(cafe.hits()).toBe(before);
+    });
+
+    it("counts workers against every group's users together (AM3607)", { timeout: 120_000 }, async () => {
+      const small = `{
+        search: { select: "@search", model: { kind: "closed", vus: 1, iterations: 2 } },
+        feed: { select: "@feed", model: { kind: "closed", vus: 1, iterations: 2 } },
+      }`;
+      project(cafeInGroups, grouped(small));
+      const refusal = await refusalOf(perf({ workers: 3 }));
+      expect(refusal).toMatchObject({ code: AM3607, exitCode: 2 });
+      expect(refusal?.message).toContain("virtual users (2)");
+      // Two workers, two users: each group's one user is on the first worker, and the second carries none.
+      expect((await perf({ workers: 2 })).exitCode).toBe(0);
+      expect(lines.find((line) => line.includes(" iterations in "))).toMatch(/^4 iterations in /);
+    });
+
+    it("writes a record with its group for a single declared group, and refuses the model's flags", { timeout: 60_000 }, async () => {
+      project(cafeInGroups, grouped(`{ cafe: { select: "@perf", model: { kind: "closed", vus: 1, iterations: 2 } } }`));
+      await expect(perf({ vus: 2 })).rejects.toThrow(UsageError);
+      expect((await perf({ formats: ["json:reports/load.json"] })).exitCode).toBe(0);
+      const record = JSON.parse(readFileSync(join(dir, "reports/load.json"), "utf8")) as LoadSummaryRecord;
+      expect(record.groups?.map((group) => [group.name, group.iterations])).toEqual([["cafe", 2]]);
+      // A scenario the seed never picked has no figures; each that ran is half of the group's mix.
+      expect(record.scenarios.length).toBeGreaterThan(0);
+      for (const each of record.scenarios) expect(each).toMatchObject({ group: "cafe", share: 0.5 });
+    });
   });
 });

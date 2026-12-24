@@ -20,22 +20,29 @@ import {
   PERF_WORKER_ENV_VAR,
   type LoadMainMessage,
   type LoadWorkerDone,
+  type LoadWorkerGroup,
   type LoadWorkerInit,
   type LoadWorkerMessage,
 } from "./pool-protocol";
-import type { LoadModel, RanLoad } from "./run-load";
-import { splitModel } from "./split";
+import type { GroupSpan, LoadModel, RanLoad } from "./run-load";
+import { splitGroup, splitModel } from "./split";
 
 /** The code of a load's worker that ended before its share was done. */
 export const AM3608 = "AM3608";
 
 /** What every worker is given: the same project and load, each with its own share. */
-export type LoadPoolInit = Omit<LoadWorkerInit, "number" | "model" | "offsetMs" | "seed">;
+export type LoadPoolInit = Omit<LoadWorkerInit, "number" | "model" | "loadGroups" | "offsetMs" | "seed">;
+
+/** A group of the whole load, as the pool shares it out. */
+export type PoolGroup = Omit<LoadWorkerGroup, "offsetMs">;
 
 export interface LoadPoolOptions {
   readonly workers: number;
   readonly init: LoadPoolInit;
-  readonly model: LoadModel;
+  /** The load's one model; a load with `groups` has none. */
+  readonly model?: LoadModel;
+  /** The load's groups (PF49), instead of `model`: every worker carries a share of each. */
+  readonly groups?: readonly PoolGroup[];
   readonly seed: number;
   readonly signal?: AbortSignal;
   /** Called once a second with the sum so far. */
@@ -54,6 +61,35 @@ export interface LoadPoolOptions {
 
 /** What the workers ran, added up. */
 export type PooledLoad = Omit<RanLoad, "kind" | "seed" | "stopped">;
+
+/** Worker `k`'s part of the load: its share of the model, or of each group it carries any of. */
+function shareFor(options: LoadPoolOptions, k: number): Pick<LoadWorkerInit, "model" | "loadGroups" | "offsetMs"> {
+  if (options.groups) {
+    const groups = options.groups.flatMap((group) => {
+      const share = splitGroup(group.model, options.workers, k);
+      return share ? [{ ...group, model: share.model, offsetMs: share.offsetMs }] : [];
+    });
+    return { loadGroups: groups, offsetMs: 0 };
+  }
+  const share = splitModel(options.model as LoadModel, options.workers, k);
+  return { model: share.model, offsetMs: share.offsetMs };
+}
+
+/** When a group's measured schedule is due to begin, on the load's clock. */
+const dueFrom = (group: PoolGroup): number => group.startAtMs + group.warmUpMs;
+
+/** A group over every worker that reported it: from the first to start measuring it to the last to finish it. */
+function spanOf(group: PoolGroup, reported: readonly GroupSpan[], lostAt: number | undefined): GroupSpan {
+  const named = { name: group.name, scenarios: group.mix.map(({ scenario }) => scenario) };
+  // A worker the load was stopped in before the group's turn reports it as taking no time.
+  const ran = reported.filter((span) => span.name === group.name && span.endMs > span.startMs);
+  if (ran.length > 0) {
+    return { ...named, startMs: Math.min(...ran.map((span) => span.startMs)), endMs: Math.max(...ran.map((span) => span.endMs)) };
+  }
+  // A worker that was lost reports no span: its group ran, if its time had come, until the load ended.
+  const startMs = dueFrom(group);
+  return { ...named, startMs, endMs: Math.max(startMs, lostAt ?? startMs) };
+}
 
 /** The generator's health over every worker: the worst window of any, and the CPU of all. */
 export function combineGenerators(summaries: readonly GeneratorSummary[]): GeneratorSummary | undefined {
@@ -86,7 +122,28 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
   let lost = false;
   let began = 0;
   const now = () => performance.now();
-  const soFar = (): RanLoad => ({ kind: "ran", figures, wallMs: began === 0 ? 0 : now() - began, iterations, seed: options.seed, stopped: false });
+  const groups = options.groups;
+  // With groups, the load is measured from the first group's measured schedule, as in one process.
+  const measuredFrom = groups && groups.length > 0 ? Math.min(...groups.map(dueFrom)) : 0;
+  const elapsed = () => (began === 0 ? 0 : now() - began);
+  const soFar = (): RanLoad => ({
+    kind: "ran",
+    figures,
+    wallMs: Math.max(0, elapsed() - measuredFrom),
+    iterations,
+    seed: options.seed,
+    stopped: false,
+    ...(groups
+      ? {
+          groups: groups.map((group) => ({
+            name: group.name,
+            scenarios: group.mix.map(({ scenario }) => scenario),
+            startMs: dueFrom(group),
+            endMs: Math.max(dueFrom(group), elapsed()),
+          })),
+        }
+      : {}),
+  });
 
   const onStop = () => send({ type: "stop" });
   options.signal?.addEventListener("abort", onStop, { once: true });
@@ -104,7 +161,7 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
       };
       for (let k = 0; k < workers; k += 1) {
         const number = k + 1;
-        const share = splitModel(options.model, workers, k);
+        const share = shareFor(options, k);
         const child = start(number);
         children.push(child);
         let finished = false;
@@ -161,7 +218,7 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
           if (ended === workers) resolve();
         });
         child.on("error", (error) => lose(number, error));
-        const init: LoadWorkerInit = { ...options.init, number, model: share.model, offsetMs: share.offsetMs, seed: options.seed + k };
+        const init: LoadWorkerInit = { ...options.init, ...share, number, seed: options.seed + k };
         child.send({ type: "load", version: PERF_PROTOCOL_VERSION, init } satisfies LoadMainMessage);
       }
     });
@@ -175,11 +232,17 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
     undefined
   );
   const generator = combineGenerators(done.flatMap((each) => (each.generator ? [each.generator] : [])));
+  const reported = done.flatMap((each) => each.groups ?? []);
+  const spans = groups?.map((group) => spanOf(group, reported, lost ? elapsed() : undefined));
+  const measured = spans?.filter((span) => span.endMs > span.startMs) ?? [];
+  const groupedWallMs =
+    measured.length > 0 ? Math.max(...measured.map((span) => span.endMs)) - Math.min(...measured.map((span) => span.startMs)) : 0;
   return {
     figures,
-    wallMs: began === 0 ? 0 : now() - began,
+    wallMs: spans ? groupedWallMs : elapsed(),
     iterations,
     ...(arrivals ? { arrivals } : {}),
     ...(generator ? { generator } : {}),
+    ...(spans ? { groups: spans } : {}),
   };
 }
