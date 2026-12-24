@@ -390,7 +390,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
           clock,
           pick: createPicker(weighted, plan.seed),
           ...(signal ? { signal } : {}),
-          iterate: (scenario: LoadScenario, vu: number) => load.iterate(scenario, { vu, timed: false }),
+          iterate: (scenario: LoadScenario, vu: number) => load.iterate(scenario, { vu, group: plan.name, timed: false }),
           onIteration: () => undefined,
         };
         const model = warmUpModel(plan.model, plan.warmUpMs);
@@ -413,7 +413,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
           const period = periodOf(due);
           series?.started(plan.name);
           if (counts) arrive(false);
-          return load.iterate(scenario, { vu, timed: true, ...(period !== undefined ? { period } : {}) });
+          return load.iterate(scenario, { vu, group: plan.name, timed: true, ...(period !== undefined ? { period } : {}) });
         },
         onIteration: (completed: Parameters<LoadMeasurements["recordIteration"]>[0]) => {
           iterations += 1;

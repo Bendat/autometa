@@ -1,3 +1,4 @@
+import { currentVirtualUser } from "@autometa/suite-tree/internal";
 import { describe, expect, it } from "vitest";
 
 import { createLoadRuntime, currentIteration, loadScenarioId, type LoadScenario } from "./load-runtime";
@@ -140,6 +141,25 @@ describe("the load runtime", () => {
     expect(seen.sort()).toEqual([1, 2, 3]);
     expect(currentIteration()).toBeUndefined();
     expect(load.runtime.currentTestName()).toBeUndefined();
+  });
+
+  it("runs an iteration as its virtual user: its number in its group, and the smoke pass's own", async () => {
+    const load = createLoadRuntime();
+    const users: (string | undefined)[] = [];
+    load.runtime.suite("Feature: Ordering", () => {
+      load.runtime.test("Order a drink", async () => {
+        await tick();
+        users.push(currentVirtualUser());
+      });
+    });
+    const [scenario] = registered(load.scenarios()) as [LoadScenario];
+    await load.iterate(scenario, { vu: 0, timed: false });
+    await load.iterate(scenario, { vu: 1, timed: false });
+    await load.iterate(scenario, { vu: 1, timed: true });
+    await load.iterate(scenario, { vu: 1, timed: true, group: "browsers" });
+    await load.iterate(scenario, { vu: 2, timed: true, group: "browsers" });
+    expect(users).toEqual(["smoke", "default/1", "default/1", "browsers/1", "browsers/2"]);
+    expect(currentVirtualUser()).toBeUndefined();
   });
 
   it("returns what an iteration threw instead of throwing it, so the load goes on", async () => {

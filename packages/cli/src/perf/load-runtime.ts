@@ -7,16 +7,22 @@
  * Iterations run at the same time in one process. The executor calls `currentTestName`, `skipCurrentTest` and
  * `reportOutcome` inside the test's own async context (the contract in `@autometa/executor`'s `ExecutorRuntime`), so
  * each answer comes from the iteration's context here, never from a variable.
+ *
+ * Each iteration also runs as its virtual user, which is who holds the `vu` fixtures it reads (PF15). They end with the
+ * suite tree's worker, in {@link LoadRuntime.tearDown}.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import type { ScenarioOutcome } from "@autometa/events";
 import type { ExecutorRuntime, HookHandler, SuiteFn, TestFn } from "@autometa/executor";
+import { runAsVirtualUser } from "@autometa/suite-tree/internal";
 
 /** What the driver says about an iteration as it starts it. */
 export interface IterationStart {
-  /** The virtual user running it, from 1; `0` for a warm-up iteration. */
+  /** The virtual user running it, from 1 in its group; `0` for the smoke pass. */
   readonly vu: number;
+  /** The group (PF45) whose user it is: each group numbers its own. Absent for the smoke pass. */
+  readonly group?: string;
   /** Whether it is measured: the warm-up iteration of each scenario is not. */
   readonly timed: boolean;
   /** The period (PF54) the time it was due falls in: absent in none, and for what is not measured. */
@@ -98,6 +104,9 @@ interface SuiteNode {
 }
 
 const iterations = new AsyncLocalStorage<Iteration>();
+
+/** Which virtual user an iteration is of, across the process: the smoke pass has one of its own. */
+const virtualUserId = ({ vu, group }: IterationStart): string => (vu === 0 ? "smoke" : `${group ?? "default"}/${vu}`);
 
 /** The iteration whose async context this is, or `undefined` outside one. */
 export const currentIteration = (): Iteration | undefined => iterations.getStore();
@@ -278,7 +287,7 @@ export function createLoadRuntime(): LoadRuntime {
         let error: unknown;
         let threw = false;
         try {
-          await scenario.body();
+          await runAsVirtualUser(virtualUserId(start), scenario.body);
         } catch (thrown) {
           threw = true;
           error = thrown;
