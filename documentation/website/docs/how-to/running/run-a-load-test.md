@@ -197,7 +197,7 @@ pnpm exec autometa perf -e load --format json:reports/load.json
 pnpm exec autometa perf -e load --format messages:reports/load.ndjson
 ```
 
-The stream reads as a small functional run: each scenario's warm-up iteration is a test case with its steps, so a scenario that failed there shows like any failed scenario, and the load summary is attached at the end. The iterations of the load are not test cases. The JSON file holds one record: the load's `groups`, each with its model as run (a load with one `model` is one group, named `default`), the seed, a latency histogram for each scenario, step and HTTP operation, the error groups and each threshold's outcome. Its shape is fixed by a JSON Schema, `LOAD_SUMMARY_SCHEMA` in `@autometa/messages`.
+The stream reads as a small functional run: each scenario's warm-up iteration is a test case with its steps, so a scenario that failed there shows like any failed scenario, and the load summary is attached at the end. The iterations of the load are not test cases, though a few are [kept as examples](#read-an-example-iteration). The JSON file holds one record: the load's `groups`, each with its model as run (a load with one `model` is one group, named `default`), the seed, a latency histogram for each scenario, step and HTTP operation, the error groups and each threshold's outcome. Its shape is fixed by a JSON Schema, `LOAD_SUMMARY_SCHEMA` in `@autometa/messages`.
 
 While the load runs, a terminal shows one line, rewritten every second: the virtual users, the iterations a second over the last second, the p95 and error rate so far, and how far the load has got:
 
@@ -265,6 +265,55 @@ Over the bound         20 iterations · 1.35 s mean
 ```
 
 The figures are means within the time ranges the load keeps, so they add up to the bar. A percentile is never split into parts: a p95 is not the sum of its parts' p95s.
+
+### Read an example iteration
+
+Figures say how often something was slow or failed, not what happened when it did. For that, a load keeps a few iterations of each scenario in full:
+
+- the **three slowest**, by latency;
+- the **first three that failed** with each error, for up to ten errors;
+- one **typical** one, close to the median (p50). Each worker holds a few candidates near the median as it runs, and the closest is taken at the end. If that one is already kept as slow or failed, no other is added.
+
+Every iteration is listed once: a failed one that is also among the slowest is shown as both. A scenario has 34 at most, and a load 300 at most, in 2 MB of the record at most. When a load has more, every scenario's slowest one, its first failure of each error and its typical one are kept before anyone's second. With [workers](#carry-more-users-with-workers), they are chosen across all of them.
+
+Nothing to set: every load keeps them. In the report, open **Scenarios**, a scenario and then **Examples**; or **Errors**, and **Examples** under an error. Each row says why the iteration was kept, what went wrong, when it started and how long it took:
+
+```text
+Failed  Slowest                                                  2.41 s  Open
+ensure(received).toBe(expected)
+Started 1:12 in · worker 2, VU 3
+```
+
+The card of a failed threshold has **Open an example**: the scenario's slowest one for a bound on a time, and the first failure for a bound on errors. The card of a load that stopped early has a link to a failure too.
+
+**Open** shows the iteration as the report shows any scenario: its steps and hooks with their status and duration, the error on the step that failed, what was logged, and the [HTTP exchanges](../../reference/api/http-client.md#the-exchange-ledger). A line above the steps says when it was due and when it started, its latency and service time, and the worker and virtual user that ran it:
+
+```text
+due 72.1 s · started 72.4 s · latency 2.41 s (service 2.11 s) · worker 2, VU 3 · group default
+```
+
+To see what was sent and received, not only that a request was made, turn on `capture` for [the client](../../reference/api/http-client.md#the-httpclient-fixture), and [mask by name](../../reference/api/http-client.md#masking-by-name) what must not be written down:
+
+```ts
+http: httpClient(({ env }) => ({
+  baseUrl: env.CAFE_URL,
+  capture: true,
+  mask: { headers: ["x-loyalty-pin"], fields: ["loyaltyCard"] },
+})),
+```
+
+```text
+POST http://127.0.0.1:4000/orders
+> x-loyalty-pin: ‹masked›
+
+{"drink":"espresso","loyaltyCard":"‹masked›"}
+
+503 Service Unavailable (3 ms)
+```
+
+An example is masked like every other output, in the process that ran the iteration, so neither the record nor the report holds a declared secret or a masked header or field. It is still a copy of real requests and responses: treat a load's record and report as you treat a functional run's.
+
+**A load's logs and console output are kept only in its examples.** A step's `log` and `console.log` calls print nothing while the load runs, which would cost the generator time and bury the progress line.
 
 ### Read the load over time
 

@@ -259,6 +259,8 @@ From the top, the tab shows:
 
 A **flag** is a fact you can check against the figures: a failed threshold, errors, late starts, or a step with half or more of its time outside requests.
 
+**Examples** are the iterations [the load kept in full](../../how-to/running/run-a-load-test.md#read-an-example-iteration). A scenario, once open, and an error group under **Errors** each have an **Examples** section, closed, that says how many of each there are (`3 slowest · 4 failed · 1 typical`). It lists them five at a time, a row each, with a chip for why it was kept (`Slowest`, `Failed`, `Typical`; `Failed` is red when a failed bound targets the scenario's errors), the first line of its error or `Passed`, when it started, its worker and virtual user, and its latency. **Open** draws the iteration under its row with the scenario view's own parts: the Before hooks and Background folded, each step with its status, duration, error, logs and HTTP exchanges, and the After hooks. The card of a failed threshold has **Open an example**, and the card of a stopped load **Open a failed iteration**; each opens the scenario, lists its examples and opens that one. A record with no examples draws none of this.
+
 In a scenario, each step is the report's own step row, with where its time goes by mean, in figures that add up:
 
 ```text
