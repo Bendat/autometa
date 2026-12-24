@@ -138,9 +138,9 @@ export type NoDups<P, C, What extends string> = { [K in keyof C]: K extends keyo
  * facet needs of the node it is declared on, as the annotation of its context says (`FacetContext<{ app: {...} }>`). Both
  * are phantoms: the node reads them and nothing at run time does.
  */
-export interface FacetDef<M = any, W = any> {
+export interface FacetDef<M = any, W = any, Ms = any> {
   readonly kind: 'facet';
-  readonly '~facet': { readonly methods: M; readonly need: W };
+  readonly '~facet': { readonly methods: M; readonly need: W; readonly matchers: Ms };
 }
 export type FacetDecl = Record<string, FacetDef>;
 export declare const FACET_NEED: unique symbol;
@@ -159,11 +159,24 @@ export interface FacetNeedError<Message extends string> { readonly [FACET_NEED]:
  * `fixtures() { ... }` method has been inferred, and would refuse a need the node's own fixtures provide.
  */
 export type FacetMethods<CA, S extends Spec> = {
-  readonly [K in keyof CA]: CA[K] extends FacetDef<infer M, infer W>
-    ? [MissingKeys<W, StepWorld<S>>] extends [never] ? M
+  readonly [K in keyof CA]: CA[K] extends FacetDef<infer M, infer W, infer Ms>
+    ? [MissingKeys<W, StepWorld<S>>] extends [never]
+      ? [MismatchedMatchers<Ms, S['matchers']>] extends [never] ? M
+        : FacetNeedError<`facet ${K & string} needs ${Join<`is.${MismatchedMatchers<Ms, S['matchers']>}`>} with the subject and arguments its context names, which this node does not provide`>
       : FacetNeedError<`facet ${K & string} needs ${Join<MissingKeys<W, StepWorld<S>>>}, which this node does not provide`>
     : never;
 };
+/**
+ * The matchers a facet's context names that the node has under another signature: one that does not take every subject, or
+ * every argument list, the facet's type lets it pass. A name the node lacks altogether is the need's (`MissingKeys`).
+ */
+type MismatchedMatchers<Wanted, Has> = string extends keyof Wanted ? never : string extends keyof Has ? never : {
+  [K in keyof Wanted & keyof Has & string]: Wanted[K] extends MatcherDef<infer Subject, infer Args, any>
+    ? Has[K] extends MatcherDef<infer NodeSubject, infer NodeArgs, any>
+      ? [Subject] extends [NodeSubject] ? [Args] extends [NodeArgs] ? never : K : K
+      : K
+    : never;
+}[keyof Wanted & keyof Has & string];
 /** The names `ensure` has itself, or reserves: a facet cannot take one. */
 export type ReservedFacetName = 'soft' | 'all' | 'eventually' | 'not' | 'always' | 'world' | 'http';
 export type NoFacetClashes<P, C> = {
@@ -194,7 +207,7 @@ export type FacetEnsure<M = {}> = (<T>(subject: T, options?: EnsureOptions) => F
  * no annotation `world` is `{}`.
  *
  * `Matchers` names the domain matchers the facet's `ensure` and `is` use, `{ toBeOnTheMenu: typeof toBeOnTheMenu }`; the
- * node has to have them. The world's built-ins are on the context itself, so `Need` says only what the suite adds. Not every
+ * node has to have them, taking every subject and argument list they take. The world's built-ins are on the context itself, so `Need` says only what the suite adds. Not every
  * world has `attach`, `skip`, `scenario`, `feature` or `unique`: a facet read in one that lacks it fails when it uses it
  * (AM2510).
  */

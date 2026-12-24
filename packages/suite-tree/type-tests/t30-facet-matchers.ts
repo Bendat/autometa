@@ -46,3 +46,34 @@ defineSuite({ assertions: { matchers: { toBeOnTheMenu }, facets: { menu } } }).T
 defineSuite({ assertions: { facets: { menu } } }).Then('lacks it', ({ ensure }) => {
   type _error = Assert<Equal<typeof ensure.menu, FacetNeedError<'facet menu needs is.toBeOnTheMenu, which this node does not provide'>>>;
 });
+
+// ---- the node's matcher has to take what the facet's context says it passes, not only have the name
+type Mismatch = FacetNeedError<'facet menu needs is.toBeOnTheMenu with the subject and arguments its context names, which this node does not provide'>;
+const sameShape = defineMatcher({ check: (drink: string) => ({ pass: drink !== '' }) });
+const wider = defineMatcher({ check: (drink: string | number, size?: string) => ({ pass: drink !== size }) });
+const moreArgs = defineMatcher({ check: (drink: string, size: string) => ({ pass: drink !== size }) });
+const otherSubject = defineMatcher({ check: (price: number) => ({ pass: price > 0 }) });
+const narrower = defineMatcher({ check: (drink: 'Latte') => ({ pass: drink === 'Latte' }) });
+
+defineSuite({ assertions: { matchers: { toBeOnTheMenu: sameShape }, facets: { menu } } }).Then('the same signature', ({ ensure }) => {
+  ensure.menu.has('Latte');
+});
+defineSuite({ assertions: { matchers: { toBeOnTheMenu: wider }, facets: { menu } } }).Then('takes all the facet passes, and more', ({ ensure }) => {
+  ensure.menu.has('Latte');
+});
+defineSuite({ assertions: { matchers: { toBeOnTheMenu: moreArgs }, facets: { menu } } }).Then('needs an argument', ({ ensure }) => {
+  type _error = Assert<Equal<typeof ensure.menu, Mismatch>>;
+});
+defineSuite({ assertions: { matchers: { toBeOnTheMenu: otherSubject }, facets: { menu } } }).Then('another subject', ({ ensure }) => {
+  type _error = Assert<Equal<typeof ensure.menu, Mismatch>>;
+  // @ts-expect-error  the facet is not there
+  ensure.menu.has('Latte');
+});
+defineSuite({ assertions: { matchers: { toBeOnTheMenu: narrower } , facets: { menu } } }).Then('a narrower subject', ({ ensure }) => {
+  type _error = Assert<Equal<typeof ensure.menu, Mismatch>>;
+});
+// a matcher inherited from the node above is checked the same way
+const above = defineSuite({ assertions: { matchers: { toBeOnTheMenu: moreArgs } } });
+above.group('below', { assertions: { facets: { menu } } }).Then('inherited', ({ ensure }) => {
+  type _error = Assert<Equal<typeof ensure.menu, Mismatch>>;
+});

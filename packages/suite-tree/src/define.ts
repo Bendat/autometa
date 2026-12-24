@@ -198,9 +198,9 @@ export function isFacet(value: unknown): value is FacetDef & FacetRuntime {
  */
 export function defineFacet<Need = {}, M extends object = object, Matchers = {}>(
   factory: (context: FacetContext<Need, Matchers>) => M
-): FacetDef<M, Need & FacetMatcherNeed<Matchers>> {
+): FacetDef<M, Need & FacetMatcherNeed<Matchers>, Matchers> {
   if (typeof factory !== "function") {
     throw invalid("defineFacet needs a function: defineFacet((ctx) => ({ ...methods })), where ctx is { ensure, isNot, world }.");
   }
-  return Object.freeze({ kind: "facet" as const, factory }) as unknown as FacetDef<M, Need & FacetMatcherNeed<Matchers>>;
+  return Object.freeze({ kind: "facet" as const, factory }) as unknown as FacetDef<M, Need & FacetMatcherNeed<Matchers>, Matchers>;
 }
