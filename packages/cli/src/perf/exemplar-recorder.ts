@@ -4,6 +4,8 @@
  * per virtual user and the kept ones. A kept one is a scenario view (D-132), built and masked here, in the process that
  * ran it, before it is stored, sent from a worker or written.
  */
+import { isAbsolute } from "node:path";
+
 import { redact } from "@autometa/env";
 import { isFrameworkStackFile } from "@autometa/errors/node";
 import { registerTestListener, type EventDispatcher, type EventEnvelope, type TestEvent } from "@autometa/events";
@@ -54,6 +56,9 @@ export interface IterationPlace {
 
 const cut = (text: string, chars: number): string => (text.length > chars ? `${text.slice(0, chars)}…` : text);
 
+/** A file of the project, as a view names one; anything else is this machine's own path, which no record holds. */
+const inProject = (file: string): boolean => !isAbsolute(file) && !file.startsWith("..");
+
 const toTenth = (ms: number): number => Math.round(ms * 10) / 10;
 
 const boundedError = (error: ViewError): ViewError => ({
@@ -98,8 +103,9 @@ export function boundedView(view: ScenarioView): ScenarioView {
     return { ...listed, body: kept };
   };
   const attempts = view.attempts.map((attempt) => {
-    const items = attempt.items.map((item) => ({
+    const items = attempt.items.map(({ location, ...item }) => ({
       ...item,
+      ...(location && inProject(location.file) ? { location } : {}),
       logs: logsOf(item.logs),
       attachments: item.attachments.map(attachmentOf),
       ...(item.error ? { error: boundedError(item.error) } : {}),

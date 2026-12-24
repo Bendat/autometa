@@ -219,4 +219,31 @@ describe("what a kept view holds", () => {
     expect(kept2).toHaveLength(Math.floor(logCharsPerView / (logChars + 1)) + 1);
     expect(kept2.at(-1)?.text).toBe(`${50 - (kept2.length - 1)} more log entries not kept`);
   });
+
+  it("names no file outside the project: a hook of Autometa's own keeps its place in the list, not its path", () => {
+    const hook = (file: string) => ({
+      kind: "hook" as const,
+      text: "After",
+      status: "passed" as const,
+      location: { file, line: 3 },
+      logs: [],
+      attachments: [],
+    });
+    const view = boundedView({
+      version: 1,
+      feature: { keyword: "Feature", name: "Café" },
+      keyword: "Scenario",
+      name: "Order a coffee",
+      tags: [],
+      attempts: [
+        {
+          attempt: 0,
+          status: "passed",
+          logs: [],
+          items: [hook("/opt/tools/runtime/standalone.ts"), hook("../elsewhere/hooks.ts"), hook("src/hooks.ts")],
+        },
+      ],
+    });
+    expect(view.attempts[0]?.items.map((item) => item.location?.file)).toEqual([undefined, undefined, "src/hooks.ts"]);
+  });
 });
