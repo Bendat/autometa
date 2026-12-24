@@ -171,6 +171,24 @@ describe("what a load measures", () => {
     expect(lookup?.operations).toEqual([{ key: "GET /orders/{id}", count: 4, totalMs: 14 }]);
   });
 
+  it("drains the figures since the last drain, and starts afresh", async () => {
+    const dispatcher = EventDispatcher.create();
+    const measurements = new LoadMeasurements({ definitionOf });
+    const stop = measurements.listen(dispatcher);
+    const { load, scenario } = scenarioSending(dispatcher, [
+      stepEvent("step.started", 1, "When ", "I order an espresso", "order"),
+      exchange({ method: "POST", operationId: "createOrder", status: 201, durationMs: 28 }),
+      stepCompleted(1, "When ", "I order an espresso", "order", 43),
+    ]);
+    await load.iterate(scenario, { vu: 1, timed: true });
+    const first = measurements.drain();
+    expect(first.steps[0]?.operations).toEqual([{ key: "createOrder", count: 1, totalMs: 28 }]);
+    expect(measurements.figures()).toEqual({ scenarios: [], steps: [], operations: [], errors: {}, unattributed: 0 });
+    await load.iterate(scenario, { vu: 1, timed: true });
+    stop();
+    expect(measurements.drain().steps[0]).toMatchObject({ totalMs: 43, operations: [{ key: "createOrder", count: 1, totalMs: 28 }] });
+  });
+
   it("counts an exchange recorded outside any iteration as unattributed", async () => {
     const dispatcher = EventDispatcher.create();
     const measurements = new LoadMeasurements();

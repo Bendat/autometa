@@ -253,6 +253,21 @@ export class LoadMeasurements {
     }
   }
 
+  /**
+   * The figures since the last drain, and starts afresh: what a worker sends the main process each second (PF26), which
+   * adds them up with `mergeFigures`. An iteration still running is counted in the window it ends in.
+   */
+  drain(): LoadFigures {
+    const figures = this.figures();
+    this.scenarioEntries.clear();
+    this.stepEntries.clear();
+    this.operationEntries.clear();
+    this.errorGroups.clear();
+    this.stepOperations.clear();
+    this.unattributed = 0;
+    return figures;
+  }
+
   figures(): LoadFigures {
     return {
       scenarios: [...this.scenarioEntries].map(([scenario, entry]) => ({
