@@ -1059,26 +1059,26 @@ describe("a load with periods (D-220)", () => {
   const cellsOf = (row: HTMLElement): (string | null | undefined)[] =>
     [".row-name", ".row-path", ".row-figures"].map((each) => row.querySelector(each)?.textContent);
 
-  it("draws the Periods card after the verdict and the lead, the worst change first", async () => {
+  it("draws the Periods card after the verdict and the lead, the failed row first, then the worst change", async () => {
     const document = await open(cafeWithPeriods());
     expect(cards(document).slice(0, 4)).toEqual(["Load verdict", "Threshold failed", "Periods", "Scenarios"]);
     expect(section(document, "Periods")?.textContent).toContain(
       "Café alone 0:00-1:00 (baseline) · Under the feed 1:30-6:00"
     );
     expect(rowsOf(document).map((row) => row.querySelector(".row-name")?.textContent)).toEqual([
+      "createOrder",
       "listMenu",
       "Order a coffee",
-      "createOrder",
       "Read the menu",
     ]);
-    expect(cellsOf(must(rowsOf(document)[0]))).toEqual([
+    expect(cellsOf(must(rowsOf(document)[1]))).toEqual([
       "listMenu",
       "Request · Café alone → Under the feed",
       "p95 120 ms → 480 ms (×4.0)",
     ]);
     // Four times as slow is data; only the row past a period's bound is red.
-    expect(rowsOf(document).map((row) => row.querySelector(".t-failed") !== null)).toEqual([false, false, true, false]);
-    expect(rowsOf(document)[2]?.querySelector(".chip.fail")?.textContent).toBe("Failed · request p95 240 ms");
+    expect(rowsOf(document).map((row) => row.querySelector(".t-failed") !== null)).toEqual([true, false, false, false]);
+    expect(rowsOf(document)[0]?.querySelector(".chip.fail")?.textContent).toBe("Failed · request p95 240 ms");
     // The verdict's sentence keeps its fixed form, and the gate row says the period.
     expect(section(document, "Load verdict")?.textContent).toContain("1 of 3 thresholds failed: a request's p95.");
     expect(section(document, "Load verdict")?.textContent).toContain(`Request · in Under the feed`);

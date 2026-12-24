@@ -23,16 +23,28 @@ describe("comparing a load's periods (PF56)", () => {
     expect(periodsOf(cafeWithPeriods())?.line).toBe("Café alone 0:00-1:00 (baseline) · Under the feed 1:30-6:00");
   });
 
-  it("compares each target with the baseline, the worst change first, red only past a period's bound", () => {
+  it("compares each target with the baseline, past a period's bound first, then the worst change first", () => {
     expect(rows(cafeWithPeriods())).toEqual([
+      ["createOrder", "p95 200 ms → 240 ms (×1.2)", `Request · ${ALONE} → ${UNDER}`, true],
       ["listMenu", "p95 120 ms → 480 ms (×4.0)", `Request · ${ALONE} → ${UNDER}`, false],
       ["Order a coffee", "p95 500 ms → 1.00 s (×2.0)", `Scenario · ${ALONE} → ${UNDER}`, false],
-      ["createOrder", "p95 200 ms → 240 ms (×1.2)", `Request · ${ALONE} → ${UNDER}`, true],
       ["Read the menu", "p95 100 ms → 90 ms (×0.9) · errors 0 → 3", `Scenario · ${ALONE} → ${UNDER}`, false],
     ]);
-    const [fastest, , failed] = periodsOf(cafeWithPeriods())?.rows ?? [];
+    const [failed, fastest] = periodsOf(cafeWithPeriods())?.rows ?? [];
     expect(fastest?.chip).toBeUndefined();
     expect(failed?.chip).toMatchObject({ kind: "Failed", measure: "request p95", figure: "240 ms", tone: "fail" });
+  });
+
+  it("keeps a target past its bound among the five shown, however little it changed", () => {
+    const after = { a: 101, b: 700, c: 600, d: 500, e: 400, f: 300 };
+    const record = cafeWithPeriods({
+      periods: [
+        periodOf(ALONE, 0, 60_000, { baseline: true, operations: Object.fromEntries(Object.keys(after).map((key) => [key, 100])) }),
+        periodOf(UNDER, 90_000, 360_000, { operations: after }),
+      ],
+      thresholds: [requestBound(UNDER, "a", 100, 101)],
+    });
+    expect(rows(record).slice(0, 5).map(([name]) => name)).toEqual(["a", "b", "c", "d", "e"]);
   });
 
   it("reads a target by the metric its bound is on, a failed period's first", () => {

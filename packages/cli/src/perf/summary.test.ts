@@ -272,8 +272,30 @@ describe("the load summary's periods (D-220)", () => {
       }
     );
     expect(periodsBlock(record).slice(2)).toEqual([
-      "    listMenu p95 120 ms → 480 ms (×4.0) · Café alone → Under the feed",
       "  ✗ createOrder p99 400 ms → 600 ms (×1.5) · Café alone → Under the feed",
+      "    listMenu p95 120 ms → 480 ms (×4.0) · Café alone → Under the feed",
+    ]);
+  });
+
+  it("keeps a failed target among the five shown, however little it changed", () => {
+    const record = twoPeriods(
+      [
+        { key: "payOrder", before: 100, after: 101 },
+        { key: "listMenu", before: 100, after: 700 },
+        { key: "createOrder", before: 100, after: 600 },
+        { key: "readOrder", before: 100, after: 500 },
+        { key: "listTables", before: 100, after: 400 },
+        { key: "listStaff", before: 100, after: 300 },
+      ],
+      { thresholds: [bound({ target: "operation", name: "payOrder", period: UNDER, measured: 600, passed: false })] }
+    );
+    expect(periodsBlock(record).slice(2)).toEqual([
+      "  ✗ payOrder p95 100 ms → 101 ms (×1.0) · Café alone → Under the feed",
+      "    listMenu p95 100 ms → 700 ms (×7.0) · Café alone → Under the feed",
+      "    createOrder p95 100 ms → 600 ms (×6.0) · Café alone → Under the feed",
+      "    readOrder p95 100 ms → 500 ms (×5.0) · Café alone → Under the feed",
+      "    listTables p95 100 ms → 400 ms (×4.0) · Café alone → Under the feed",
+      "  … and 1 more",
     ]);
   });
 

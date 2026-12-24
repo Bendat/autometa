@@ -498,7 +498,7 @@ Thresholds
 
 ### Read the periods in the terminal
 
-The summary at the end of the load has a `Periods` block, before the scenarios. With a baseline, each line compares one target with it, the largest change first: a scenario, a step or HTTP operation a threshold names, or the whole run when a bound is on its time.
+The summary at the end of the load has a `Periods` block, before the scenarios. With a baseline, each line compares one target with it: a scenario, a step or HTTP operation a threshold names, or the whole run when a bound is on its time. A target past a period's bound comes first, then the largest change.
 
 ```text
 Periods
@@ -514,7 +514,7 @@ Periods
 - With three periods or more, a target's other comparisons follow it, indented.
 - Five targets are listed, then `… and 3 more` counts the rest. The report has them all.
 
-With no baseline, each line says each period's figure and compares nothing, a target past a bound first:
+With no baseline, each line says each period's figure and compares nothing, and a target past a bound still comes first:
 
 ```text
 Periods
@@ -525,7 +525,7 @@ Periods
 
 ### Read the periods in the report
 
-A load with periods has a **Periods** card under the verdict, and under the failed threshold when there is one. With a baseline it has a row for each scenario, for each step and HTTP operation a threshold names, and for the whole run when a bound is on its time, the largest change first:
+A load with periods has a **Periods** card under the verdict, and under the failed threshold when there is one. With a baseline it has a row for each scenario, for each step and HTTP operation a threshold names, and for the whole run when a bound is on its time. A row past a period's bound comes first, then the largest change:
 
 ```text
 searchMenu    Request · search alone → search under the feed    p95 120 ms → 480 ms (×4.0)

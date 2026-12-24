@@ -195,6 +195,9 @@ interface Row {
   readonly ratio: number | undefined;
 }
 
+/** A target past a period's bound first, so the cut never hides it; then the larger change. */
+const byNeed = (a: Row, b: Row): number => Number(b.failed) - Number(a.failed) || byChange(a, b);
+
 function rowOf(record: LoadSummaryRecord, periods: readonly Period[], compared: Compared): Row {
   const metric = metricOf(record, compared);
   const failed = record.thresholds.some(
@@ -235,17 +238,15 @@ function rowOf(record: LoadSummaryRecord, periods: readonly Period[], compared: 
 }
 
 /**
- * The `Periods` block: nothing for a load without periods. With a baseline, the worst change first; without one, each
- * period's figures side by side, a target past a period's bound first. A row whose period threshold failed has the
- * threshold lines' `✗`.
+ * The `Periods` block: nothing for a load without periods. A target past a period's bound first, with the threshold
+ * lines' `✗`. With a baseline, then the worst change first; without one, each period's figures side by side.
  */
 export function periodLines(record: LoadSummaryRecord): string[] {
   const { periods } = record;
   if (!periods || periods.length === 0) return [];
   const rows = targetsOf(record, periods).map((compared) => rowOf(record, periods, compared));
-  const ordered = periods.some((period) => period.baseline)
-    ? rows.sort(byChange)
-    : rows.sort((a, b) => Number(b.failed) - Number(a.failed));
+  // With no baseline nothing has a change, so only the failed rows move.
+  const ordered = rows.sort(byNeed);
   const windows = periods.map(
     ({ name, fromMs, toMs, baseline }) => `${name} ${formatClock(fromMs)}-${formatClock(toMs)}${baseline ? " (baseline)" : ""}`
   );

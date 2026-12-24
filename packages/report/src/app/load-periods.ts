@@ -200,6 +200,9 @@ interface Ranked extends PeriodRow {
   readonly ratio: number | undefined;
 }
 
+/** A target past a period's bound first, so the cut never hides it; then the larger change. */
+const byNeed = (a: Ranked, b: Ranked): number => Number(b.failed) - Number(a.failed) || byChange(a, b);
+
 function rowOf(record: LoadSummaryRecord, periods: readonly Period[], compared: Compared): Ranked {
   const metric = metricOf(record, compared);
   const failures = failedWorstFirst(
@@ -248,16 +251,15 @@ function rowOf(record: LoadSummaryRecord, periods: readonly Period[], compared: 
 }
 
 /**
- * The Periods card, or `undefined` for a load without periods. With a baseline, the worst change first; without one,
- * each period's figures side by side, a target past a period's bound first.
+ * The Periods card, or `undefined` for a load without periods. A target past a period's bound first. With a baseline,
+ * then the worst change first; without one, each period's figures side by side.
  */
 export function periodsOf(record: LoadSummaryRecord): PeriodsCard | undefined {
   const { periods } = record;
   if (!periods || periods.length === 0) return undefined;
   const rows = targetsOf(record, periods).map((compared) => rowOf(record, periods, compared));
-  const ordered = periods.some((period) => period.baseline)
-    ? rows.sort(byChange)
-    : rows.sort((a, b) => Number(b.failed) - Number(a.failed));
+  // With no baseline nothing has a change, so only the failed rows move.
+  const ordered = rows.sort(byNeed);
   return {
     line: periods
       .map(({ name, fromMs, toMs, baseline }) => `${name} ${moment(fromMs)}-${moment(toMs)}${baseline ? " (baseline)" : ""}`)

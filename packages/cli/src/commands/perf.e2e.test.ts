@@ -706,17 +706,14 @@ export default defineConfig({
         "",
         "Periods",
         "  search alone 0:00-0:01 (baseline) · under the feed 0:01-0:03",
-        // The two with a change, in the order of it; the feed's scenario, not due in the baseline, is last.
-        expect.stringMatching(new RegExp(`^ {2}[✗ ] .+ ${change}`, "u")),
-        expect.stringMatching(new RegExp(`^ {2}[✗ ] .+ ${change}`, "u")),
+        // The failed row first, then the other with a change; the feed's scenario, not due in the baseline, is last.
+        expect.stringMatching(new RegExp(`^ {2}✗ When I read the menu › GET ${change}`, "u")),
+        expect.stringMatching(new RegExp(`^ {4}The café under load › Search the menu ${change}`, "u")),
         expect.stringMatching(
           new RegExp(`^ {4}The café under load › Take the new prices p95 not measured → ${time} · search alone → under the feed$`, "u")
         ),
         "",
       ]);
-      // The failed period threshold marks its row; the one that held leaves its row unmarked.
-      expect(blocks.filter((line) => line.startsWith("  ✗ "))).toEqual([expect.stringMatching(/^ {2}✗ When I read the menu › GET p95 /u)]);
-      expect(blocks.some((line) => line.startsWith("    The café under load › Search the menu p95 "))).toBe(true);
       const record = JSON.parse(readFileSync(join(dir, "reports/load.json"), "utf8")) as LoadSummaryRecord;
       expect(validateRecord(LOAD_SUMMARY_SCHEMA, record)).toEqual([]);
       expect(record.periods?.map(({ name, fromMs, toMs, baseline }) => [name, fromMs, toMs, baseline])).toEqual([
