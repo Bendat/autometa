@@ -26,6 +26,7 @@ import {
 } from "./pool-protocol";
 import { lengthOf } from "./model";
 import { DEFAULT_GROUP, type GroupSpan, type LoadModel, type RanLoad } from "./run-load";
+import type { SeriesBuilder } from "./series";
 import { splitGroup, splitModel } from "./split";
 
 /** The code of a load's worker that ended before its share was done. */
@@ -45,6 +46,8 @@ export interface LoadPoolOptions {
   /** The load's groups (PF49), instead of `model`: every worker carries a share of each. */
   readonly groups?: readonly PoolGroup[];
   readonly seed: number;
+  /** Puts each worker's seconds into the load's series (PF57). */
+  readonly series?: SeriesBuilder;
   readonly signal?: AbortSignal;
   /** Called once a second with the sum so far. */
   readonly onTick?: (soFar: RanLoad) => void;
@@ -190,12 +193,14 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
             case "window":
               figures = mergeFigures(figures, message.figures);
               iterations += message.iterations;
+              options.series?.add(message.series);
               break;
             case "done":
               finished = true;
               done.push(message.done);
               figures = mergeFigures(figures, message.done.figures);
               iterations += message.done.iterations;
+              options.series?.add(message.done.series ?? []);
               break;
             case "refused":
               options.onRefused?.(reviveError(message.error));
@@ -243,6 +248,7 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
     figures,
     wallMs,
     iterations,
+    ...(options.series ? { series: options.series.figures() } : {}),
     ...(arrivals ? { arrivals } : {}),
     ...(generator ? { generator } : {}),
     groups: spans,

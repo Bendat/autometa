@@ -9,6 +9,7 @@ import { LatencyHistogram } from "./histogram";
 import type { LoadFigures } from "./measurements";
 import { runPooledLoad, type PoolGroup } from "./pool";
 import type { LoadMainMessage, LoadWorkerInit } from "./pool-protocol";
+import { SeriesBuilder, type SeriesSecond } from "./series";
 
 const groups: readonly PoolGroup[] = [
   {
@@ -32,7 +33,8 @@ const standIns = (
   spansOf: (init: LoadWorkerInit) => readonly { name: string; startMs: number; endMs: number }[],
   runsForMs = 0,
   cut: (init: LoadWorkerInit) => boolean = () => false,
-  measured: (init: LoadWorkerInit) => Partial<LoadFigures> = () => ({})
+  measured: (init: LoadWorkerInit) => Partial<LoadFigures> = () => ({}),
+  seconds: (init: LoadWorkerInit) => { window: SeriesSecond[]; done: SeriesSecond[] } = () => ({ window: [], done: [] })
 ) => {
   const inits: LoadWorkerInit[] = [];
   const start = (): ChildProcess => {
@@ -52,7 +54,10 @@ const standIns = (
             const figures = { scenarios: [], steps: [], operations: [], errors: {}, unattributed: 0, ...measured(own as LoadWorkerInit) };
             const spans = spansOf(own as LoadWorkerInit).map((span) => ({ ...span, scenarios: [] }));
             const limited = cut(own as LoadWorkerInit) ? { cutAtLimit: true as const } : {};
-            child.emit("message", { type: "done", done: { figures, iterations: 1, groups: spans, ...limited } });
+            const series = seconds(own as LoadWorkerInit);
+            const nothing = { scenarios: [], steps: [], operations: [], errors: {}, unattributed: 0 };
+            child.emit("message", { type: "window", figures: nothing, iterations: 0, series: series.window });
+            child.emit("message", { type: "done", done: { figures, iterations: 1, series: series.done, groups: spans, ...limited } });
             child.exitCode = 0;
             child.emit("exit", 0);
           }, runsForMs);
@@ -187,5 +192,38 @@ describe("a load's periods over workers (PF54)", () => {
     // From the start, not from when measuring began.
     expect(seen[0]).toBeGreaterThan(20);
     expect(seen).toEqual([...seen].sort((a, b) => (a as number) - (b as number)));
+  });
+});
+
+describe("a load's series over workers (PF57)", () => {
+  /** A second of one group: `completed` iterations of `ms` each, by `users`. */
+  const second = (at: number, completed: number, users: number, ms: number): SeriesSecond => {
+    const latency = new LatencyHistogram();
+    for (let n = 0; n < completed; n += 1) latency.record(ms);
+    return {
+      second: at,
+      groups: { search: { arrivals: completed, completed, errors: 0, dropped: 0, activeUsers: users } },
+      latency: { "operation:searchMenu": latency.toJSON() },
+    };
+  };
+
+  it("adds what each worker sends, window by window, and reads each p95 from the two histograms as one", async () => {
+    // The first worker has 10 slow calls in second 0, the second 90 quick ones: the p95 of the 100 is a slow one.
+    const workers = standIns(
+      () => [],
+      0,
+      () => false,
+      () => ({}),
+      (own) =>
+        own.number === 1
+          ? { window: [second(0, 10, 3, 100)], done: [second(1, 1, 3, 100)] }
+          : { window: [second(0, 90, 2, 10)], done: [] }
+    );
+    const series = new SeriesBuilder(["feed", "search"]);
+    const outcome = await runPooledLoad({ workers: 2, init, groups, seed: 1, series, start: workers.start });
+    const [first, after] = outcome.series?.points ?? [];
+    expect(first?.groups[1]).toEqual({ arrivals: 100, completed: 100, errors: 0, dropped: 0, activeUsers: 5 });
+    expect((first?.p95["operation:searchMenu"] as number) / 100).toBeCloseTo(1, 1);
+    expect(after?.groups[1]).toMatchObject({ completed: 1, activeUsers: 3 });
   });
 });

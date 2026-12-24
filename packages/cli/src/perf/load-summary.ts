@@ -12,6 +12,7 @@ import type { BucketParts, PeriodFigures, StepFigures } from "./measurements";
 import { loadScenarioId } from "./load-runtime";
 import type { LoadPeriod } from "./periods";
 import type { LoadModel, LoadOutcome } from "./run-load";
+import { recordSeries } from "./series";
 import type { StoppingThreshold, ThresholdResult } from "./thresholds";
 
 /** A group as the load ran it: what it was declared to do, and its scenarios by identity (`loadScenarioId`). */
@@ -311,6 +312,15 @@ export function loadSummaryOf(input: LoadSummaryInput): LoadSummaryRecord {
       : {}),
     unattributed: outcome.figures.unattributed,
     thresholds: input.thresholds.map(thresholdOf),
+    ...(outcome.series
+      ? {
+          series: recordSeries(
+            outcome.series,
+            input.thresholds,
+            outcome.figures.scenarios.map((each) => loadScenarioId({ uri: each.uri, fullName: each.scenario }))
+          ),
+        }
+      : {}),
     ...(outcome.generator ? { generator: { ...outcome.generator } } : {}),
     ...(stoppedBy && "worker" in stoppedBy
       ? { stoppedBy: { worker: stoppedBy.worker, error: stoppedBy.error } }

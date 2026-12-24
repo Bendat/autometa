@@ -40,6 +40,7 @@ import { DEFAULT_GROUP, DEFAULT_SEED, runLoad, type LoadModel, type RanLoad } fr
 import { registerLoadSecrets } from "../perf/secrets";
 import { runPooledLoad } from "../perf/pool";
 import { selectLoad, type WeightedScenario } from "../perf/selection";
+import { SeriesBuilder, seriesPlanOf } from "../perf/series";
 import { mostWorkers } from "../perf/split";
 import { stepDefinitionsOf, stepExpressionsOf } from "../perf/step-definitions";
 import { summaryLines } from "../perf/summary";
@@ -321,6 +322,15 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
   const live = options.live ?? (terminal ? (line: string) => void process.stderr.write(`\r\x1b[2K${line}`) : undefined);
   let previous: RanLoad | undefined;
   const planned = plan ? groupsPlannedOf(plan) : plannedOf(model);
+  // The load over time (PF57): windows from its planned length on its clock, when it has one.
+  const seriesPlan = seriesPlanOf(
+    perf.thresholds,
+    mix.map(({ scenario }) => scenario)
+  );
+  const series = new SeriesBuilder(groups ? groups.map((group) => group.name) : [DEFAULT_GROUP], {
+    plannedMs: plan ? plan.endMs : plannedEndOf(warmUpMs, model),
+    everyScenario: seriesPlan.everyScenario,
+  });
   const liveGroups = groups?.map(
     (group): LiveGroup => ({
       name: group.name,
@@ -351,6 +361,7 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
       limitMs,
       signal: stop.signal,
       definitionOf: stepDefinitionsOf(registered.plans),
+      series: { plan: seriesPlan, builder: series },
       ...(periodPlan ? { periods: periodPlan } : {}),
       ...(watch ? { watch } : {}),
       onTick: tickLive,
@@ -385,6 +396,7 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
                     }
                   : { model }),
                 seed,
+                series,
                 signal: stop.signal,
                 onTick: tickLive,
                 ...(watch ? { watch } : {}),

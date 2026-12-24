@@ -724,6 +724,40 @@ export default defineConfig({
       ]);
     });
 
+    it("records the load second by second over two workers, the late group's zero until it starts", { timeout: 120_000 }, async () => {
+      project(feature, perfBlock());
+      await perf({ workers: 2, formats: ["json:reports/load.json"] });
+      const record = JSON.parse(readFileSync(join(dir, "reports/load.json"), "utf8")) as LoadSummaryRecord;
+      expect(validateRecord(LOAD_SUMMARY_SCHEMA, record)).toEqual([]);
+      const { windowMs, points } = record.series ?? { windowMs: 0, points: [] };
+      expect(windowMs).toBe(1000);
+      // Three seconds of load; an iteration under way at its end can reach into a fourth.
+      expect(points.length).toBeGreaterThanOrEqual(3);
+      expect(points.length).toBeLessThanOrEqual(4);
+      expect(points.map((point) => point.t)).toEqual(points.map((_, at) => at * 1000));
+      expect(record.groups?.map((group) => group.name)).toEqual(["search", "feed"]);
+      const total = (group: number, count: "arrivals" | "completed" | "errors" | "dropped") =>
+        points.reduce((sum, point) => sum + (point.groups[group]?.[count] ?? Number.NaN), 0);
+      expect([total(0, "completed"), total(1, "completed")]).toEqual(record.groups?.map((group) => group.iterations));
+      expect(total(1, "dropped")).toBe(record.arrivals?.dropped);
+      expect(total(1, "arrivals")).toBe(10);
+      expect([total(0, "errors"), total(1, "errors")]).toEqual([0, 0]);
+      // The feed starts at 1s: nothing of it before, in any count.
+      expect(points[0]?.groups[1]).toEqual({ arrivals: 0, completed: 0, errors: 0, dropped: 0, activeUsers: 0 });
+      expect(points[1]?.groups[1]?.completed).toBeGreaterThan(0);
+      // Search's two users, one in each worker, about twenty iterations a second between them.
+      expect(points[1]?.groups[0]?.activeUsers).toBeGreaterThan(0);
+      expect(Math.max(...points.map((point) => point.groups[0]?.activeUsers ?? 0))).toBeLessThanOrEqual(2);
+      expect(points[1]?.groups[0]?.completed).toBeGreaterThan(5);
+      // A p95 per threshold, in their order (the run's error rate has none), and one per scenario.
+      const second = points[1]?.p95;
+      expect(second?.thresholds).toEqual([null, expect.any(Number), expect.any(Number)]);
+      const feedAt = record.scenarios.findIndex((each) => each.group === "feed");
+      expect(second?.scenarios).toHaveLength(2);
+      expect(points[0]?.p95.scenarios?.[feedAt]).toBeNull();
+      expect(second?.scenarios?.[feedAt]).toBeGreaterThan(0);
+    });
+
     it("says its periods on a dry run, and refuses one past the load's end before sending (AM3611)", { timeout: 60_000 }, async () => {
       project(feature, perfBlock());
       const before = cafe.hits();

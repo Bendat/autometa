@@ -9,8 +9,9 @@ import type { GeneratorSummary } from "./generator-health";
 import type { LoadFigures } from "./measurements";
 import type { OpenModelSummary } from "./driver";
 import type { GroupSpan, LoadModel } from "./run-load";
+import type { SeriesSecond } from "./series";
 
-export const PERF_PROTOCOL_VERSION = 3;
+export const PERF_PROTOCOL_VERSION = 4;
 
 /** The environment variable that makes the worker entry a load's worker. */
 export const PERF_WORKER_ENV_VAR = "AUTOMETA_PERF_WORKER";
@@ -59,6 +60,8 @@ export interface LoadWorkerInit {
 export interface LoadWorkerDone {
   readonly figures: LoadFigures;
   readonly iterations: number;
+  /** The seconds of the load over time (PF57) not sent as windows. */
+  readonly series?: readonly SeriesSecond[];
   readonly arrivals?: OpenModelSummary;
   readonly generator?: GeneratorSummary;
   /** When this worker measured each group it carries. */
@@ -77,7 +80,13 @@ export type LoadMainMessage =
 export type LoadWorkerMessage =
   | { readonly type: "ready"; readonly version: number }
   /** What the worker measured in the last second (PF26). */
-  | { readonly type: "window"; readonly figures: LoadFigures; readonly iterations: number }
+  | {
+      readonly type: "window";
+      readonly figures: LoadFigures;
+      readonly iterations: number;
+      /** The seconds of the load over time (PF57) that ended since the last window. */
+      readonly series: readonly SeriesSecond[];
+    }
   /** A request to an origin the load does not list was refused (PF35): the main process stops the load. */
   | { readonly type: "refused"; readonly error: SerializedError }
   | { readonly type: "done"; readonly done: LoadWorkerDone }

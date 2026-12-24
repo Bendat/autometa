@@ -12,6 +12,7 @@ import { loadScenarioId, type LoadRuntime, type LoadScenario } from "./load-runt
 import { LoadMeasurements, type LoadFigures, type LoadMeasurementsOptions } from "./measurements";
 import { periodAt, type PeriodPlan } from "./periods";
 import type { Stage } from "./schedule";
+import { SeriesRecorder, type SeriesBuilder, type SeriesFigures, type SeriesPlan, type SeriesSecond } from "./series";
 
 export type LoadModel =
   | { readonly kind: "closed"; readonly vus: number; readonly iterations?: number; readonly durationMs?: number; readonly pacingMs?: number }
@@ -86,7 +87,16 @@ export interface RunLoadOptions {
    * here: how a worker sends its figures to the main process (PF26). With it, the outcome's figures and iterations are
    * only those after the last call, and `onTick` and `watch` see only the current second's.
    */
-  readonly onWindow?: (window: { readonly figures: LoadFigures; readonly iterations: number }) => void;
+  readonly onWindow?: (window: {
+    readonly figures: LoadFigures;
+    readonly iterations: number;
+    readonly series: readonly SeriesSecond[];
+  }) => void;
+  /**
+   * Keeps the load over time (PF57): what `plan` names, second by second. `builder` puts the seconds into the outcome's
+   * series; with `onWindow`, they go there instead, and the outcome holds those not yet sent.
+   */
+  readonly series?: { readonly plan: SeriesPlan; readonly builder?: SeriesBuilder };
   /**
    * Runs the warm-up and the measured load somewhere else, after the set-up and smoke gate here, and before the
    * tear-down: worker processes (PF38). What it returns is the load's figures.
@@ -122,6 +132,10 @@ export type LoadOutcome =
       readonly generator?: GeneratorSummary;
       /** When each group was measured; a load with one model is one group, named `default`. */
       readonly groups: readonly GroupSpan[];
+      /** The load over time, once it has run: absent when none was asked for. */
+      readonly series?: SeriesFigures;
+      /** With `onWindow`: the seconds of the series not yet handed to it. */
+      readonly seriesSeconds?: readonly SeriesSecond[];
       /** How far the load's clock has got, on the figures of a load still running: whether a period is open. */
       readonly clockMs?: number;
       /** The duration ceiling kept iterations from starting: the load was stopped there (PF36). */
@@ -227,7 +241,16 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
     // The load's clock (PF48): every group's start is counted from here.
     const loadStart = clock.now();
     const { periods } = options;
+    const groupOf = new Map(plans.flatMap((plan) => plan.mix.map(({ scenario }) => [loadScenarioId(scenario), plan.name])));
+    const series = options.series
+      ? new SeriesRecorder(options.series.plan, {
+          groups: plans.map((plan) => plan.name),
+          groupOf: (scenario) => groupOf.get(scenario) ?? DEFAULT_GROUP,
+          now: () => clock.now() - loadStart,
+        })
+      : undefined;
     const measurements = new LoadMeasurements({
+      series,
       ...(options.definitionOf ? { definitionOf: options.definitionOf } : {}),
       ...(periods
         ? { periods: { names: periods.periods.map(({ name }) => name), steps: periods.steps, operations: periods.operations } }
@@ -295,8 +318,10 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
           if (finished) return;
           measured.tick();
           if (options.onWindow) {
-            options.onWindow({ figures: measurements.drain(), iterations: iterations - sent });
+            options.onWindow({ figures: measurements.drain(), iterations: iterations - sent, series: series?.drain() ?? [] });
             sent = iterations;
+          } else if (series) {
+            options.series?.builder?.add(series.drain());
           }
           options.onTick?.(soFar());
         }
@@ -346,6 +371,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
         pick: createPicker(weighted, plan.seed),
         iterate: (scenario: LoadScenario, vu: number, due: number) => {
           const period = periodOf(due);
+          series?.started(plan.name);
           return load.iterate(scenario, { vu, timed: true, ...(period !== undefined ? { period } : {}) });
         },
         onIteration: (completed: Parameters<LoadMeasurements["recordIteration"]>[0]) => {
@@ -356,7 +382,10 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       if (plan.model.kind === "closed") {
         await runClosed({ ...driver, ...plan.model, ...ceilingOf(plan.model) });
       } else {
-        const onDrop = (due: number): void => measurements.recordDrop(periodOf(due));
+        const onDrop = (due: number): void => {
+          measurements.recordDrop(periodOf(due));
+          series?.dropped(plan.name, due - loadStart);
+        };
         const ran = await runOpen({ ...driver, ...plan.model, onDrop });
         arrivals = { arrived: (arrivals?.arrived ?? 0) + ran.arrived, dropped: (arrivals?.dropped ?? 0) + ran.dropped };
       }
@@ -375,9 +404,15 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       health?.stop();
       stopListening();
     }
+    // What is left of the series: the second under way, and what the last ticks did not take.
+    const unsent = series?.drain(true) ?? [];
+    const builder = options.onWindow ? undefined : options.series?.builder;
+    builder?.add(unsent);
     return {
       kind: "ran",
       figures: measurements.figures(),
+      ...(builder ? { series: builder.figures() } : {}),
+      ...(options.onWindow && series ? { seriesSeconds: unsent } : {}),
       wallMs: clock.now() - (started as number),
       iterations: iterations - sent,
       ...(arrivals ? { arrivals } : {}),

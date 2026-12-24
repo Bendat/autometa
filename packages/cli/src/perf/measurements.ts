@@ -11,6 +11,7 @@
 import { registerTestListener, type EventDispatcher } from "@autometa/events";
 
 import type { CompletedIteration } from "./driver";
+import type { SeriesRecorder } from "./series";
 import { bucketOf, LatencyHistogram, type LatencyHistogramJSON } from "./histogram";
 import {
   currentIteration,
@@ -234,6 +235,8 @@ export const errorSignature = (error: unknown): string => {
 export interface LoadMeasurementsOptions {
   /** The definition a step event names (`metadata.definitionId`). Without it no step is set-up and none is pooled. */
   readonly definitionOf?: (definitionId: string) => StepDefinitionInfo | undefined;
+  /** Counts the load second by second (PF57), when a series is kept. */
+  readonly series?: SeriesRecorder | undefined;
   /** The load's periods by name, and the steps and operations kept by period (PF54). */
   readonly periods?: {
     readonly names: readonly string[];
@@ -261,11 +264,13 @@ export class LoadMeasurements {
   private readonly definitionOf: (definitionId: string) => StepDefinitionInfo | undefined;
 
   private readonly periods: LoadMeasurementsOptions["periods"];
+  private readonly series: SeriesRecorder | undefined;
   private readonly periodEntries = new Map<string, PeriodEntry>();
 
   constructor(options: LoadMeasurementsOptions = {}) {
     this.definitionOf = options.definitionOf ?? (() => undefined);
     this.periods = options.periods;
+    this.series = options.series;
     this.openPeriods();
   }
 
@@ -327,6 +332,7 @@ export class LoadMeasurements {
           if (typeof duration === "number" && Number.isFinite(duration) && duration >= 0) {
             entry.latency.record(duration);
             if (!wasSetUp && !entry.setUp) addParts(entry, duration, calls);
+            if (definition) this.series?.step(definition.expression, duration);
           }
           if (failed) entry.errors += 1;
           const period = this.periodOf(iteration.period);
@@ -352,6 +358,7 @@ export class LoadMeasurements {
             this.operationEntries.set(key, entry);
           }
           entry.latency.record(Math.max(0, record.durationMs));
+          this.series?.operation(key, record.durationMs);
           const step = this.inStep.get(iteration);
           if (step !== undefined) {
             let calls = this.stepOperations.get(step);
@@ -402,6 +409,7 @@ export class LoadMeasurements {
     entry.latency.record(Math.max(0, done.latencyMs));
     entry.service.record(Math.max(0, done.serviceMs));
     if (done.late) entry.late += 1;
+    this.series?.completed({ scenario: id, latencyMs: Math.max(0, done.latencyMs), failed: "error" in done.result });
     const period = this.periodOf(done.result.iteration.period);
     if (period) {
       let inPeriod = period.scenarios.get(id);

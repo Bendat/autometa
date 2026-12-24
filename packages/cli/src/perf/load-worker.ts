@@ -18,6 +18,7 @@ import { createLoadRuntime, loadScenarioId, type LoadScenario } from "./load-run
 import { periodPlanOf } from "./periods";
 import { PERF_PROTOCOL_VERSION, type LoadMainMessage, type LoadWorkerInit, type LoadWorkerMessage } from "./pool-protocol";
 import { runLoad } from "./run-load";
+import { seriesPlanOf } from "./series";
 import { stepDefinitionsOf } from "./step-definitions";
 import { registerLoadSecrets } from "./secrets";
 import { installTargetGuard } from "./targets";
@@ -117,6 +118,8 @@ export function runLoadWorker(channel: LoadWorkerChannel): void {
         ...(periods ? { periods } : {}),
         ...(init.limitMs !== undefined ? { limitMs: init.limitMs } : {}),
         smoke: false,
+        // The plan is of the whole load's scenarios, so every worker keeps the same p95s.
+        series: { plan: seriesPlanOf(perf.thresholds, mix.map(({ scenario }) => scenario)) },
         signal: stop.signal,
         definitionOf: stepDefinitionsOf(registered.plans),
         onWindow: (window) => channel.send({ type: "window", ...window }),
@@ -131,6 +134,7 @@ export function runLoadWorker(channel: LoadWorkerChannel): void {
             done: {
               figures: outcome.figures,
               iterations: outcome.iterations,
+              ...(outcome.seriesSeconds ? { series: outcome.seriesSeconds } : {}),
               ...(outcome.arrivals ? { arrivals: outcome.arrivals } : {}),
               ...(outcome.generator ? { generator: outcome.generator } : {}),
               groups: outcome.groups,

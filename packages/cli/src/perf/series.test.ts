@@ -1,0 +1,215 @@
+/**
+ * The load over time (design performance-mode PF57, D-220): windows that widen so there are 600 at most, what workers
+ * send merged into them, and the p95 of the thresholds' targets and of the scenarios, up to 40 of them.
+ */
+import { describe, expect, it } from "vitest";
+
+import { MAX_SERIES_POINTS, recordSeries, SeriesBuilder, seriesPlanOf, SeriesRecorder, widthFor } from "./series";
+import type { ThresholdResult } from "./thresholds";
+
+const scenarios = (count: number) => Array.from({ length: count }, (_, at) => ({ fullName: `Scenario ${at}`, uri: "a.feature" }));
+const idOf = (at: number) => `a.feature#Scenario ${at}`;
+
+/** A recorder of one group, `feed`, that runs `Scenario 0`, on a clock the test moves. */
+function recorder(thresholds: Parameters<typeof seriesPlanOf>[0] = undefined, mix = scenarios(1)) {
+  const clock = { ms: 0 };
+  const recorded = new SeriesRecorder(seriesPlanOf(thresholds, mix), {
+    groups: ["feed"],
+    groupOf: () => "feed",
+    now: () => clock.ms,
+  });
+  /** An iteration that ends now, having been due `latencyMs` ago. */
+  const run = (latencyMs: number, failed = false): void => {
+    recorded.completed({ scenario: idOf(0), latencyMs, failed });
+  };
+  const begin = (): void => recorded.started("feed");
+  return { clock, recorded, run, begin };
+}
+
+describe("a series' window", () => {
+  it.each([
+    [undefined, 1000],
+    [30_000, 1000],
+    [600_000, 1000],
+    [600_001, 2000],
+    [1_200_001, 5000],
+    [3_000_001, 10_000],
+    [6_000_001, 15_000],
+  ])("is chosen from a planned length of %s ms: %i ms wide", (plannedMs, windowMs) => {
+    expect(widthFor(plannedMs)).toBe(windowMs);
+  });
+
+  /** A second of one completion by one user. */
+  const second = (at: number) => ({
+    second: at,
+    groups: { feed: { arrivals: 1, completed: 1, errors: 0, dropped: 0, activeUsers: 1 } },
+    latency: {},
+  });
+
+  it("widens by merging pairs as a run of no known length grows, so there are 600 points at most", () => {
+    const builder = new SeriesBuilder(["feed"]);
+    for (let at = 0; at < MAX_SERIES_POINTS; at += 1) builder.add([second(at)]);
+    expect([builder.figures().windowMs, builder.figures().points.length]).toEqual([1000, 600]);
+    builder.add([second(600)]);
+    const { windowMs, points } = builder.figures();
+    expect([windowMs, points.length]).toEqual([2000, 301]);
+    expect(points[0]?.groups[0]).toEqual({ arrivals: 2, completed: 2, errors: 0, dropped: 0, activeUsers: 1 });
+    expect(points[300]).toMatchObject({ t: 600_000, groups: [{ completed: 1 }] });
+    for (let at = 601; at < 5000; at += 1) builder.add([second(at)]);
+    expect(builder.figures().points.length).toBeLessThanOrEqual(MAX_SERIES_POINTS);
+    expect(builder.figures().windowMs).toBe(16_000);
+    expect(builder.figures().points.reduce((sum, point) => sum + (point.groups[0]?.completed ?? 0), 0)).toBe(5000);
+  });
+
+  it("leaves no window out, so a quiet stretch is zeroes", () => {
+    const builder = new SeriesBuilder(["feed", "search"]);
+    builder.add([second(0), second(3)]);
+    const { points } = builder.figures();
+    expect(points.map((point) => point.t)).toEqual([0, 1000, 2000, 3000]);
+    expect(points[1]?.groups).toEqual(new Array(2).fill({ arrivals: 0, completed: 0, errors: 0, dropped: 0, activeUsers: 0 }));
+  });
+});
+
+describe("what a worker counts in each second", () => {
+  it("counts an iteration in the second it ended in, its arrival in the one it was due in, and a drop where it was due", () => {
+    const { clock, recorded, run, begin } = recorder();
+    clock.ms = 200;
+    begin();
+    clock.ms = 2300;
+    run(2100, true);
+    recorded.dropped("feed", 1500);
+    const seconds = recorded.drain(true);
+    expect(seconds.map((each) => [each.second, each.groups["feed"]])).toEqual([
+      [0, { arrivals: 1, completed: 0, errors: 0, dropped: 0, activeUsers: 1 }],
+      [1, { arrivals: 1, completed: 0, errors: 0, dropped: 1, activeUsers: 1 }],
+      [2, { arrivals: 0, completed: 1, errors: 1, dropped: 0, activeUsers: 1 }],
+    ]);
+  });
+
+  it("hands over only the seconds that are over, and the rest at the end", () => {
+    const { clock, recorded, run, begin } = recorder();
+    begin();
+    clock.ms = 1500;
+    run(1500);
+    expect(recorded.drain().map((each) => each.second)).toEqual([0]);
+    expect(recorded.drain()).toEqual([]);
+    expect(recorded.drain(true).map((each) => each.second)).toEqual([1]);
+  });
+
+  it("keeps the p95 of the thresholds' targets alone for steps and operations", () => {
+    const { recorded } = recorder({ steps: { "I order a {word}": { p95: "< 1s" } }, operations: { createOrder: { errorRate: "< 1%" } } });
+    recorded.step("I order a {word}", 40);
+    recorded.step("I read the menu", 40);
+    recorded.operation("createOrder", 30);
+    recorded.operation("listMenu", 30);
+    expect(Object.keys(recorded.drain(true)[0]?.latency ?? {})).toEqual(["step:I order a {word}", "operation:createOrder"]);
+  });
+});
+
+describe("two workers' seconds as one", () => {
+  it("adds the counts and the users, and reads a p95 from the merged histogram, never from the workers' own p95s", () => {
+    const [one, two] = [recorder({ run: { p95: "< 1s" } }), recorder({ run: { p95: "< 1s" } })];
+    // One worker: 10 iterations of 100 ms. The other: 90 of 10 ms. The p95 of the hundred is 100 ms.
+    for (const [worker, count, latencyMs] of [
+      [one, 10, 100],
+      [two, 90, 10],
+    ] as const) {
+      for (let at = 0; at < count; at += 1) {
+        worker.begin();
+        worker.run(latencyMs);
+      }
+    }
+    const builder = new SeriesBuilder(["feed"]);
+    builder.add(one.recorded.drain(true));
+    builder.add(two.recorded.drain(true));
+    const [point] = builder.figures().points;
+    expect(point?.groups).toEqual([{ arrivals: 100, completed: 100, errors: 0, dropped: 0, activeUsers: 2 }]);
+    for (const key of ["run", `scenario:${idOf(0)}`]) {
+      expect((point?.p95[key] as number) / 100).toBeCloseTo(1, 1);
+    }
+  });
+
+  it("takes the most users of a widened window's seconds, not their sum, after adding each second's workers", () => {
+    const builder = new SeriesBuilder(["feed"], { plannedMs: 700_000 });
+    const second = (at: number, activeUsers: number) => ({
+      second: at,
+      groups: { feed: { arrivals: 0, completed: 0, errors: 0, dropped: 0, activeUsers } },
+      latency: {},
+    });
+    builder.add([second(0, 3), second(1, 4)]);
+    builder.add([second(0, 3), second(1, 1)]);
+    expect(builder.figures().windowMs).toBe(2000);
+    expect(builder.figures().points[0]?.groups[0]?.activeUsers).toBe(6);
+  });
+});
+
+describe("which scenarios the series keeps a p95 for (D-220 f)", () => {
+  const thresholds = {
+    run: { errorRate: "< 1%" },
+    scenarios: { "Scenario 7": { p95: "< 1s" } },
+    periods: { busy: { scenarios: { "Scenario 9": { errorRate: "< 1%" } } } },
+  };
+
+  it("is every one up to 40", () => {
+    const plan = seriesPlanOf(thresholds, scenarios(40));
+    expect([plan.everyScenario, plan.scenarios.size, plan.run]).toEqual([true, 40, false]);
+  });
+
+  it("is the thresholds' targets alone above 40", () => {
+    const plan = seriesPlanOf(thresholds, scenarios(41));
+    expect([plan.everyScenario, [...plan.scenarios]]).toEqual([false, [idOf(7), idOf(9)]]);
+  });
+
+  it("keeps the whole load's only for a run bound on a time, in any period", () => {
+    expect(seriesPlanOf({ run: { errorRate: "< 1%" } }, scenarios(1)).run).toBe(false);
+    expect(seriesPlanOf({ periods: { busy: { run: { p99: "< 1s" } } } }, scenarios(1)).run).toBe(true);
+  });
+});
+
+describe("the series in the record", () => {
+  const bound = (target: ThresholdResult["target"], metric: string, name?: string, uri?: string): ThresholdResult => ({
+    target,
+    ...(name !== undefined ? { name } : {}),
+    ...(uri !== undefined ? { uri } : {}),
+    bound: { metric, comparison: "<", figure: 1, text: "< 1", stopOnFail: false, delayMs: 0, holdMs: 0 },
+    passed: true,
+  });
+  const figures = {
+    windowMs: 1000,
+    everyScenario: true,
+    points: [
+      {
+        t: 0,
+        groups: [{ arrivals: 1, completed: 1, errors: 0, dropped: 0, activeUsers: 1 }],
+        p95: { run: 12.345, [`scenario:${idOf(1)}`]: 20, "step:I order": 8, "operation:createOrder": 5 },
+      },
+    ],
+  };
+  const thresholds = [
+    bound("run", "p95"),
+    bound("run", "errorRate"),
+    bound("scenario", "p95", "Scenario 1", "a.feature"),
+    bound("step", "errorRate", "I order"),
+    bound("operation", "p99", "createOrder"),
+    bound("operation", "p99", "payOrder"),
+  ];
+
+  it("puts each window's p95s in the order of the record's thresholds and scenarios, null where nothing ended", () => {
+    const series = recordSeries(figures, thresholds, [idOf(0), idOf(1)]);
+    expect(series).toEqual({
+      windowMs: 1000,
+      points: [
+        {
+          t: 0,
+          groups: figures.points[0]?.groups,
+          p95: { thresholds: [12.35, null, 20, 8, 5, null], scenarios: [null, 20] },
+        },
+      ],
+    });
+  });
+
+  it("has no scenarios list above 40 scenarios", () => {
+    const series = recordSeries({ ...figures, everyScenario: false }, thresholds, [idOf(0), idOf(1)]);
+    expect(series.points[0]?.p95).toEqual({ thresholds: [12.35, null, 20, 8, 5, null] });
+  });
+});
