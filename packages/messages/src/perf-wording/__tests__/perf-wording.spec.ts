@@ -16,6 +16,7 @@ import {
   plural,
   scenarioIdOf,
   serviceTimeText,
+  teardownText,
   type PeriodFigures,
 } from "../index.js";
 
@@ -425,5 +426,30 @@ describe("latency without a schedule", () => {
       line: `Latency of a, c and d ${why}`,
       every: false,
     });
+  });
+});
+
+describe("a teardown that failed", () => {
+  const session = { kind: "fixture", name: "session", scope: "vu", error: "gone" } as const;
+  const till = { kind: "fixture", name: "till", scope: "worker", error: "stuck" } as const;
+
+  it("says the fixture, its scope, how many users or workers, and that the figures are whole", () => {
+    expect(teardownText({ ...session, count: 200 })).toBe(
+      'Teardown failed · fixture "session" (vu) · 200 users · the figures above are complete'
+    );
+    expect(teardownText({ ...session, count: 1 })).toContain('(vu) · 1 user ·');
+    expect(teardownText({ ...till, count: 2 })).toBe('Teardown failed · fixture "till" (worker) · 2 workers · the figures above are complete');
+    expect(teardownText({ ...till, count: 1 })).toContain("(worker) · 1 worker ·");
+    expect(teardownText({ ...session, count: 1200 })).toContain("1,200 users");
+  });
+
+  it("says a hook by its name, counted in workers", () => {
+    expect(teardownText({ kind: "hook", name: "AfterAll", error: "gone", count: 2 })).toBe(
+      'Teardown failed · hook "AfterAll" · 2 workers · the figures above are complete'
+    );
+  });
+
+  it("claims no figures where there are none", () => {
+    expect(teardownText({ ...session, count: 1 }, { figuresAbove: false })).toBe('Teardown failed · fixture "session" (vu) · 1 user');
   });
 });

@@ -10,6 +10,7 @@ import type {
   LoadSummaryModel,
   LoadSummaryPeriod,
   LoadSummaryRecord,
+  LoadTeardownFailure,
   LoadThresholdOutcome,
   LoadThresholdTarget,
 } from "../media-types.js";
@@ -421,4 +422,21 @@ export function periodRowLines({ name, file, figures, change, sideBySide, others
 export function cutPeriodRows<T>(rows: readonly T[]): { readonly shown: readonly T[]; readonly more?: string } {
   const hidden = rows.length - PERIOD_ROWS_SHOWN;
   return hidden > 0 ? { shown: rows.slice(0, PERIOD_ROWS_SHOWN), more: `… and ${hidden} more` } : { shown: rows };
+}
+
+// ---- a tear-down that failed --------------------------------------------------------------------------
+
+/**
+ * A failed tear-down in one line: `Teardown failed · fixture "session" (vu) · 200 users · the figures above are
+ * complete`. A `vu` fixture is counted in virtual users, everything else in worker processes. `figuresAbove: false` for a
+ * load that did not start, which has none.
+ */
+export function teardownText(failure: LoadTeardownFailure, options: { readonly figuresAbove?: boolean } = {}): string {
+  const fixture = failure.kind === "fixture";
+  return [
+    "Teardown failed",
+    fixture ? `fixture "${failure.name}" (${failure.scope})` : `hook "${failure.name}"`,
+    plural(failure.count, fixture && failure.scope === "vu" ? "user" : "worker"),
+    ...(options.figuresAbove === false ? [] : ["the figures above are complete"]),
+  ].join(" · ");
 }

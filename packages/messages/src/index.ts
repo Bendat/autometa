@@ -42,6 +42,7 @@ export {
   type LoadSummaryRecord,
   type LoadThresholdOutcome,
   type LoadStop,
+  type LoadTeardownFailure,
   type LoadStepParts,
   type LoadStepBand,
   type LoadThresholdTarget,

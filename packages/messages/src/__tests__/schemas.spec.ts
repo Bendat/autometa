@@ -180,6 +180,18 @@ describe("record schemas", () => {
       },
       loadSummaryAttachment({ ...LOAD_SUMMARY, periods: PERIODS }),
     ],
+    [
+      LOAD_SUMMARY_MEDIA_TYPE,
+      {
+        ...LOAD_SUMMARY,
+        teardownFailures: [
+          { kind: "fixture", name: "session", scope: "vu", error: 'cleanup "sign out" failed: 500', count: 200 },
+          { kind: "fixture", name: "till", scope: "worker", error: "the till is stuck", count: 2 },
+          { kind: "hook", name: "AfterAll", error: "the board would not wipe", count: 1 },
+        ],
+      },
+      loadSummaryAttachment({ ...LOAD_SUMMARY, teardownFailures: [{ kind: "hook", name: "AfterAll", error: "gone", count: 1 }] }),
+    ],
   ])("accepts a valid %s record, as serialised for attach", (mediaType, record, attachment) => {
     const schema = RECORD_SCHEMAS[mediaType]!;
     expect(validateRecord(schema, record)).toEqual([]);
@@ -280,6 +292,22 @@ describe("record schemas", () => {
         expect.stringContaining("/series/points/1"),
       ])
     );
+  });
+
+  it("rejects a load summary whose teardown failures are empty or malformed", () => {
+    const schema = RECORD_SCHEMAS[LOAD_SUMMARY_MEDIA_TYPE]!;
+    // Absent when every teardown passed: never an empty array.
+    expect(validateRecord(schema, { ...LOAD_SUMMARY, teardownFailures: [] })).toEqual([expect.stringContaining("/teardownFailures")]);
+    const failures: readonly unknown[] = [
+      { kind: "fixture", name: "session", error: "gone", count: 1 },
+      { kind: "fixture", name: "session", scope: "scenario", error: "gone", count: 1 },
+      { kind: "hook", name: "AfterAll", error: "gone", count: 0 },
+      { kind: "hook", name: "AfterAll", count: 1 },
+      { kind: "step", name: "AfterAll", error: "gone", count: 1 },
+    ];
+    for (const failure of failures) {
+      expect(validateRecord(schema, { ...LOAD_SUMMARY, teardownFailures: [failure] }), JSON.stringify(failure)).not.toEqual([]);
+    }
   });
 
   it("rejects a load summary whose period is malformed", () => {

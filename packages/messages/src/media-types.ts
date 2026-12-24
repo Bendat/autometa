@@ -332,6 +332,17 @@ export type LoadStop =
   | { readonly limit: "duration"; readonly durationMs: number };
 
 /**
+ * A tear-down that failed once the load had run (PF15): what failed, what it said (redacted in the process it happened
+ * in), and in how many virtual users or worker processes. Identical failures are one entry.
+ */
+export type LoadTeardownFailure = (
+  /** A fixture's cleanup, by the fixture's name. `vu` counts in virtual users, `worker` in processes. */
+  | { readonly kind: "fixture"; readonly name: string; readonly scope: "worker" | "vu" }
+  /** A hook that runs when a feature, a rule, the worker or the run ends, by its name (`AfterAll`): counted in processes. */
+  | { readonly kind: "hook"; readonly name: string }
+) & { readonly error: string; readonly count: number };
+
+/**
  * A group of a load: scenarios with a model of their own, run beside the other groups. A load declared with one
  * `perf.model` is one group, named `default`.
  */
@@ -567,6 +578,8 @@ export interface LoadSummaryRecord {
   };
   /** What stopped the load: a `stopOnFail` threshold, a worker that ended early, or the duration limit. */
   readonly stoppedBy?: LoadStop;
+  /** The tear-downs that failed after the load: its figures are whole. Absent when every one passed, never empty. */
+  readonly teardownFailures?: readonly LoadTeardownFailure[];
   /** The iterations kept in full (PF22): the slowest, the first failures of each error group, and a typical one. */
   readonly exemplars?: readonly LoadExemplar[];
 }

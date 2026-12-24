@@ -471,6 +471,35 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
         },
       ],
     },
+    teardownFailures: {
+      type: "array",
+      minItems: 1,
+      items: {
+        oneOf: [
+          {
+            type: "object",
+            required: ["kind", "name", "scope", "error", "count"],
+            properties: {
+              kind: { const: "fixture" },
+              name: { type: "string" },
+              scope: { enum: ["worker", "vu"] },
+              error: { type: "string" },
+              count: { type: "integer", minimum: 1 },
+            },
+          },
+          {
+            type: "object",
+            required: ["kind", "name", "error", "count"],
+            properties: {
+              kind: { const: "hook" },
+              name: { type: "string" },
+              error: { type: "string" },
+              count: { type: "integer", minimum: 1 },
+            },
+          },
+        ],
+      },
+    },
     exemplars: {
       type: "array",
       items: {
