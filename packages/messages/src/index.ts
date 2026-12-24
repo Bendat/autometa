@@ -37,6 +37,8 @@ export {
   type LoadSeriesPoint,
   type LoadSeriesGroup,
   type LoadSummaryModel,
+  type LoadExemplar,
+  type LoadExemplarKind,
   type LoadSummaryRecord,
   type LoadThresholdOutcome,
   type LoadStop,

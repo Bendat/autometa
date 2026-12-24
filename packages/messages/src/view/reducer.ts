@@ -48,6 +48,11 @@ export interface ScenarioViewsOptions {
    * never carries a secret because a caller forgot; a caller with nothing to mask passes `(text) => text`.
    */
   readonly redact: (text: string) => string;
+  /**
+   * Keeps each text attachment's body in the view, masked by `redact` (`ViewAttachment.body`), for a reader that
+   * shows what was attached. A binary (base64) body is never kept. Default: `false`, the view lists sizes alone.
+   */
+  readonly attachmentBodies?: boolean;
 }
 
 interface MutableItem {
@@ -414,6 +419,7 @@ export function createScenarioViews(options: ScenarioViewsOptions): TestListener
       ...(event.fileName !== undefined ? { fileName: redact(event.fileName) } : {}),
       mediaType: redact(event.mediaType),
       bytes: event.encoding === "base64" ? base64Length(event.body) : utf8Length(event.body),
+      ...(options.attachmentBodies && event.encoding !== "base64" ? { body: redact(event.body) } : {}),
     });
   };
 

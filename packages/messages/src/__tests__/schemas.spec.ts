@@ -19,6 +19,7 @@ import {
   scenarioOutcomeAttachment,
   type ActivityRecord,
   type AssertionRecord,
+  type LoadExemplar,
   type LoadSummaryRecord,
 } from "../index.js";
 import { validateRecord } from "../testing/index.js";
@@ -196,6 +197,38 @@ describe("record schemas", () => {
       ])
     );
     expect(validateRecord(schema, { version: 1 })).toContain("(record): must have required property 'id' (id)");
+  });
+
+  it("accepts a load's exemplars, each with its scenario view, and refuses one without (PF22)", () => {
+    const schema = RECORD_SCHEMAS[LOAD_SUMMARY_MEDIA_TYPE]!;
+    const exemplar: LoadExemplar = {
+      scenario: "The café under load › Order a coffee",
+      uri: "features/cafe.feature",
+      kind: "failed",
+      errorGroup: "Error: till closed",
+      group: "default",
+      worker: 2,
+      vu: 3,
+      intendedMs: 1200,
+      startMs: 1201.5,
+      latencyMs: 41,
+      serviceMs: 39.5,
+      outcome: "failed",
+      view: {
+        version: 1,
+        feature: { keyword: "Feature", name: "The café under load" },
+        keyword: "Scenario",
+        name: "Order a coffee",
+        tags: [],
+        attempts: [{ attempt: 0, status: "failed", items: [], logs: [] }],
+      },
+    };
+    const record: LoadSummaryRecord = { ...LOAD_SUMMARY, exemplars: [exemplar] };
+    expect(validateRecord(schema, JSON.parse(loadSummaryAttachment(record).body))).toEqual([]);
+    const { view: _view, ...bare } = exemplar;
+    expect(validateRecord(schema, { ...record, exemplars: [{ ...bare, kind: "fastest" }] })).toEqual(
+      expect.arrayContaining([expect.stringContaining("view"), expect.stringContaining("/exemplars/0/kind")])
+    );
   });
 
   it("accepts a load's series: windows of the load's clock, with each group's counts and each target's p95 (D-220)", () => {

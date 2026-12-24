@@ -471,6 +471,40 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
         },
       ],
     },
+    exemplars: {
+      type: "array",
+      items: {
+        type: "object",
+        required: ["scenario", "kind", "group", "worker", "vu", "intendedMs", "startMs", "latencyMs", "serviceMs", "outcome", "view"],
+        properties: {
+          scenario: { type: "string" },
+          uri: { type: "string" },
+          kind: { enum: ["slowest", "failed", "typical"] },
+          errorGroup: { type: "string" },
+          group: { type: "string" },
+          worker: { type: "integer", minimum: 1 },
+          vu: { type: "integer", minimum: 0 },
+          intendedMs: { type: "number" },
+          startMs: { type: "number" },
+          latencyMs: { type: "number" },
+          serviceMs: { type: "number", minimum: 0 },
+          outcome: { type: "string" },
+          // The scenario view (`ScenarioView` of `@autometa/messages/view`): its own `version` says how to read it.
+          view: {
+            type: "object",
+            required: ["version", "feature", "keyword", "name", "tags", "attempts"],
+            properties: {
+              version: { const: 1 },
+              feature: { type: "object" },
+              keyword: { type: "string" },
+              name: { type: "string" },
+              tags: { type: "array", items: { type: "string" } },
+              attempts: { type: "array" },
+            },
+          },
+        },
+      },
+    },
   },
 };
 

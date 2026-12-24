@@ -29,12 +29,17 @@ export interface ViewLogEntry {
   readonly at: number;
 }
 
-/** What a step or hook attached. The body is never part of the view; `bytes` is its size. */
+/**
+ * What a step or hook attached; `bytes` is its size. The view holds no body unless `createScenarioViews` was asked to
+ * keep them (`attachmentBodies`), and then only a text body, masked.
+ */
 export interface ViewAttachment {
   readonly name?: string;
   readonly fileName?: string;
   readonly mediaType: string;
   readonly bytes: number;
+  /** A text body, masked. Only with `attachmentBodies`; a binary body is never kept. */
+  readonly body?: string;
 }
 
 /** One line of a stack. */

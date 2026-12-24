@@ -73,6 +73,7 @@ export async function reduce(
     readonly definitions?: (id: string) => ViewLocation | undefined;
     readonly redact?: (text: string) => string;
     readonly isFrameworkFile?: (file: string) => boolean;
+    readonly attachmentBodies?: boolean;
   } = {}
 ): Promise<ScenarioView[]> {
   const views: ScenarioView[] = [];
@@ -82,6 +83,7 @@ export async function reduce(
     },
     root: options.root ?? CAFE,
     isFrameworkFile: options.isFrameworkFile ?? ((file) => isFrameworkStackFile(file)),
+    ...(options.attachmentBodies !== undefined ? { attachmentBodies: options.attachmentBodies } : {}),
     redact: options.redact ?? redactSecrets,
     ...(options.definitions ? { definitions: options.definitions } : {}),
   });

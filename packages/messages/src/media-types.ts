@@ -9,6 +9,8 @@
  * Each record carries `version`, and a reader must ignore fields it does not know. A new
  * *version* is only needed when a field changes meaning; adding an optional field is not one.
  */
+import type { ScenarioView } from "./view/types.js";
+
 export const AUTOMETA_MEDIA_TYPE_PREFIX = "application/vnd.autometa.";
 
 /**
@@ -421,6 +423,37 @@ export interface LoadSummarySeries {
   readonly points: readonly LoadSeriesPoint[];
 }
 
+/** Why an iteration was kept in full (PF22). One that is both slow and failed is `slowest`, with its `errorGroup`. */
+export type LoadExemplarKind = "slowest" | "failed" | "typical";
+
+/** One iteration of a load kept in full (PF22): its facts, and its steps, hooks, exchanges and logs. Masked. */
+export interface LoadExemplar {
+  /** Its scenario, as `scenarios[].scenario` and `scenarios[].uri` name it. */
+  readonly scenario: string;
+  readonly uri?: string;
+  readonly kind: LoadExemplarKind;
+  /** The key of `errors` it is counted under, when it failed. */
+  readonly errorGroup?: string;
+  /** The load group it ran in. */
+  readonly group: string;
+  /** The process that ran it, from 1, and its virtual user there, from 1. */
+  readonly worker: number;
+  readonly vu: number;
+  /** When it was due and when it started, in ms on the load's clock. */
+  readonly intendedMs: number;
+  readonly startMs: number;
+  /** From when it was due, and from when it started, to when it ended. */
+  readonly latencyMs: number;
+  readonly serviceMs: number;
+  /** `failed` when it threw, else the status the executor concluded. */
+  readonly outcome: string;
+  /**
+   * The iteration as a scenario view (D-132). Its attachments keep their text bodies, so an HTTP exchange can be
+   * shown; long logs, bodies and messages are cut.
+   */
+  readonly view: ScenarioView;
+}
+
 /** `application/vnd.autometa.load-summary+json`, version 1. */
 export interface LoadSummaryRecord {
   readonly version: 1;
@@ -534,6 +567,8 @@ export interface LoadSummaryRecord {
   };
   /** What stopped the load: a `stopOnFail` threshold, a worker that ended early, or the duration limit. */
   readonly stoppedBy?: LoadStop;
+  /** The iterations kept in full (PF22): the slowest, the first failures of each error group, and a typical one. */
+  readonly exemplars?: readonly LoadExemplar[];
 }
 
 /** The body and media type of an attachment that carries one of Autometa's records. */

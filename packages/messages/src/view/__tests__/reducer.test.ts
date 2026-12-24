@@ -400,6 +400,26 @@ describe("createScenarioViews: what an item carries", () => {
     expect(view?.attempts[0]?.logs.map((entry) => entry.text)).toEqual(["outside"]);
   });
 
+  it("keeps each text attachment's body, masked, only when asked to (attachmentBodies)", async () => {
+    const { script } = steppedScript();
+    script
+      .scenarioStarted()
+      .step(0, {}, () => {
+        script.attach('{"token":"hunter2"}', "application/vnd.autometa.http-exchange+json", { step: 0 });
+        script.attach("AAAA", "image/png", { step: 0, fileName: "a.png", encoding: "base64" });
+      })
+      .scenarioCompleted({ status: "passed", outcome: { status: "passed", attempts: 1 } });
+    const [view] = await reduce(script.events, {
+      redact: (text) => text.replace(/hunter2/g, "***"),
+      attachmentBodies: true,
+    });
+    // A binary body is never kept: its bytes are counted, and nothing of it is read.
+    expect(view?.attempts[0]?.items[0]?.attachments).toEqual([
+      { mediaType: "application/vnd.autometa.http-exchange+json", bytes: 19, body: '{"token":"***"}' },
+      { fileName: "a.png", mediaType: "image/png", bytes: 3 },
+    ]);
+  });
+
   it("never decodes the body of an attachment that is not a log entry", async () => {
     // Decoding is for log entries only: a screenshot's bytes are counted, not decoded (a large one would cost
     // time and memory for nothing), so a body that is not even valid base64 is still just listed.
