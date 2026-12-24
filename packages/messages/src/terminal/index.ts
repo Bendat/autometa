@@ -4,6 +4,7 @@ export {
   type TerminalLogs,
   type TerminalReport,
   type TerminalReportOptions,
+  type WrittenScenario,
 } from "./render.js";
 export { isNotSelected } from "./selection.js";
 export { formatBytes, formatDuration } from "./style.js";

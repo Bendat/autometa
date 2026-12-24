@@ -37,7 +37,7 @@ const WRITE = process.env.CAFE_GUIDE_WRITE_OUTPUTS === "1";
 const cleanEnv = (extra: Readonly<Record<string, string>> = {}): NodeJS.ProcessEnv => {
   const env: NodeJS.ProcessEnv = { NO_COLOR: "1" };
   for (const [key, value] of Object.entries(process.env)) {
-    if (!/^(VITEST|PLAYWRIGHT_|AUTOMETA_|CUCUMBER_FILTER_TAGS|NODE_OPTIONS|NODE_ENV|FORCE_COLOR|NO_COLOR|CI$|GITHUB_ACTIONS$|CONTINUOUS_INTEGRATION$)/u.test(key)) {
+    if (!/^(VITEST|PLAYWRIGHT_|AUTOMETA_|CUCUMBER_FILTER_TAGS|NODE_OPTIONS|NODE_ENV|FORCE_COLOR|NO_COLOR|CI$|GITHUB_ACTIONS$|GITLAB_CI$|TF_BUILD$|CONTINUOUS_INTEGRATION$|GITHUB_WORKSPACE$)/u.test(key)) {
       env[key] = value;
     }
   }
@@ -79,6 +79,10 @@ const shows = (id: string, shown: string): void => {
 export const normalise = (output: string, folder: string = project): string =>
   output
     .replace(/\r\n/gu, "\n")
+    // GitLab's section markers carry the time, and are written with control characters a page cannot show.
+    .replace(/\u001b\[0K/gu, "\\e[0K")
+    .replace(/\r(?=\\e\[0K)/gu, "\\r")
+    .replace(/(section_(?:start|end)):\d+:/gu, "$1:1700000000:")
     .split(folder)
     .join(".")
     // A scenario that is first to need a file (the OpenAPI spec a client names) can take seconds on a cold machine.
@@ -311,6 +315,18 @@ describe("the output the guide shows", () => {
     const read = await node(args);
     expect(read.code, read.output).toBe(0);
     shows("report-again", sized(read.output));
+  });
+
+  // The how-to "Fold passed scenarios in CI logs": one run for each provider, of a scenario that passes and one that fails.
+  it.each(["github", "gitlab", "azure"])("howto-ci-%s: a passed scenario folded and a failed one open", async (provider) => {
+    const shown = await withDrafts({ "src/features/ci-logs.feature": "ci-logs.feature" }, false, [], async (folder) => {
+      const ran = await run(["run", "--standalone", "--ci-groups", provider, "src/features/ci-logs.feature"], folder, {
+        AUTOMETA_RETRIES: "0",
+      });
+      expect(ran.code).toBe(1);
+      return normalise(ran.output, folder);
+    });
+    shows(`howto-ci-${provider}`, shown);
   });
 
   // The how-to "Write and read a Messages stream": its script, run on the file the run wrote.
