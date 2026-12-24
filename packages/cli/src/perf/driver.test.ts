@@ -36,6 +36,32 @@ describe("the load driver", () => {
   describe("an open model that is stopped, or fails", () => {
     const stages = [{ durationMs: 1000, from: 10, to: 10 }];
 
+    it("starts no arrival that was waiting for a virtual user, and counts it neither as arrived nor dropped", async () => {
+      const controller = new AbortController();
+      const drops: number[] = [];
+      let started = 0;
+      setTimeout(() => controller.abort(), 250);
+      const summary = await settle(
+        runOpen({
+          clock,
+          stages,
+          maxVus: 1,
+          maxQueued: 5,
+          signal: controller.signal,
+          pick: () => "Order a drink",
+          iterate: async () => {
+            started += 1;
+            await clock.sleep(500);
+          },
+          onIteration: () => undefined,
+          onDrop: (due) => void drops.push(due),
+        })
+      );
+      expect(started).toBe(1);
+      expect(summary).toEqual({ arrived: 1, dropped: 0 });
+      expect(drops).toEqual([]);
+    });
+
     it("returns only once every iteration it started has ended", async () => {
       let ended = 0;
       const summary = await settle(

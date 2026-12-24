@@ -75,7 +75,10 @@ export interface OpenModelOptions<T, R> extends DriverOptions<T, R> {
   readonly onDrop?: (due: number) => void;
 }
 
-/** How many iterations were due (an open model's arrivals, a closed one's slots), and how many of them never ran. */
+/**
+ * How many iterations were due (an open model's arrivals, a closed one's slots), and how many of them were dropped. Those
+ * a stop kept from starting are in neither.
+ */
 export interface OpenModelSummary {
   readonly arrived: number;
   readonly dropped: number;
@@ -216,6 +219,12 @@ export async function runOpen<T, R>(options: OpenModelOptions<T, R>): Promise<Op
     assigned
       .then(async (taken) => {
         try {
+          // One that was waiting for a user when the load stopped never starts. It is not counted, as an arrival due
+          // after the stop is not: the generator did not drop it.
+          if (options.signal?.aborted) {
+            arrived -= 1;
+            return;
+          }
           await timed(options, origin, item, taken, dueAt);
         } finally {
           release(taken);
