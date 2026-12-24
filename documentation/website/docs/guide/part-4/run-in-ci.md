@@ -1,6 +1,6 @@
 ---
 title: "Run in CI"
-sidebar_label: "16 Run in CI"
+sidebar_label: "17 Run in CI"
 description: "Run the café's scenarios on every pull request with GitHub Actions, split across jobs, with the run's file kept as an artefact."
 slug: /guide/run-in-ci
 ---
@@ -26,8 +26,10 @@ pnpm exec autometa list --format github-matrix --shards 2
 ```
 
 ```text title="Output" output=list-shards
-{"include":[{"name":"shard 1/2","shard":1,"shards":2,"features":9,"scenarios":11,"args":"src/features/board.feature src/features/environment.feature src/features/loyalty/waking.feature src/features/menu.feature src/features/opening.feature src/features/orders/customers.feature src/features/orders/orders.feature src/features/payment.feature src/features/vouchers.feature"},{"name":"shard 2/2","shard":2,"shards":2,"features":8,"scenarios":12,"args":"src/features/collecting.feature src/features/loyalty/loyalty.feature src/features/matching.feature src/features/ordering.feature src/features/orders/counter/counter.feature src/features/orders/takeaway/takeaway.feature src/features/published-menu.feature src/features/tabs.feature"}]}
+{"include":[{"name":"shard 1/2","shard":1,"shards":2,"features":8,"scenarios":11,"args":"src/features/board.feature src/features/loyalty/waking.feature src/features/matching.feature src/features/menu.feature src/features/ordering.feature src/features/orders/takeaway/takeaway.feature src/features/published-menu.feature src/features/tabs.feature"},{"name":"shard 2/2","shard":2,"shards":2,"features":9,"scenarios":13,"args":"src/features/collecting.feature src/features/environment.feature src/features/loyalty/loyalty.feature src/features/opening.feature src/features/orders/counter/counter.feature src/features/orders/customers.feature src/features/orders/orders.feature src/features/payment.feature src/features/vouchers.feature"}]}
 ```
+
+`list` counts what would run, so a scenario outline counts once for each row of its examples, as in chapter 14.
 
 Each entry is one job: a name, how much it holds, and `args`, the feature files to hand to `autometa run`. The shards are balanced by the number of scenarios. [Job matrices](../../reference/technical/cli.md#job-matrices) can also split by group or module.
 
@@ -130,7 +132,7 @@ pnpm exec autometa run --standalone -e ci
 ```
 
 ```text title="The last lines" output=run-ci-profile
-Environment: ci | Total: 25 | Passed: 23 | Held: 1 | Pending: 1 | Duration: 300 ms
+Environment: ci | Total: 26 | Passed: 24 | Held: 1 | Pending: 1 | Duration: 300 ms
 quarantined: 1 held, 0 passing
   ◇ Vouchers › Paying with a voucher (The café does not accept vouchers: it answers 501; payments-team, since 2026-12-14)
 ```

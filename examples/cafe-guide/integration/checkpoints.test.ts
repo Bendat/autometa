@@ -86,7 +86,8 @@ const folders: string[] = [];
 
 /** A clean folder holding what the chapters up to and including `last` show. */
 const build = (last: number): string => {
-  const project = mkdtempSync(join(tmpdir(), "cafe-guide-"));
+  // The real path: macOS keeps its temporary folder behind a link, and TypeScript resolves through it.
+  const project = realpathSync(mkdtempSync(join(tmpdir(), "cafe-guide-")));
   folders.push(project);
   CHAPTERS.slice(0, last).forEach((id, index) => {
     for (const name of installed(id)) link(project, name);
