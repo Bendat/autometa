@@ -212,6 +212,8 @@ pnpm exec autometa perf -e load --dry-run
 Load: the "load" environment, against http://127.0.0.1:4000
 Model: closed: 10 virtual users, 50 iterations each
 Limits: 100 virtual users, 200 a second, 15m
+Transport: undici (a client given its own transport keeps it)
+Workers: 1 · repeat with --seed 1 --workers 1
 Mix (seed 1):
    75.0%  Ordering › Order a drink
    25.0%  Ordering › Read the menu
@@ -455,7 +457,7 @@ environments: {
 },
 ```
 
-- A scenario is named as the summary shows it, with its feature: `"Ordering › Order a drink"`. When two features have a scenario of that name, the load refuses the bare name ([AM3609](../../reference/technical/error-codes.md#am3609)): name the one you mean with its file, as `"features/kiosk.feature: Order a drink"`. That form is always accepted, and the record keeps the file each scenario threshold resolved to.
+- A scenario is named as the summary shows it, with its feature: `"Ordering › Order a drink"`. When two features have a scenario of that name, the load refuses the bare name ([AM3609](../../reference/technical/error-codes.md#am3609)): name the one you mean with its file, as `"features/kiosk.feature: Ordering › Order a drink"`. That form is always accepted, and the record keeps the file each scenario threshold resolved to.
 - A step is named by its definition's expression, so a bound holds wherever the step is used and whatever its arguments.
 - An operation is named by its `operationId` when the client has a spec, else by method and path template, else by the step and method, as the summary's HTTP section lists it.
 
@@ -703,11 +705,11 @@ Workers: 4 · repeat with --seed 1 --workers 4
 
 What changes, and what does not:
 
-- **Each worker carries a share of the model.** A closed model's users are split as evenly as can be: 10 users over 4 workers is 3, 3, 2 and 2. An open model's rate, `maxVus` and `maxQueued` are divided between them, and each worker starts a fraction of an arrival later than the one before, so their arrivals interleave.
+- **Each worker carries a share of the model.** A closed model's users are split as evenly as can be: 10 users over 4 workers is 3, 3, 2 and 2. An open model's rate and `maxVus`, and the queue of arrivals waiting for a free user, are divided between them, and each worker starts a fraction of an arrival later than the one before, so their arrivals interleave.
 - **The figures are of the whole load.** Each worker sends what it measured once a second; the summary, the live line, the thresholds and `stopOnFail` all read the sum.
 - **The smoke iteration runs once**, in the main process, before any worker starts.
 - **What belongs to the run happens once.** A `run` fixture is built once for the whole load, workers included, and `BeforeRun` and `AfterRun` each run once, all in the command's process, as they do for `autometa run --standalone --workers`. Each worker reads a copy of the fixture's value, which is data ([Share set-up data with every worker](./share-set-up-data.md)). A `BeforeRun` or `BeforeAll` hook that throws stops the load, and what was set up is still torn down, `AfterAll` and `AfterRun` included.
-- **Each worker runs the set-up of its own.** A `beforeAll` hook and a worker-scope fixture run once in each worker, and once in the main process for the smoke iteration: with `--workers 4`, five times. A [`vu` fixture](#sign-in-once-per-virtual-user) runs once for each virtual user.
+- **Each worker runs the set-up of its own.** A `BeforeAll` hook and a worker-scope fixture run once in each worker, and once in the main process for the smoke iteration: with `--workers 4`, five times. A [`vu` fixture](#sign-in-once-per-virtual-user) runs once for each virtual user.
 
   So set-up that creates data must not collide between processes. `unique` is unique across the run's workers in every scope ([Every scope has its own names](../steps-and-data/unique-test-data.md#every-scope-has-its-own-names)), so a worker-scoped fixture that seeds with it gets its own value in each process:
 

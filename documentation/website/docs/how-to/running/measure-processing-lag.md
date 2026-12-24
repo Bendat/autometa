@@ -30,10 +30,15 @@ Feature: Ordering
 ```
 
 ```ts
-Then("the order should eventually be {string}", async (status: string, world: World) => {
-  const order = await world.app.client.http
-    .route("orders", requireTicket(world))
-    .poll<Order>({
+When("I place an order for {string}", async (item: string, { http, state }) => {
+  state.ticket = (await http.route("orders").data({ item }).returns<{ ticket: string }>().post()).data.ticket;
+});
+
+Then("the order should eventually be {string}", async (status: string, { http, state, ensure }) => {
+  const order = await http
+    .route("orders", state.ticket)
+    .returns<{ status: string }>()
+    .poll({
       until: (response) => response.data.status === status,
       interval: 100,
       timeout: 10_000,

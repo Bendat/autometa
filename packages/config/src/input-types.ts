@@ -1146,7 +1146,7 @@ export interface PerfInput {
    */
   warmUp?: PerfDurationInput | undefined;
   /**
-   * What a client created without a transport sends with during the load: `"undici"`, about a third of the CPU a
+   * What a client created without a transport sends with during the load: `"undici"`, about half the CPU a
    * request, or `"fetch"`, as functional runs send. A client given its own transport keeps it. Default: `"undici"`.
    *
    * @example

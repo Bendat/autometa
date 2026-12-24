@@ -253,7 +253,7 @@ export interface NamedScenario {
   readonly uri?: string;
 }
 
-/** The qualified form of a scenario's name, which always names one: `"features/orders.feature: Order a coffee"`. */
+/** The qualified form of a scenario's name, which always names one: `"features/orders.feature: Ordering › Order a coffee"`. */
 export const qualifiedName = (scenario: NamedScenario): string =>
   scenario.uri === undefined ? scenario.fullName : `${scenario.uri}: ${scenario.fullName}`;
 
