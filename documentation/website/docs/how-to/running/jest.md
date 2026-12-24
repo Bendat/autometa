@@ -108,7 +108,18 @@ pnpm exec jest --config jest.config.cjs         # the same suite, started direct
 
 Each feature file is a test suite, and each scenario is one test. A config that cannot be found shows as a failed suite with [AM1001](../../reference/technical/error-codes.md#am1001).
 
-To name an Autometa config for Jest alone, set `transformerConfig.configPath`, relative to `rootDir`. It wins over `AUTOMETA_CONFIG`.
+To name an Autometa config for Jest alone, give the transformer a `configPath`, relative to `rootDir`. It wins over `AUTOMETA_CONFIG`. In Jest's config, the options of a transformer are the second item of a pair:
+
+```js title="jest.config.cjs"
+module.exports = {
+  transform: {
+    "^.+\\.feature$": ["@autometa/jest-transformer", { configPath: "autometa.jest.config.ts" }],
+    "^.+\\.ts$": "<rootDir>/ts-transform.cjs",
+  },
+};
+```
+
+The snippet shows only the `transform` entry; keep the rest of your config.
 
 Jest's own reporters show a scenario a tag filter left out (`--tags`, `test.tagFilter`, `test.exclude`) as a skipped test: a test is all a host has to say it with. The [standalone runtime](./standalone.md) and Autometa's [HTML report](../ci-and-reporting/build-a-report.md) count it apart, as *not selected*.
 
