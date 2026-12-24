@@ -159,6 +159,21 @@ export function recordFailure(
 const cut = new WeakSet<Error>();
 
 /**
+ * `AUTOMETA_STACK=full` is for debugging Autometa itself, so nothing of the matcher is cut. The frames of recording still
+ * fill the stack before the caller's line is reached, so they give way to the caller's frames, read from `boundary`.
+ */
+function keepMatcherFrames(error: Error, boundary: (...args: never[]) => unknown): void {
+  const lines = (error.stack ?? "").split("\n");
+  const recording = lines.findIndex((line) => /^\s+at (?:\S+\.)?cutAt /.test(line));
+  const caller: { stack?: string } = {};
+  Error.captureStackTrace(caller, boundary);
+  error.stack = [
+    ...lines.slice(0, recording === -1 ? lines.length : recording),
+    ...(caller.stack ?? "").split("\n").filter((line) => /^\s+at /.test(line)),
+  ].join("\n");
+}
+
+/**
  * Runs what the user's code called, and starts a failure's stack at that call: the frames of the matcher and of recording
  * are left out, so the caller's line is on top however short `Error.stackTraceLimit` is. The innermost cut stands, so a
  * failure inside a callback keeps the callback's line. `boundary` must still be on the stack, so this is for a failure
@@ -172,7 +187,11 @@ function cutAt<R>(boundary: (...args: never[]) => unknown, matcher: () => R): R 
   } catch (error) {
     if (isAssertionFailure(error) && !cut.has(error)) {
       cut.add(error);
-      Error.captureStackTrace(error, boundary);
+      if (process.env["AUTOMETA_STACK"] === "full") {
+        keepMatcherFrames(error, boundary);
+      } else {
+        Error.captureStackTrace(error, boundary);
+      }
     }
     throw error;
   } finally {

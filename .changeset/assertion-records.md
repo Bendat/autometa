@@ -12,4 +12,5 @@ HTTP body, attribute and header steps record their assertions without values.
 
 The built-in HTTP status steps record their check ("status is 201").
 
-The stack of a failed matcher now starts at the line that called it, without the matcher's own frames.
+The stack of a failed matcher now starts at the line that called it, without the matcher's own frames;
+`AUTOMETA_STACK=full` keeps them.

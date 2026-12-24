@@ -340,3 +340,41 @@ describe("the top of a failure's stack", () => {
     expect(top(each.error)).toContain("records.step.test");
   });
 });
+
+describe("the frames of a failed matcher", () => {
+  const stackUnder = async (setting: string | undefined): Promise<string> => {
+    const before = process.env["AUTOMETA_STACK"];
+    if (setting === undefined) {
+      delete process.env["AUTOMETA_STACK"];
+    } else {
+      process.env["AUTOMETA_STACK"] = setting;
+    }
+    const limit = Error.stackTraceLimit;
+    Error.stackTraceLimit = 10;
+    try {
+      const { error } = await step(() => {
+        ensure(1).toBe(2);
+      });
+      return (error as Error).stack ?? "";
+    } finally {
+      Error.stackTraceLimit = limit;
+      if (before === undefined) {
+        delete process.env["AUTOMETA_STACK"];
+      } else {
+        process.env["AUTOMETA_STACK"] = before;
+      }
+    }
+  };
+
+  it("are cut by default", async () => {
+    const stack = await stackUnder(undefined);
+    expect(stack).not.toContain("assertToBe");
+    expect(stack).toContain("records.step.test");
+  });
+
+  it("are all kept under AUTOMETA_STACK=full", async () => {
+    const stack = await stackUnder("full");
+    expect(stack).toContain("assertToBe");
+    expect(stack).toContain("records.step.test");
+  });
+});
