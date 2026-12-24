@@ -50,6 +50,10 @@ export function nodeForUri(uri: string, nodes: readonly NodeInfo[]): string {
   return best?.id ?? "root";
 }
 
+/** The node a feature file is on: the one the project listing gives it, else the deepest whose folder holds it. */
+export const nodeOfFile = (run: Pick<Run, "nodes" | "featureNodes">, uri: string): string =>
+  run.featureNodes?.[uri] ?? nodeForUri(uri, run.nodes ?? []);
+
 /** Adds the project's nodes to a run, and the node each feature runs on. */
 export function applyProject(run: Run, project: ProjectInput): Run {
   const nodes: NodeInfo[] = project.nodes.map((node) => ({
@@ -71,6 +75,7 @@ export function applyProject(run: Run, project: ProjectInput): Run {
   );
   const known = new Set(nodes.map((node) => node.id));
   run.nodes = nodes;
+  run.featureNodes = Object.fromEntries([...given].filter(([, node]) => known.has(node)));
   run.features.forEach((feature: FeatureInfo) => {
     const listed = given.get(feature.uri);
     feature.node =

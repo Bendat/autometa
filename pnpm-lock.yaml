@@ -1953,7 +1953,7 @@ importers:
         specifier: workspace:^
         version: link:../errors
       '@autometa/messages':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../messages
       '@autometa/project':
         specifier: workspace:^
