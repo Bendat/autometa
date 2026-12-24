@@ -1,5 +1,10 @@
-import { Argument, CucumberExpression, ParameterType } from "@cucumber/cucumber-expressions";
-import { joinedPattern } from "./parameter-flags";
+import {
+  Argument,
+  CucumberExpression,
+  ParameterType,
+  ParameterTypeRegistry,
+} from "@cucumber/cucumber-expressions";
+import { joinedPattern, rememberPatterns } from "./parameter-flags";
 
 const transformSymbol: unique symbol = Symbol("autometa:cucumber:transform");
 
@@ -24,7 +29,10 @@ let originalTransform: typeof ParameterType.prototype.transform | undefined;
 let originalGetValue: typeof Argument.prototype.getValue | undefined;
 let originalRewrite: RewriteToRegex | undefined;
 
-/** Cucumber's private step from a parsed expression to its RegExp text; `TreeRegexp` also takes a `RegExp` from it. */
+/**
+ * Cucumber's private step from a parsed expression to its RegExp text; `TreeRegexp` also takes a `RegExp` from it.
+ * Checked against `@cucumber/cucumber-expressions` 16.1.2. {@link keepUnicodeFlag} refuses a version that differs.
+ */
 type RewriteToRegex = (node: { readonly type: string }) => string | RegExp;
 
 interface RewritingExpression {
@@ -34,6 +42,46 @@ interface RewritingExpression {
 }
 
 const expressionPrototype = () => CucumberExpression.prototype as unknown as RewritingExpression;
+
+const seamChanged = () =>
+  new Error(
+    "Internal error in @autometa/cucumber-expressions: CucumberExpression.rewriteToRegex is not the method this " +
+      "package was written for, so a parameter type's u flag cannot be kept. Install the version of " +
+      "@cucumber/cucumber-expressions that Autometa was released with (checked against 16.1.2)."
+  );
+
+/** True when an expression naming a `u` type is compiled with `u`: the whole chain the wrapper relies on. */
+const compilesWithUnicode = (): boolean => {
+  const type = new ParameterType("autometaProbe", /p/, String, (text: string) => text, false, false);
+  rememberPatterns(type, [/p/u]);
+  const registry = new ParameterTypeRegistry();
+  registry.defineParameterType(type);
+  try {
+    return new CucumberExpression("{autometaProbe}", registry).regexp.flags.includes("u");
+  } catch {
+    return false;
+  }
+};
+
+function keepUnicodeFlag() {
+  const original: unknown = expressionPrototype().rewriteToRegex;
+  if (typeof original !== "function" || original.length !== 1) {
+    throw seamChanged();
+  }
+  const rewrite = original as RewriteToRegex;
+
+  expressionPrototype().rewriteToRegex = function rewriteToRegex(this: RewritingExpression, node) {
+    const source = rewrite.call(this, node);
+    // The whole expression is rewritten last, when every parameter type it names is known.
+    return node.type === "EXPRESSION_NODE" ? joinedPattern(source as string, this.parameterTypes, this.source) : source;
+  };
+
+  if (!compilesWithUnicode()) {
+    expressionPrototype().rewriteToRegex = rewrite;
+    throw seamChanged();
+  }
+  originalRewrite = rewrite;
+}
 
 export function attachTransform<World>(
   parameterType: ParameterType<unknown>,
@@ -47,6 +95,9 @@ export function applyCucumberExtensions() {
   if (extensionsApplied) {
     return;
   }
+
+  // First, so that a refusal leaves nothing patched.
+  keepUnicodeFlag();
 
   originalTransform = originalTransform ?? ParameterType.prototype.transform;
 
@@ -106,17 +157,6 @@ export function applyCucumberExtensions() {
     }
 
     return originalGetValue.call(this, context) as T;
-  };
-
-  originalRewrite = originalRewrite ?? expressionPrototype().rewriteToRegex;
-
-  expressionPrototype().rewriteToRegex = function rewriteToRegex(this: RewritingExpression, node) {
-    if (!originalRewrite) {
-      throw new Error("Cucumber extensions have not been initialised correctly");
-    }
-    const source = originalRewrite.call(this, node);
-    // The whole expression is rewritten last, when every parameter type it names is known.
-    return node.type === "EXPRESSION_NODE" ? joinedPattern(source as string, this.parameterTypes, this.source) : source;
   };
 
   extensionsApplied = true;
