@@ -2,6 +2,7 @@
 // figures, flags and words are worked out in `../load-summary.ts`; this file only draws them. A load with nothing
 // wrong says so in one line and keeps everything else closed.
 import { groupText, PERIOD_ROWS_SHOWN } from "@autometa/messages/internal";
+import { Fragment } from "preact";
 import { useState } from "preact/hooks";
 
 import { fmtMs } from "../format.js";
@@ -56,11 +57,13 @@ import {
 } from "../load-summary.js";
 import { periodsOf } from "../load-periods.js";
 import { nodeOfFile, within } from "../../model/project.js";
+import { firstFailure, groupExemplars, linkedExemplar, scenarioExemplars, type Example } from "../exemplar.js";
 import { nodeOptions, pickedText } from "../picker.js";
 import { hasGroups, run } from "../state.js";
 import { StepText } from "./bits.js";
 import { FlagMark, Icon, StatusMark } from "./icons.js";
 import { Chips, Disclosure, FoldList, GateLine, Row, VerdictCard } from "./language.js";
+import { Examples } from "./LoadExamples.js";
 import { OverTime } from "./LoadSeries.js";
 import { Picker } from "./Picker.js";
 import { StepFrame } from "./Scenario.js";
@@ -305,14 +308,36 @@ function EvidenceList({ group, jump }: { group: EvidenceGroup; jump: (place: Pla
   );
 }
 
+/** A card's way to one kept iteration of what it says failed; nothing when none was kept. */
+function ExampleLink({
+  example,
+  words,
+  openExample,
+}: {
+  example: Example | undefined;
+  words: string;
+  openExample: (example: Example) => void;
+}) {
+  if (!example) return null;
+  return (
+    <p>
+      <button class="linkish" onClick={() => openExample(example)}>
+        {words}
+      </button>
+    </p>
+  );
+}
+
 function FailCard({
   record,
   outcome,
   jump,
+  openExample,
 }: {
   record: LoadSummaryRecord;
   outcome: Threshold;
   jump: (place: Place) => void;
+  openExample: (example: Example) => void;
 }) {
   const lead = leadOf(record, outcome);
   // A failed step's slow iterations against its typical ones (D-216), beside its evidence.
@@ -333,6 +358,7 @@ function FailCard({
           <strong>{measuredOf(outcome)}</strong> <span class="muted">against {outcome.bound}</span>
         </p>
         <p class="note">{lead.note}</p>
+        <ExampleLink example={linkedExemplar(record, outcome)} words="Open an example" openExample={openExample} />
       </div>
       {lead.bar && (
         <div aria-hidden="true">
@@ -357,7 +383,8 @@ function FailCard({
   );
 }
 
-function StoppedCard({ record }: { record: LoadSummaryRecord }) {
+function StoppedCard({ record, openExample }: { record: LoadSummaryRecord; openExample: (example: Example) => void }) {
+  const aFailure = <ExampleLink example={firstFailure(record)} words="Open a failed iteration" openExample={openExample} />;
   const { reached, planned } = reachedOfPlanned(record);
   const ran = `${reached}${planned === undefined ? "" : ` of the ${planned} planned`}`;
   const lost = workerStop(record);
@@ -372,6 +399,7 @@ function StoppedCard({ record }: { record: LoadSummaryRecord }) {
         <p class="note">
           Every figure on this page covers what ran: {ran}, {plural(record.iterations, "iteration")}.
         </p>
+        {aFailure}
       </section>
     );
   }
@@ -387,6 +415,7 @@ function StoppedCard({ record }: { record: LoadSummaryRecord }) {
         <p class="note">
           Every figure on this page covers what ran: {ran}, {plural(record.iterations, "iteration")}.
         </p>
+        {aFailure}
       </section>
     );
   }
@@ -412,6 +441,11 @@ function StoppedCard({ record }: { record: LoadSummaryRecord }) {
       <p class="note">
         Every figure on this page covers what ran: {ran}, {plural(record.iterations, "iteration")}.
       </p>
+      <ExampleLink
+        example={outcome && linkedExemplar(record, outcome)}
+        words="Open an example"
+        openExample={openExample}
+      />
       {line && (
         <div>
           <span class="ld-track stop" aria-hidden="true">
@@ -903,11 +937,15 @@ function ScenarioBody({
   scenario,
   openStep,
   setOpenStep,
+  listing,
+  change,
 }: {
   record: LoadSummaryRecord;
   scenario: string;
   openStep: number | undefined;
   setOpenStep: (step: number | undefined) => void;
+  listing: Listing;
+  change: (next: Partial<Listing>) => void;
 }) {
   const entry = scenarioEntryOf(record, scenario) as LoadSummaryRecord["scenarios"][number];
   const figures = figuresOf(entry.latency, record.histogram);
@@ -962,6 +1000,15 @@ function ScenarioBody({
           ))}
         </div>
       </div>
+      <Examples
+        record={record}
+        examples={scenarioExemplars(record, scenario)}
+        open={listing.examples ?? false}
+        onToggle={(examples) => change({ examples, example: undefined })}
+        opened={listing.example}
+        onOpen={(example) => change({ examples: true, example })}
+        anchors
+      />
     </div>
   );
 }
@@ -990,6 +1037,9 @@ interface Listing {
   open: boolean;
   scenario?: string | undefined;
   step?: number | undefined;
+  /** The open scenario's examples: whether they are listed, and the one shown (its index in the record). */
+  examples?: boolean | undefined;
+  example?: number | undefined;
   filter: Filter;
   /** A group or module the list is narrowed to (D-209's picker), by id. */
   node?: string | undefined;
@@ -1137,7 +1187,9 @@ function Scenarios({
                 <button
                   class="ld-row ld-scenario"
                   aria-expanded={open}
-                  onClick={() => change({ scenario: open ? undefined : id, step: undefined })}
+                  onClick={() =>
+                    change({ scenario: open ? undefined : id, step: undefined, examples: false, example: undefined })
+                  }
                 >
                   <span class={`ld-chev ${open ? "open" : ""}`}>
                     <Icon name="chevron" size={14} />
@@ -1169,6 +1221,8 @@ function Scenarios({
                     scenario={id}
                     openStep={listing.step}
                     setOpenStep={(step) => change({ step })}
+                    listing={listing}
+                    change={change}
                   />
                 )}
               </li>
@@ -1209,6 +1263,7 @@ function Scenarios({
 // ---- errors and run details ---------------------------------------------------------------------------
 
 function Errors({ record }: { record: LoadSummaryRecord }) {
+  const [opened, setOpened] = useState<number | undefined>(undefined);
   const groups = errorGroupsOf(record);
   if (groups.length === 0) return null;
   const total = groups.reduce((sum, group) => sum + group.count, 0);
@@ -1229,15 +1284,30 @@ function Errors({ record }: { record: LoadSummaryRecord }) {
               </tr>
             </thead>
             <tbody>
-              {groups.map((group) => (
-                <tr key={`${group.where}|${group.message}`}>
-                  <th scope="row" class="mono">
-                    {group.message}
-                  </th>
-                  <td class="num">{count(group.count)}</td>
-                  <td class="muted">{group.where}</td>
-                </tr>
-              ))}
+              {groups.map((group) => {
+                const examples = groupExemplars(record, group);
+                return (
+                  <Fragment key={`${group.where}|${group.message}`}>
+                    <tr>
+                      <th scope="row" class="mono">
+                        {group.message}
+                      </th>
+                      <td class="num">{count(group.count)}</td>
+                      <td class="muted">{group.where}</td>
+                    </tr>
+                    {examples.length > 0 && (
+                      <tr>
+                        <td colSpan={3}>
+                          {/* Its own width never widens the table: an exchange's long lines scroll inside it. */}
+                          <div class="ld-exwrap">
+                            <Examples record={record} examples={examples} opened={opened} onOpen={setOpened} />
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -1363,6 +1433,13 @@ function Panel({ record }: { record: LoadSummaryRecord }) {
     change({ open: true, filter: "all", ...narrowings, scenario: place.scenario, step: place.step, query: "", limit: Infinity });
     scrollTo(stepId(record, place));
   };
+  /** A card's link: the scenario open in the list, its examples listed, this one shown. */
+  const openExample = ({ at, exemplar }: Example): void => {
+    const narrowings = { node: undefined, group: undefined };
+    const place = { scenario: scenarioIdOf(exemplar), step: undefined, examples: true, example: at };
+    change({ open: true, filter: "all", ...narrowings, ...place, query: "", limit: Infinity });
+    scrollTo(`ld-ex-${at}`);
+  };
   return (
     <div class="ov ld">
       <LoadVerdict
@@ -1373,8 +1450,10 @@ function Panel({ record }: { record: LoadSummaryRecord }) {
         onFlagged={showFlagged}
         jump={jump}
       />
-      <StoppedCard record={record} />
-      {lead && !stoppedTheLoad(record, lead) && <FailCard record={record} outcome={lead} jump={jump} />}
+      <StoppedCard record={record} openExample={openExample} />
+      {lead && !stoppedTheLoad(record, lead) && (
+        <FailCard record={record} outcome={lead} jump={jump} openExample={openExample} />
+      )}
       <Periods record={record} />
       <OverTime record={record} />
       <Scenarios record={record} listing={listing} change={change} />

@@ -1,0 +1,208 @@
+// The Load tab's examples (performance-mode PF22, PF32): a scenario's and an error group's kept iterations, each
+// opened as the report's scenario view, and the links to one from the cards that say something failed. Read in the
+// built report app, like a reader would.
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import type { LoadExemplar, LoadSummaryRecord, LoadThresholdOutcome } from "@autometa/messages";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { cafeLoad, loadOnlyEnvelopes } from "./__tests__/load-summary.js";
+import { openReport } from "./__tests__/open.js";
+import type { ReportDocument } from "./__tests__/open.js";
+
+let dir: string;
+beforeAll(async () => {
+  dir = await mkdtemp(join(tmpdir(), "autometa-report-examples-"));
+});
+afterAll(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+const GROUP = "Read the menu › When I read the menu: Error: the menu is missing for ‹CAFE_TILL_CODE›";
+
+const viewOf = (name: string, failed: boolean): LoadExemplar["view"] => ({
+  version: 1,
+  feature: { keyword: "Feature", name: "The café under load" },
+  keyword: "Scenario",
+  name,
+  tags: [],
+  attempts: [
+    {
+      attempt: 0,
+      status: failed ? "failed" : "passed",
+      logs: [],
+      items: [
+        {
+          kind: "step",
+          keyword: "When ",
+          text: "I read the menu",
+          status: failed ? "failed" : "passed",
+          durationMs: 40,
+          definition: { file: "src/steps/cafe.ts", line: 12 },
+          ...(failed
+            ? { error: { name: "Error", message: "the menu is missing for ‹CAFE_TILL_CODE›", frames: [] } }
+            : {}),
+          logs: [{ level: "info", source: "log", text: "asking as ‹CAFE_TILL_CODE›", at: 1 }],
+          attachments: [
+            {
+              mediaType: "application/vnd.autometa.http-exchange+json",
+              bytes: 90,
+              body: JSON.stringify({ version: 1, method: "GET", template: "/menu", status: 200, durationMs: 38, attempts: 1 }),
+            },
+            { mediaType: "text/plain", fileName: "GET /menu 200", bytes: 30, body: "x-loyalty-pin: ‹masked›" },
+          ],
+        },
+      ],
+    },
+  ],
+});
+
+const exemplar = (scenario: string, kind: LoadExemplar["kind"], latencyMs: number, more: Partial<LoadExemplar> = {}): LoadExemplar => ({
+  scenario,
+  kind,
+  group: "default",
+  worker: 2,
+  vu: 3,
+  intendedMs: 1200,
+  startMs: 1240,
+  latencyMs,
+  serviceMs: latencyMs - 40,
+  outcome: more.errorGroup ? "failed" : "passed",
+  view: viewOf(scenario, more.errorGroup !== undefined),
+  ...more,
+});
+
+const kept = [
+  exemplar("Order a coffee", "slowest", 2410),
+  exemplar("Order a coffee", "typical", 310),
+  exemplar("Read the menu", "failed", 77, { errorGroup: GROUP }),
+];
+
+const bound = (more: Partial<LoadThresholdOutcome>): LoadThresholdOutcome => ({
+  target: "scenario",
+  name: "Order a coffee",
+  metric: "p99",
+  bound: "< 1.8s",
+  comparison: "<",
+  figure: 1800,
+  measured: 2090,
+  passed: false,
+  ...more,
+});
+
+const load = (more: Partial<LoadSummaryRecord> = {}): LoadSummaryRecord =>
+  cafeLoad({ errors: { [GROUP]: 2 }, exemplars: kept, thresholds: [bound({})], ...more });
+
+const open = (record: LoadSummaryRecord): Promise<ReportDocument> =>
+  openReport(dir, "load", "#/x/load", loadOnlyEnvelopes(record));
+
+const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 80));
+const all = (document: ReportDocument, selector: string): HTMLElement[] =>
+  [...document.querySelectorAll(selector)] as unknown as HTMLElement[];
+const section = (document: ReportDocument, name: string): HTMLElement | undefined =>
+  all(document, `section[aria-label="${name}"]`)[0];
+const press = async (document: ReportDocument, words: RegExp, within = "#app"): Promise<void> => {
+  const found = all(document, `${within} button`).find((button) => words.test(button.textContent ?? ""));
+  expect(found, `button ${String(words)}`).toBeDefined();
+  found?.click();
+  await tick();
+};
+const text = (element: HTMLElement | undefined): string => element?.textContent ?? "";
+const openScenario = async (document: ReportDocument, name: string): Promise<void> => {
+  await press(document, /^Scenarios/);
+  if (!all(document, ".ld-scenario").some((row) => row.textContent?.includes(name))) await press(document, /^All · /);
+  await press(document, new RegExp(name), ".ld-scenarios");
+};
+const opened = (document: ReportDocument): HTMLElement[] => all(document, ".ld-example");
+
+describe("a scenario's examples", () => {
+  it("lists what was kept of it, each with its latency and start, and opens one as a scenario view", async () => {
+    const document = await open(load());
+    await openScenario(document, "Order a coffee");
+    const scenarios = () => section(document, "Scenarios");
+    expect(text(scenarios())).toContain("Examples1 slowest · 1 typical");
+    await press(document, /^Examples/, "#ld-mix");
+    const rows = all(document, "#ld-mix .ld-examples .lg-row");
+    expect(rows).toHaveLength(2);
+    expect(text(rows[0])).toContain("Slowest");
+    expect(text(rows[0])).toContain("2.41 s");
+    expect(text(rows[0])).toContain("Started 1.24 s in · worker 2, VU 3");
+    expect(opened(document)).toEqual([]);
+
+    await press(document, /^Open$/, "#ld-mix");
+    const [view] = opened(document);
+    expect(text(view)).toContain("I read the menu");
+    expect(text(view)).toContain("defined at cafe.ts:12");
+    expect(text(view)).toContain("GET/menu200");
+    expect(text(view)).toContain("x-loyalty-pin: ‹masked›");
+    expect(text(view)).toContain("asking as ‹CAFE_TILL_CODE›");
+    expect(text(view)).toContain("due 1.20 s");
+    await press(document, /^Close$/, "#ld-mix");
+    expect(opened(document)).toEqual([]);
+  });
+});
+
+describe("an error group's examples", () => {
+  it("lists its failures and opens one, its error on the step that failed", async () => {
+    const document = await open(load({ thresholds: [] }));
+    await press(document, /^Errors/);
+    const errors = () => section(document, "Errors");
+    await press(document, /^Examples/, 'section[aria-label="Errors"]');
+    expect(text(errors())).toContain("1 failed");
+    await press(document, /^Open$/, 'section[aria-label="Errors"]');
+    expect(all(document, 'section[aria-label="Errors"] .ld-example pre.err').map(text)).toEqual([
+      "the menu is missing for ‹CAFE_TILL_CODE›",
+    ]);
+  });
+});
+
+describe("links to an example from a card", () => {
+  const follow = async (record: LoadSummaryRecord, card: string, words: RegExp) => {
+    const document = await open(record);
+    await press(document, words, `section[aria-label="${card}"]`);
+    const [view] = opened(document);
+    return { document, view };
+  };
+
+  it("opens the slowest of a scenario whose time bound failed, in its scenario", async () => {
+    const { document, view } = await follow(load(), "Threshold failed", /^Open an example$/);
+    expect(opened(document)).toHaveLength(1);
+    expect(text(view)).toContain("latency 2.41 s");
+    expect(all(document, ".ld-scenario[aria-expanded=true] .ld-clamp").map(text)).toEqual(["Order a coffee"]);
+  });
+
+  it("opens the first failure of a bound on errors, from the lead card and from the card of a stopOnFail stop", async () => {
+    const errors = bound({ name: "Read the menu", metric: "errorRate", bound: "< 1%", figure: 0.01, measured: 0.02 });
+    const lead = await follow(load({ thresholds: [errors] }), "Threshold failed", /^Open an example$/);
+    expect(text(lead.view)).toContain("the menu is missing");
+    const { passed: _passed, measured: _measured, ...stopping } = errors;
+    const stopped = await follow(
+      load({ thresholds: [{ ...errors, stopOnFail: true }], stopped: true, stoppedBy: { ...stopping, failingMs: 30_000 } }),
+      "Stopped by stopOnFail",
+      /^Open an example$/
+    );
+    expect(text(stopped.view)).toContain("the menu is missing");
+  });
+
+  it.each([
+    ["Stopped: a worker ended", { worker: 2, error: "AM3608: Worker 2 of the load ended." }],
+    ["Stopped at the duration limit", { limit: "duration" as const, durationMs: 60_000 }],
+  ])("opens a failed iteration from the card %j, and the card below opens its own", async (card, stoppedBy) => {
+    const { view } = await follow(load({ stopped: true, stoppedBy }), card, /^Open a failed iteration$/);
+    expect(text(view)).toContain("the menu is missing");
+    const below = await follow(load({ stopped: true, stoppedBy }), "Threshold failed", /^Open an example$/);
+    expect(text(below.view)).toContain("latency 2.41 s");
+  });
+});
+
+describe("a load that kept nothing", () => {
+  it("offers no examples anywhere", async () => {
+    const { exemplars: _none, ...record } = load({ stopped: true, stoppedBy: { worker: 2, error: "gone" } });
+    const document = await open(record);
+    await openScenario(document, "Order a coffee");
+    await press(document, /^Errors/);
+    expect(text(all(document, "#app")[0])).not.toMatch(/Examples|Open an example|Open a failed/);
+  });
+});

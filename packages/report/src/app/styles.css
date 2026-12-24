@@ -4017,3 +4017,17 @@ button.row-body:hover {
   outline: 1px solid var(--accent);
   outline-offset: 2px;
 }
+
+/* ---- a load's examples (performance-mode PF22) ------------------------------------------------------ */
+/* An opened example is a scenario view, so it takes the row's whole width. */
+.ld-examples .row-more {
+  padding-left: 0;
+}
+.ld-example {
+  min-width: 0;
+  padding: 4px 8px 8px;
+  border-left: 2px solid var(--track);
+}
+.ld-exwrap {
+  contain: inline-size;
+}
