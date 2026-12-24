@@ -554,6 +554,29 @@ describe("a large mix, and a stopped load", () => {
     expect(section(document, "Stopped by stopOnFail")).toBeUndefined();
   });
 
+  it("says in red what failed to tear down, in the terminal's words, and that the figures are whole (PF15)", async () => {
+    const document = await open(
+      cafeLoad({
+        workers: 2,
+        teardownFailures: [
+          { kind: "fixture", name: "session", scope: "vu", error: 'cleanup "sign out" failed: Received: 500', count: 200 },
+          { kind: "hook", name: "AfterAll", error: "the till is stuck", count: 2 },
+        ],
+      })
+    );
+    const card = section(document, "Teardown failed");
+    expect(card?.textContent).toContain('Teardown failed · fixture "session" (vu) · 200 users · the figures above are complete');
+    expect(card?.textContent).toContain('cleanup "sign out" failed: Received: 500');
+    expect(card?.textContent).toContain('Teardown failed · hook "AfterAll" · 2 workers · the figures above are complete');
+    expect(card?.textContent).toContain("the till is stuck");
+    expect(card?.querySelector("h2")?.className).toContain("t-failed");
+  });
+
+  it("shows no tear-down card when every tear-down passed", async () => {
+    const document = await open(cafeLoad());
+    expect(section(document, "Teardown failed")).toBeUndefined();
+  });
+
   it("marks every bound declared with stopOnFail, and which one stopped the load", async () => {
     const base = cafeLoad();
     const thresholds = base.thresholds.map((outcome, at) =>

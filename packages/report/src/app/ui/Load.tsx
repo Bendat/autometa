@@ -1,7 +1,7 @@
 // The Load panel (PF32): what `autometa perf` measured, drawn from the load-summary record its run carries. The
 // figures, flags and words are worked out in `../load-summary.ts`; this file only draws them. A load with nothing
 // wrong says so in one line and keeps everything else closed.
-import { groupText, PERIOD_ROWS_SHOWN } from "@autometa/messages/internal";
+import { groupText, PERIOD_ROWS_SHOWN, teardownText } from "@autometa/messages/internal";
 import { Fragment } from "preact";
 import { useState } from "preact/hooks";
 
@@ -1413,6 +1413,25 @@ function Details({ record }: { record: LoadSummaryRecord }) {
 
 // ---- the page -----------------------------------------------------------------------------------------
 
+/** What failed in tearing down after the load (PF15), in the terminal's words: the figures are whole. */
+function TeardownCard({ record }: { record: LoadSummaryRecord }) {
+  const failures = record.teardownFailures;
+  if (failures === undefined) {
+    return null;
+  }
+  return (
+    <section class="sheet ld-lead" aria-label="Teardown failed">
+      <h2 class="ld-eyebrow t-failed">Teardown failed</h2>
+      {failures.map((failure, at) => (
+        <div key={at}>
+          <p>{teardownText(failure)}</p>
+          <pre class="err">{failure.error}</pre>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 function Panel({ record }: { record: LoadSummaryRecord }) {
   // Collapsed, and on the scenarios that need attention when any do (D-217): a large mix opens on what to look at.
   const [listing, setListing] = useState<Listing>(() => ({
@@ -1455,6 +1474,7 @@ function Panel({ record }: { record: LoadSummaryRecord }) {
         jump={jump}
       />
       <StoppedCard record={record} openExample={openExample} />
+      <TeardownCard record={record} />
       {lead && !stoppedTheLoad(record, lead) && (
         <FailCard record={record} outcome={lead} jump={jump} openExample={openExample} />
       )}

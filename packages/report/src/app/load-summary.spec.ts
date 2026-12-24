@@ -424,6 +424,17 @@ describe("tones (D-218 L1)", () => {
     expect(failed).toMatchObject({ overBound: true, boundFailed: true });
   });
 
+  it("is red when only the tear-down failed, since the run exits non-zero for it (PF15)", () => {
+    const teardownFailures = [{ kind: "hook", name: "AfterAll", error: "gone", count: 1 }] as const;
+    const holding = cafeLoad({ teardownFailures, thresholds: cafeLoad().thresholds.filter((each) => each.passed) });
+    expect(verdictOf(holding)).toMatchObject({ tone: "fail", label: "Failed" });
+    expect(verdictOf(holding).headline).toMatch(/thresholds? held, but teardown failed\.$/u);
+    expect(verdictOf(cafeLoad({ teardownFailures, thresholds: [] })).headline).toBe("Teardown failed.");
+    // A bound that failed says more, and an interrupted load stays amber.
+    expect(verdictOf(cafeLoad({ teardownFailures })).headline).toBe(verdictOf(cafeLoad()).headline);
+    expect(verdictOf(cafeLoad({ teardownFailures, thresholds: [], stopped: true })).tone).toBe("stop");
+  });
+
   it("makes a stop the run exits non-zero for red, and an interrupt amber", () => {
     expect(verdictOf(cafeLoad({ stoppedBy: { worker: 2, error: "Error: gone" }, stopped: true })).tone).toBe("fail");
     expect(verdictOf(cafeLoad({ stopped: true, thresholds: [] })).tone).toBe("stop");

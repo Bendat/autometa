@@ -628,6 +628,10 @@ export function verdictOf(record: LoadSummaryRecord): Verdict {
     return verdict("neutral", "No figures", "No iteration finished, so there is nothing to judge.");
   }
   const held = total === 1 ? "The 1 threshold held" : `All ${total} thresholds held`;
+  // Nothing else failed and the run still exits non-zero, so it is not passed (PF15). An interrupt stays amber.
+  if (!record.stopped && record.teardownFailures !== undefined) {
+    return verdict("fail", "Failed", total === 0 ? "Teardown failed." : `${held}, but teardown failed.`);
+  }
   return record.stopped
     ? verdict("stop", "Stopped early", `The load was stopped before it ran its course. ${held} on what ran`)
     : verdict("pass", "Passed", held);
