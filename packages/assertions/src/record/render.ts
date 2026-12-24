@@ -129,12 +129,17 @@ function named(value: object, walk: Walk, depth: number): Record<string, unknown
   const out: Record<string, unknown> = {};
   keys.forEach((key, index) => {
     const name = redactText(String(key));
-    out[name] = CREDENTIAL_KEY.test(name) ? MASKED : read(key, index);
+    own(out, name, CREDENTIAL_KEY.test(name) ? MASKED : read(key, index));
   });
   if (total > MAX_MEMBERS) {
-    out["..."] = note(walk, `${total - MAX_MEMBERS} more`);
+    own(out, "...", note(walk, `${total - MAX_MEMBERS} more`));
   }
   return out;
+}
+
+/** Sets an own data property, so a key such as `__proto__` is recorded as a key, not passed to the prototype setter. */
+function own(out: Record<string, unknown>, key: string, value: unknown): void {
+  Object.defineProperty(out, key, { value, enumerable: true, writable: true, configurable: true });
 }
 
 function safe(value: unknown, walk: Walk, depth: number): unknown {

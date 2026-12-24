@@ -418,6 +418,21 @@ describe("rendering a recorded value", () => {
     expect(JSON.stringify(failed.rows[0]?.failure?.actual)).toContain("[Getter]");
   });
 
+  it("keeps an own __proto__ key, so two payloads that differ only there still show apart", async () => {
+    const admin = JSON.parse('{"__proto__":{"admin":true}}') as unknown;
+    const guest = JSON.parse('{"__proto__":{"admin":false}}') as unknown;
+    const failed = await step(() => {
+      ensure(admin).toEqual(guest);
+    });
+    const failure = failed.rows[0]?.failure;
+    expect(JSON.stringify(failure?.actual)).toContain('"__proto__":{"admin":true}');
+    expect(JSON.stringify(failure?.expected)).toContain('"__proto__":{"admin":false}');
+    const passed = await step(() => {
+      ensure(admin).toBe(admin);
+    });
+    expect(passed.rows[0]?.compared?.actual).toContain("__proto__");
+  });
+
   it("reads no member past the hundred it shows", async () => {
     const asked = new Map<string | symbol, number>();
     const wide: Record<string, unknown> = {};
