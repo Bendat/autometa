@@ -86,6 +86,8 @@ interface Frame {
    * world has a frame too, and these are the names of its `BeforeRule` and `AfterRule` hooks.
    */
   readonly named: NamedValues;
+  /** When the first hook or step over this world began, before its body ran: `scenario.startedAt`. */
+  readonly startedAt: number;
 }
 
 /**
@@ -132,6 +134,7 @@ const frameOf = (raw: object): Frame => {
       store: new ScopeStore("scenario", "this scenario", cleanups),
       idle: { raw, world: {}, node: "root", scope: "scenario", soft: false, collect: (fn) => fn(), attachments: [], controller: new AbortController(), ended: false },
       named: newNamedValues(),
+      startedAt: Date.now(),
     };
     frames.set(raw, frame);
   }
@@ -387,6 +390,8 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
       const info: Record<string, unknown> = {
         name: pickle?.name ?? known?.name ?? runtime.currentStep?.scenario?.name ?? "",
         tags: Object.freeze([...(pickle?.tags ?? known?.tags ?? [])]),
+        // A new Date for each read: a Date can be changed, and the next reader is owed the same moment.
+        startedAt: new Date(frame.startedAt),
       };
       if (row !== undefined) {
         info["example"] = Object.freeze({ index: row.index, values: Object.freeze({ ...row.values }) } satisfies ExampleInfo);

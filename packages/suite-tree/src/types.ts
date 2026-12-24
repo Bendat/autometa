@@ -567,6 +567,11 @@ export interface ExampleInfo { readonly index: number; readonly values: Readonly
 export interface ScenarioInfo {
   readonly name: string;
   readonly tags: readonly string[];
+  /**
+   * When the scenario began: when its first `Before` hook, or its first step, started. Nothing the scenario did is older,
+   * so a check can be bounded by it: `ensure(record.createdAt).not.toBeBefore(scenario.startedAt)`.
+   */
+  readonly startedAt: Date;
   /** Only a scenario that is a row of an outline has one. */
   readonly example?: ExampleInfo;
 }

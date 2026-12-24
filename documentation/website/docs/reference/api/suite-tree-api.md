@@ -390,7 +390,7 @@ A step handler and a hook handler receive the same world.
 | `cleanup.add(label, fn)` | `(string, () => unknown) => void` | runs after the scenario, after the After hooks, last added first. Added in `BeforeFeature` or `AfterFeature`, it runs after the feature's last scenario and its `AfterFeature` hooks, in the same order; added in `BeforeRule` or `AfterRule`, it runs after the rule's last scenario and its `AfterRule` hooks. All run; failures are reported together. A cleanup added by a step or a scenario hook runs with that step's node and scenario restored, so `world.state` and the handles of a node or a pack (`pack.state.x.get()`) read the scenario it ran in; a callback left behind after that step (or the cleanup) ended gets no context, [AM2510](../technical/error-codes.md#am2510) |
 | `feature` | `{ name: string; tags: readonly string[]; uri: string }` | the feature file, read-only. On every world of feature scope or narrower: steps, `Before`, `After`, `BeforeStep`, `AfterStep`, `BeforeFeature`, `AfterFeature`, `BeforeRule`, `AfterRule`, and the factory of a feature- or scenario-scoped fixture. Not on a `BeforeAll`, `BeforeRun`, worker- or run-scoped world. See [Where a world is](#where-a-world-is-and-how-things-went) |
 | `rule` | `{ name: string; tags: readonly string[] }` | the `Rule:` the hook runs for, read-only: its name, and its tags together with its feature's (what a rule hook's `tags` is matched against). On the world of `BeforeRule` and `AfterRule` only: not on a step's, a scenario hook's, a feature hook's or a fixture factory's world. `rule` is a name of the world, so a fixture cannot be called `rule` ([AM2511](../technical/error-codes.md#am2511)) |
-| `scenario` | `{ name: string; tags: readonly string[]; example?: { index: number; values: Readonly<Record<string, string>> } }` | `example` only for a row of a scenario outline. In `After` it also has `status` and `error` |
+| `scenario` | `{ name: string; tags: readonly string[]; startedAt: Date; example?: { index: number; values: Readonly<Record<string, string>> } }` | `example` only for a row of a scenario outline. In `After` it also has `status` and `error` |
 | `step` | `{ text: string; keyword: string; type: StepType; line: number }` | `keyword` is the word as written in the feature file (`"Given"`, `"And"`, `"*"`, or the dialect's word), `type` is what the step is ([`step.type`](#where-a-world-is-and-how-things-went)), `line` its 1-based line. In `AfterStep` it also has `status` and `error` |
 | `table` | what the step's `table` option declares | the step's table, typed by its declaration: a typed table, `undefined` when declared `.optional()` and the feature gives none, and a message type (not a table) when the step declares none. See [A step's table and doc string](#a-steps-table-and-doc-string) |
 | `docString` | what the step's `docString` option declares | an object: `content` (the text), `contentType` (what follows the opening quotes, or `undefined`) and, when the declaration converts it, `value`. A message type when the step declares none |
@@ -471,15 +471,15 @@ An attachment whose name ends in `.png` before this change was stored as `applic
 
 | World of | `feature` | `scenario` | `scenario.example` | `step` | `status` and `error` |
 | --- | --- | --- | --- | --- | --- |
-| a step, a pack's step | yes | `name`, `tags` | outline rows only | `text`, `keyword`, `type`, `line` | no |
-| `Before` | yes | `name`, `tags` | outline rows only | not on the world | no |
-| `BeforeStep` | yes | `name`, `tags` | outline rows only | `text`, `keyword`, `type`, `line` | no |
-| `AfterStep` | yes | `name`, `tags` | outline rows only | `text`, `keyword`, `type`, `line` | **on `step`** |
-| `After` | yes | `name`, `tags` | outline rows only | not on the world | **on `scenario`** |
+| a step, a pack's step | yes | `name`, `tags`, `startedAt` | outline rows only | `text`, `keyword`, `type`, `line` | no |
+| `Before` | yes | `name`, `tags`, `startedAt` | outline rows only | not on the world | no |
+| `BeforeStep` | yes | `name`, `tags`, `startedAt` | outline rows only | `text`, `keyword`, `type`, `line` | no |
+| `AfterStep` | yes | `name`, `tags`, `startedAt` | outline rows only | `text`, `keyword`, `type`, `line` | **on `step`** |
+| `After` | yes | `name`, `tags`, `startedAt` | outline rows only | not on the world | **on `scenario`** |
 | `BeforeFeature`, `AfterFeature` | yes | not on the world | | not on the world | no |
 | `BeforeRule`, `AfterRule` | yes, and **`rule`** (`name`, `tags`) | not on the world | | not on the world | no |
 | a feature-scoped fixture's factory | yes | not on the world | | not on the world | no |
-| a scenario-scoped fixture's factory | yes | `name`, `tags` | outline rows only | not on the world | no |
+| a scenario-scoped fixture's factory | yes | `name`, `tags`, `startedAt` | outline rows only | not on the world | no |
 | `BeforeAll`, `AfterAll`, `BeforeRun`, `AfterRun`, worker- and run-scoped factories | not on the world | not on the world | | not on the world | no |
 
 **`feature`.** `name` is the feature's name, `tags` the tags written on the feature itself (a scenario's tags are in `scenario.tags`, with the feature's), and `uri` the feature file's path **relative to the project root, with `/` between folders on every platform**: `"features/shop/orders.feature"`, never `C:\...\orders.feature`. It is the key the project manifest lists the feature under, so it is safe to key a map or name a file with.
@@ -487,6 +487,16 @@ An attachment whose name ends in `.png` before this change was stored as `applic
 **`rule`.** On the world of `BeforeRule` and `AfterRule` only. `name` is the rule's name as written after `Rule:`, and `tags` are its feature's tags followed by the rule's own (outer first, as in `scenario.tags`), the tags a rule hook's `tags` option is matched against. Both are frozen. A scenario's or a step's world has no `rule` (read `scenario.tags`, which carries the rule's tags too), and neither has a feature hook's.
 
 **`scenario.example`.** Present only when the scenario is one row of a scenario outline, and then it is `{ index, values }`: `index` counts from 0 in the row's own `Examples` table (the first row of a second `Examples:` table is `0` again), and `values` has the row's cells by header, as written, not converted: `{ size: "large", shots: "3" }`. A plain scenario has no `example` key at all.
+
+**`scenario.startedAt`.** A `Date`: when the scenario's first `Before` hook, or its first step, started. Nothing the scenario did is older, so a check can be bounded by it without a slot and a hook of its own. It is one moment for the whole scenario, a retry has its own, and each read of `scenario` gives a new `Date`:
+
+```ts
+Then("the order was recorded by this scenario", ({ state, scenario, ensure }) => {
+  ensure(state.order.createdAt).not.toBeBefore(scenario.startedAt);
+});
+```
+
+The clock is this process's `Date.now()`: a time another machine stamped can be ahead of it or behind.
 
 **`step.keyword` and `step.line`.** `keyword` is the word as written in the feature file, trimmed: `"Given"`, `"And"`, `"But"`, `"*"`, or the feature's own language's word. Its type is `string`, not a union of the English keywords. `line` is the step's 1-based line in the feature file. A background step reports its line in the `Background`; a step of an outline row reports its line in the outline, not in the `Examples` table.
 
