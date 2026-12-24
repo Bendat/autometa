@@ -30,6 +30,12 @@ describe("a perf bound, read", () => {
     expect(readPerfBound("p99", { below: "1s", stopOnFail: false })).toMatchObject({ stopOnFail: false });
   });
 
+  it("reads a time's figure as any duration, and a bare one as ms", () => {
+    expect(readPerfBound("p95", "< 1m30s").figure).toBe(90_000);
+    expect(readPerfBound("p95", { below: "1h15m" }).figure).toBe(4_500_000);
+    expect(() => readPerfBound("p95", "< soon")).toThrow(RangeError);
+  });
+
   it("compares a measured figure with it", () => {
     expect(keepsWithin(readPerfBound("p95", "< 300ms"), 299)).toBe(true);
     expect(keepsWithin(readPerfBound("p95", "< 300ms"), 300)).toBe(false);

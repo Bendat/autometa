@@ -4,6 +4,9 @@ import { defineConfig } from "../config";
 import { readPerfPeriods } from "../perf-periods";
 import { findUnknownConfigKeys } from "../unknown-keys";
 
+/** How every refusal of a duration says what one is. */
+const GRAMMAR = "use a number of milliseconds or a string such as '500ms', '30s', '1.5h' or '1m30s'";
+
 const base = {
   roots: { features: ["features"], steps: ["src/suite.ts"] },
 };
@@ -129,13 +132,13 @@ describe("an environment's perf block", () => {
 
   it("refuses an stopOnFail delay or hold that is not a time, and the old delay beside below (D-207)", () => {
     expect(refusal({ ...load, thresholds: { run: { errorRate: { below: "5%", stopOnFail: { hold: "10%" } } } } })).toContain(
-      'stopOnFail.hold is a time: write it in ms, s, m or h (a bare number is ms), not "10%"'
+      `AM1007: "10%" is not a duration: ${GRAMMAR}`
     );
     expect(refusal({ ...load, thresholds: { run: { errorRate: { below: "5%", stopOnFail: { delay: "soon" } } } } })).toContain(
-      'stopOnFail.delay is a time: write it in ms, s, m or h (a bare number is ms), not "soon"'
+      `AM1007: "soon" is not a duration: ${GRAMMAR}`
     );
     expect(refusal({ ...load, thresholds: { run: { errorRate: { below: "5%", stopOnFail: { hold: 0 } } } } })).toContain(
-      "stopOnFail.hold is a time above 0"
+      `AM1007: 0 is not a duration: ${GRAMMAR}, above 0`
     );
     expect(refusal({ ...load, thresholds: { run: { errorRate: { below: "5%", stopOnFail: true, delay: "1m" } } } })).toContain(
       "delay belongs in stopOnFail: { delay, hold }"
@@ -143,7 +146,7 @@ describe("an environment's perf block", () => {
   });
 
   it("refuses a duration that is not one", () => {
-    expect(refusal({ ...load, warmUp: "soon" })).toContain("a duration is milliseconds or a string");
+    expect(refusal({ ...load, warmUp: "soon" })).toContain(`AM1007: "soon" is not a duration: ${GRAMMAR}`);
   });
 });
 
@@ -196,7 +199,7 @@ describe("an environment's perf.groups (D-220)", () => {
     }
     expect(refusal({ ...without, groups: { a: { select: "@a", model, startAt: -1 } } })).not.toBe("");
     expect(refusal({ ...without, groups: { a: { select: "@a", model, startAt: "soon" } } })).toContain(
-      "a duration is milliseconds or a string"
+      `AM1007: "soon" is not a duration: ${GRAMMAR}`
     );
   });
 
@@ -236,8 +239,8 @@ describe("an environment's perf.periods (D-220)", () => {
 
   it("refuses a period with no times, a time that is not one, a baseline that is not true, and no name", () => {
     expect(refusal({ ...load, periods: { a: { from: "0s" } } })).not.toBe("");
-    expect(refusal({ ...load, periods: { a: { from: "soon", to: "1m" } } })).toContain("a period's time is");
-    expect(refusal({ ...load, periods: { a: { from: "0s", to: "30s1m" } } })).toContain("a period's time is");
+    expect(refusal({ ...load, periods: { a: { from: "soon", to: "1m" } } })).toContain("is not a duration");
+    expect(refusal({ ...load, periods: { a: { from: "0s", to: "30s1m" } } })).toContain("is not a duration");
     expect(refusal({ ...load, periods: { a: { from: -1, to: "1m" } } })).not.toBe("");
     expect(refusal({ ...load, periods: { a: { from: "0s", to: "1m", baseline: false } } })).not.toBe("");
     expect(refusal({ ...load, periods: { "": { from: "0s", to: "1m" } } })).toContain("a period needs a name");

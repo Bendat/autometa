@@ -5,7 +5,7 @@
  */
 import { DiagnosticError } from "@autometa/errors";
 import { createTagMatcher } from "@autometa/project";
-import type { PerfConfig } from "@autometa/config";
+import { perfDurationMs, type PerfConfig } from "@autometa/config";
 
 import { UsageError } from "../commands/run";
 import {
@@ -14,7 +14,6 @@ import {
   formatDuration,
   lengthOf,
   limitsOf,
-  msOf,
   refuse,
   type LoadLimits,
   type ModelOverrides,
@@ -127,8 +126,8 @@ export function resolveLoadGroups(perf: PerfGroupsSource, overrides: ModelOverri
       name,
       select: group.select,
       model: driverModel(group.model),
-      startAtMs: group.startAt !== undefined ? msOf(group.startAt) : 0,
-      warmUpMs: warmUp !== undefined ? msOf(warmUp) : 0,
+      startAtMs: group.startAt !== undefined ? perfDurationMs(group.startAt) : 0,
+      warmUpMs: warmUp !== undefined ? perfDurationMs(warmUp) : 0,
     };
   });
   const limits = limitsOf(perf.limits);

@@ -13,7 +13,7 @@ import { dirname, resolve } from "node:path";
 import { DiagnosticError } from "@autometa/errors";
 import { redact, registerEnvironmentSecrets } from "@autometa/env";
 import { loadSummaryAttachment } from "@autometa/messages";
-import { parseDurationString } from "@autometa/executor";
+import { NOT_A_DURATION_CODE, notADuration, parsePerfDuration } from "@autometa/config";
 import { installDefaultTransport } from "@autometa/http/default-transport";
 import { createUndiciTransport } from "@autometa/http/undici";
 import { Agent } from "undici";
@@ -553,10 +553,8 @@ const positiveNumber = (name: string) => (value: string): number => {
 };
 
 const duration = (value: string): string => {
-  try {
-    parseDurationString(value);
-  } catch {
-    throw new InvalidArgumentError("a duration has a unit: 500ms, 30s, 5m or 1h.");
+  if (parsePerfDuration(value) === undefined) {
+    throw new InvalidArgumentError(`${NOT_A_DURATION_CODE}: ${notADuration(value)}.`);
   }
   return value;
 };

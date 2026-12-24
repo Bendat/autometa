@@ -67,6 +67,8 @@ environments: {
 
 A stage moves the rate from the target before it (0 for the first) to its own, so this ramps up to 20 a second over 30 seconds, holds for two minutes and ramps down.
 
+Every time in `perf` is a number of milliseconds or a string such as `"30s"` or `"1m30s"`: see [Durations under `perf`](../../reference/technical/configuration.md#durations-under-perf).
+
 The load must keep within its `limits`: 100 virtual users, 200 arrivals a second and 15 minutes unless the environment raises them. A load above a limit does not start ([AM3602](../../reference/technical/error-codes.md#am3602)).
 
 A closed model that counts `iterations`, with no `duration`, has no length to check before it runs. It is stopped at the duration limit instead: no iteration starts after it, those running finish, and the figures so far are printed and recorded with a line that says so. Since it did not run its course, the command exits with `1`, or `8` when a threshold failed. Raise the limit, or ask for fewer iterations.

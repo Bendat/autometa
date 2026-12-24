@@ -1512,7 +1512,7 @@ A scenario is in the load when it or its feature carries `@perf` or any `@perf:`
 | `-g, --group <group>`, `-m, --module <module>` | Narrow the modules, as for `run`. |
 | `--vus <n>` | A closed model's virtual users, or an open model's `maxVus`. |
 | `--rate <n>` | An open model's arrivals a second, held steady. Replaces its `stages`. |
-| `--duration <duration>` | How long the load runs, with a unit: `30s`, `5m`. A closed model runs for it in place of `iterations`. |
+| `--duration <duration>` | How long the load runs, a [duration](./configuration.md#durations-under-perf) with its unit: `30s`, `5m`, `1m30s`. A closed model runs for it in place of `iterations`. |
 | `--iterations <n>` | A closed model's iterations for each virtual user, in place of `duration`. |
 | `--seed <n>` | The seed the mix is picked with. Default: 1, so two loads of a suite run the same sequence. |
 | `--workers <n>` | How many processes carry the load. Default: 1, this process. Each [worker](../../how-to/running/run-a-load-test.md#carry-more-users-with-workers) drives its share of the model with its own clock; the figures and the thresholds are of the whole load. No more workers than virtual users ([AM3607](./error-codes.md#am3607)). |

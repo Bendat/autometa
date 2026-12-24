@@ -161,7 +161,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM1004`](#am1004) | error, warning | `@autometa/project` | emitted |
 | [`AM1005`](#am1005) | error | `@autometa/config` | emitted |
 | [`AM1006`](#am1006) | warning | `@autometa/cli` | emitted |
-| [`AM1007`](#am1007) | error | `@autometa/executor` | emitted |
+| [`AM1007`](#am1007) | error | `@autometa/executor`, `@autometa/config`, `@autometa/cli` | emitted |
 | [`AM1010`](#am1010) | error | `@autometa/project` | emitted |
 | [`AM1011`](#am1011) | error | `@autometa/project` | emitted |
 | [`AM1012`](#am1012) | error | `@autometa/cli` | emitted |
@@ -544,11 +544,11 @@ pnpm exec autometa run   # config is in /repo, roots.features is "features"
 
 ### `AM1007` {#am1007}
 
-**Status:** emitted. **Severity:** error. **Exit code:** 1 (the step or hook that has the timeout fails). It replaces `AUTOMETA_INVALID_DURATION`.
+**Status:** emitted. **Severity:** error. **Exit code:** 1 for a timeout (the step or hook that has it fails); 2 for `--duration`. It replaces `AUTOMETA_INVALID_DURATION`.
 
-**Meaning.** A timeout given as a string is not a duration. Accepted forms are a number of milliseconds, or a string such as `'500ms'`, `'30s'`, `'2m'`, `'1.5h'`.
+**Meaning.** A timeout, or a duration under `perf`, is not a duration. A timeout accepts a number of milliseconds, or a string such as `'500ms'`, `'30s'`, `'2m'`, `'1.5h'`; a duration under `perf` also takes hours, minutes and seconds together (`'1m30s'`): see [Durations under `perf`](./configuration.md#durations-under-perf).
 
-**Emitted by.** `@autometa/executor` (`packages/executor/src/timeouts.ts`, class `InvalidDurationError`, a `DiagnosticError`).
+**Emitted by.** `@autometa/executor` (`packages/executor/src/timeouts.ts`, class `InvalidDurationError`, a `DiagnosticError`), `@autometa/config` (in the message of a refused `perf` key) and `@autometa/cli` (`autometa perf --duration`).
 
 **Message.**
 
@@ -571,6 +571,12 @@ When("the nightly report is generated", { timeout: "30sec" as never }, async ({ 
 Use `30_000` instead. A scenario's or the config's `test.timeout` also accepts `"30s"` or `{ duration: 30, unit: "s" }`. Catching it in code: the error is an `InvalidDurationError`, exported from `@autometa/executor`, and a `DiagnosticError`, so `isDiagnosticError(error) && error.code === "AM1007"` holds. It is not a `TypeError`.
 
 The same error comes from a scenario or hook timeout, or from `test.timeout` when it reaches the executor (`Timeout "30sec" of config \`test.timeout\` ...`). Config validation may reject a malformed `test.timeout` earlier.
+
+**Under `perf`.** A config whose `perf` has a duration that is not one is refused as it loads, with the key's path and this message:
+
+```text
+AM1007: "1 minute" is not a duration: use a number of milliseconds or a string such as '500ms', '30s', '1.5h' or '1m30s'
+```
 
 **Fix.** Use a unit the grammar accepts: `ms`, `s`, `m` or `h`, for example `"30s"`.
 

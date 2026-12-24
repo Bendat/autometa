@@ -3,9 +3,8 @@
  * environment, with what the command line overrides, in milliseconds and stages, checked against the environment's
  * `perf.limits` (default 100 virtual users, 200 arrivals a second, 15 minutes). A load above a limit does not start.
  */
-import type { PerfConfig } from "@autometa/config";
+import { perfDurationMs, type PerfConfig } from "@autometa/config";
 import { DiagnosticError } from "@autometa/errors";
-import { parseDurationString } from "@autometa/executor";
 
 import { UsageError } from "../commands/run";
 import type { LoadModel } from "./run-load";
@@ -46,8 +45,6 @@ export interface ResolvedLoadModel {
   readonly limits: LoadLimits;
 }
 
-export const msOf = (value: number | string): number => (typeof value === "number" ? value : parseDurationString(value));
-
 /** A moment of a load's clock as `m:ss`: `1:05`. */
 export const formatClock = (ms: number): string => {
   const seconds = Math.floor(ms / 1000);
@@ -72,7 +69,7 @@ export const formatDuration = (ms: number): string => {
 const stagesOf = (stages: ReadonlyArray<{ readonly duration: number | string; readonly target: number }>): Stage[] => {
   let from = 0;
   return stages.map(({ duration, target }) => {
-    const stage = { durationMs: msOf(duration), from, to: target };
+    const stage = { durationMs: perfDurationMs(duration), from, to: target };
     from = target;
     return stage;
   });
@@ -92,8 +89,8 @@ const closedModel = (model: Extract<ConfiguredModel, { kind: "closed" }>, overri
     kind: "closed",
     vus: overrides.vus ?? model.vus,
     ...(iterations !== undefined ? { iterations } : {}),
-    ...(duration !== undefined ? { durationMs: msOf(duration) } : {}),
-    ...(model.pacing !== undefined ? { pacingMs: msOf(model.pacing) } : {}),
+    ...(duration !== undefined ? { durationMs: perfDurationMs(duration) } : {}),
+    ...(model.pacing !== undefined ? { pacingMs: perfDurationMs(model.pacing) } : {}),
   };
 };
 
@@ -106,7 +103,7 @@ const openModel = (model: Extract<ConfiguredModel, { kind: "open" }>, overrides:
   if (overrides.duration !== undefined && overrides.rate === undefined && model.stages !== undefined) {
     throw new UsageError("--duration needs --rate here: this environment's perf.model has stages, which set their own length.");
   }
-  const steady = (rate: number, duration: number | string): Stage[] => [{ durationMs: msOf(duration), from: rate, to: rate }];
+  const steady = (rate: number, duration: number | string): Stage[] => [{ durationMs: perfDurationMs(duration), from: rate, to: rate }];
   const total = (stages: readonly Stage[]) => stages.reduce((sum, stage) => sum + stage.durationMs, 0);
   const configured = model.stages !== undefined ? stagesOf(model.stages) : steady(model.rate ?? 0, model.duration ?? 0);
   const stages =
@@ -135,7 +132,7 @@ export const refuse = (asked: string, limit: string, key: string): never => {
 export const limitsOf = (limits: PerfConfig["limits"]): LoadLimits => ({
   vus: limits?.vus ?? DEFAULT_LIMITS.vus,
   rate: limits?.rate ?? DEFAULT_LIMITS.rate,
-  durationMs: limits?.duration !== undefined ? msOf(limits.duration) : DEFAULT_LIMITS.durationMs,
+  durationMs: limits?.duration !== undefined ? perfDurationMs(limits.duration) : DEFAULT_LIMITS.durationMs,
 });
 
 /** The model the driver runs, or a refusal: a usage error for an override that does not fit, AM3602 above a limit. */
@@ -153,7 +150,7 @@ export function resolveLoadModel(perf: PerfModelSource, overrides: ModelOverride
     if (peak > limits.rate) refuse(`${peak} arrivals a second`, String(limits.rate), "rate");
   }
   // The warm-up loads the target too, so it counts toward the length.
-  const warmUpMs = perf.warmUp !== undefined ? msOf(perf.warmUp) : 0;
+  const warmUpMs = perf.warmUp !== undefined ? perfDurationMs(perf.warmUp) : 0;
   const length = lengthOf(model);
   // With no length of its own, a load is stopped at the limit as it runs; its warm-up alone may not pass it.
   if ((length ?? 0) + warmUpMs > limits.durationMs) {

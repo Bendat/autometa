@@ -550,17 +550,17 @@ export default defineConfig({
 | `perf.model.kind` | **Required.** `"closed"`: virtual users, each starting its next iteration when the last ends. `"open"`: iterations arrive at a rate a second, whatever the target's speed. |
 | `perf.model.vus` | Closed: how many virtual users run at once, each starting its next iteration when the last ends. |
 | `perf.model.iterations` | Closed: iterations per virtual user. One of `iterations` and `duration`. |
-| `perf.model.duration` | Closed: how long the users keep starting iterations. Open: how long arrivals come at `rate`. Milliseconds or a duration string. |
-| `perf.model.pacing` | Closed: one iteration every so long per user. An iteration that starts late counts its latency from when it was due. Unset by default. |
+| `perf.model.duration` | Closed: how long the users keep starting iterations. Open: how long arrivals come at `rate`. A [duration](#durations-under-perf). |
+| `perf.model.pacing` | Closed: one iteration every so long per user. An iteration that starts late counts its latency from when it was due. A [duration](#durations-under-perf). Unset by default. |
 | `perf.model.rate` | Open: arrivals a second, for `duration`. Give `rate` and `duration`, or `stages`. |
 | `perf.model.stages` | Open: a ramp of stages, each ending at its `target` rate, linear from the stage before (from 0 for the first). |
-| `perf.model.stages[].duration` | **Required.** How long the stage lasts. |
+| `perf.model.stages[].duration` | **Required.** How long the stage lasts, a [duration](#durations-under-perf). |
 | `perf.model.stages[].target` | **Required.** The arrival rate a second the stage ends at. |
 | `perf.model.maxVus` | Open, **required**: the most users at once. An arrival with none free waits; once as many wait as there are users, the next is dropped and counted. |
 | `perf.groups` | Several loads at once, instead of `model`, by name: each group runs the scenarios its expression selects with a model of its own; see [Give groups of scenarios a model each](../../how-to/running/run-a-load-test.md#give-groups-of-scenarios-a-model-each). Unset by default. |
 | `perf.groups.<name>.select` | **Required.** A tag expression over the scenarios the load runs. Each of them must be selected by exactly one group ([AM3610](./error-codes.md#am3610)). |
 | `perf.groups.<name>.model` | **Required.** The group's shape, with the same keys as `perf.model`: `perf.groups.<name>.model.kind`, `perf.groups.<name>.model.vus`, `perf.groups.<name>.model.iterations`, `perf.groups.<name>.model.duration`, `perf.groups.<name>.model.pacing`, `perf.groups.<name>.model.rate`, `perf.groups.<name>.model.stages`, `perf.groups.<name>.model.stages[].duration`, `perf.groups.<name>.model.stages[].target` and `perf.groups.<name>.model.maxVus`. |
-| `perf.groups.<name>.startAt` | When the group starts, from the start of the load. Milliseconds or a duration string. Default `0`. |
+| `perf.groups.<name>.startAt` | When the group starts, from the start of the load. A [duration](#durations-under-perf). Default `0`. |
 | `perf.groups.<name>.warmUp` | How long the group runs its model unmeasured, from its start. Default: `perf.warmUp`. |
 | `perf.warmUp` | How long the load runs unmeasured after the smoke iterations; with `groups`, each group's `warmUp` when it sets none. Default `0`. |
 | `perf.workers` | How many processes carry the load, each with its share of the model; see [Carry more users with workers](../../how-to/running/run-a-load-test.md#carry-more-users-with-workers). A whole number, no more than the load's virtual users. `--workers` overrides it. Default `1`. |
@@ -570,7 +570,7 @@ export default defineConfig({
 | `perf.limits.rate` | The highest arrival rate a second. Default 200. |
 | `perf.limits.duration` | The longest load, warm-up included. Default `"15m"`. A load whose length is known to be longer does not start; a closed model that only counts `iterations` is stopped when it gets there. |
 | `perf.periods` | Named windows on the load's clock, whose figures are kept and judged by themselves and compared in the report; see [Compare periods](../../how-to/running/run-a-load-test.md#compare-periods). Periods may leave gaps and may not overlap ([AM3611](./error-codes.md#am3611)). Unset by default: the load has none, and none is derived. |
-| `perf.periods.<name>.from` | **Required.** When the period opens, from the start of the load, after the untimed smoke run: ms, or a duration in whole seconds (`"0s"`, `"90s"`, `"1m30s"`). An iteration belongs to the period the time it was due falls in. |
+| `perf.periods.<name>.from` | **Required.** When the period opens, from the start of the load, after the untimed smoke run: a [duration](#durations-under-perf) in whole seconds (`"0s"`, `"90s"`, `"1m30s"`). An iteration belongs to the period the time it was due falls in. |
 | `perf.periods.<name>.to` | **Required.** When the period closes, later than `from` and no later than the load's planned end when it has one. An iteration due at `to` is not in the period. |
 | `perf.periods.<name>.baseline` | `true` for the period the report compares the others with; one period at most. Unset by default: nothing is compared. |
 | `perf.thresholds` | What the load must meet, grouped by what it bounds, then by metric. A failed threshold fails the run. With none declared, `run.errorRate < 1%` applies. Unset by default. |
@@ -588,12 +588,29 @@ export default defineConfig({
 | `perf.thresholds.periods.<name>.steps` | As `perf.thresholds.steps`: `perf.thresholds.periods.<name>.steps.<expression>.<metric>`. |
 | `perf.thresholds.periods.<name>.operations` | As `perf.thresholds.operations`: `perf.thresholds.periods.<name>.operations.<operation>.<metric>`. |
 
+### Durations under `perf`
+
+Every duration under `perf` is written the same way: `warmUp`, a model's `duration` and `pacing`, a stage's `duration`,
+a group's `startAt` and `warmUp`, `limits.duration`, a period's `from` and `to`, `stopOnFail`'s `delay` and `hold`, the
+figure of a time bound, and `--duration` on the command line.
+
+| Written as | Means | Examples |
+| --- | --- | --- |
+| A number | Milliseconds. | `1500` |
+| One number and its unit, `ms`, `s`, `m` or `h` | A whole or a decimal number of that unit. | `"500ms"`, `"30s"`, `"1.5h"` |
+| Hours, minutes and seconds together | Whole numbers, largest first: `h`, then `m`, then `s`, at least two of them. | `"1m30s"`, `"1h15m"`, `"1h2m3s"` |
+
+A string needs its unit (`"500"` is refused; write `500` or `"500ms"`), except in a time bound, which is always a
+string: `"< 300"` is 300 ms. `ms` does not combine with other units. A number for a length (`duration`, `pacing`,
+`warmUp`) is above 0, and so are `stopOnFail`'s `delay` and `hold`; a moment on the load's clock (`startAt`, `from`,
+`to`) may be 0. Anything else is refused with [AM1007](./error-codes.md#am1007).
+
 The metrics are `p50`, `p90`, `p95`, `p99`, `p99.9`, `max` and `mean` (latency), and `errorRate` and `errors`; a
 scenario and the run have `rate` too (iterations a second), and the run has `dropped` (arrivals no virtual user was free
 for). A metric a target does not have is refused, with the ones it has.
 
 Each metric takes its own unit, and a figure in another is refused: a latency in `ms`, `s`, `m` or `h` (a bare number is
-milliseconds), `errorRate` with `%`, and `errors`, `dropped` and `rate` as plain numbers. An operation's error rate counts
+milliseconds, and any [duration](#durations-under-perf) form is read: `"< 1m30s"`), `errorRate` with `%`, and `errors`, `dropped` and `rate` as plain numbers. An operation's error rate counts
 the calls that ended without a 1xx to 3xx status. A failed threshold makes `autometa perf` exit with `8`; a scenario or a
 step that the load does not have is refused before it starts ([AM3606](./error-codes.md#am3606)), and a bound on an
 operation that no call reached fails.

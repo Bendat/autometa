@@ -7,6 +7,7 @@ import { z } from "zod";
 
 import type { BuildHook, BuilderConfig, BuilderHooks, ModuleFormat, SourceMapSetting } from "./builder-types";
 import type { EnvRequirementConfig, ModuleDeclarationInput } from "./input-types";
+import { NOT_A_DURATION_CODE, notADuration, parsePerfDuration } from "./perf-duration";
 import { tagExpressionProblem } from "./tag-expression";
 
 export const TimeUnitSchema = z.enum(["ms", "s", "m", "h"]);
@@ -333,11 +334,34 @@ export const EnvConfigSchema = z.object({
 
 // ---- perf: a load, declared by the environment it runs in (design performance-mode, D-201)
 
-/** Milliseconds, or a duration string such as `'30s'`, above zero. */
-const PerfDurationSchema = z.union([
-  z.number().positive(),
-  z.string().regex(DURATION_STRING, "a duration is milliseconds or a string such as '500ms', '30s', '5m' or '1h'"),
-]);
+/** Marks a schema that reads a duration, so a test can find every one of them under `perf`. */
+export const PERF_DURATION_FIELD = "perf duration";
+/** Marks the schema of a threshold's bound, whose figure is a duration when its metric is a time. */
+export const PERF_BOUND_FIELD = "perf bound";
+
+/**
+ * A duration under `perf`, read by `parsePerfDuration`. `zero` says whether it may be no time at all: a moment on the
+ * load's clock may (`"number-refused"` and `"allowed"`), and a length written as a number may not.
+ */
+const perfDuration = (zero: "allowed" | "number-refused" | "refused") =>
+  z
+    .union([z.number(), z.string()], {
+      errorMap: (_issue, context) => ({
+        message: context.data === undefined ? "Required" : `${NOT_A_DURATION_CODE}: ${notADuration(context.data)}`,
+      }),
+    })
+    .superRefine((value, ctx) => {
+      const ms = parsePerfDuration(value);
+      if (ms === undefined) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: `${NOT_A_DURATION_CODE}: ${notADuration(value)}` });
+      } else if (ms === 0 && (zero === "refused" || (zero === "number-refused" && typeof value === "number"))) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: `${NOT_A_DURATION_CODE}: ${notADuration(value)}, above 0` });
+      }
+    })
+    .describe(PERF_DURATION_FIELD);
+
+/** How long something takes: a number of it is above 0. */
+const PerfDurationSchema = perfDuration("number-refused");
 
 /** A stage of an open load: its length, and the arrival rate it ends at, linear from the stage before. */
 export const PerfStageSchema = z.object({
@@ -376,42 +400,27 @@ export const PerfModelSchema = z.union([PerfClosedModelSchema, PerfOpenModelSche
   }
 });
 
-/** A bound: a comparison and a figure, `"< 300ms"`, `"< 1%"`, `">= 20"`. */
-const PERF_BOUND = /^\s*(?:<=|>=|<|>|=)\s*\d+(?:\.\d+)?\s*(?:ms|s|m|h|%)?\s*$/;
-/** A figure with no comparison, for `below`: `"1s"`, `"300ms"`. */
-const PERF_FIGURE = /^\s*\d+(?:\.\d+)?\s*(?:ms|s|m|h|%)?\s*$/;
-
-/** A time of the stop rule (D-207): a number of ms above 0, or a figure in ms, s, m or h as a latency bound reads it. */
-const perfStopTime = (name: "delay" | "hold") =>
-  z.union([z.number(), z.string()]).superRefine((value, ctx) => {
-    const text = String(value);
-    const match = /^\s*(\d+(?:\.\d+)?)\s*(ms|s|m|h)?\s*$/.exec(text);
-    if (!match) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: `stopOnFail.${name} is a time: write it in ms, s, m or h (a bare number is ms), not "${text}"`,
-      });
-    } else if (Number(match[1]) <= 0) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: `stopOnFail.${name} is a time above 0, not "${text}"` });
-    }
-  });
+/** A bound: a comparison and a figure, `"< 300ms"`, `"< 1%"`, `">= 20"`. The figure is checked against its metric. */
+const PERF_BOUND = /^\s*(?:<=|>=|<|>|=)\s*\S/;
 
 /** When `stopOnFail` may stop a load, and how long a bound must keep failing first (D-207). */
 export const PerfStopSchema = z.object({
-  delay: perfStopTime("delay").optional(),
-  hold: perfStopTime("hold").optional(),
+  delay: perfDuration("refused").optional(),
+  hold: perfDuration("refused").optional(),
 });
 
-export const PerfBoundSchema = z.union([
-  z.string().regex(PERF_BOUND, "a bound is a comparison and a figure, such as '< 300ms', '< 1%' or '>= 20'"),
-  z
-    .object({
-      below: z.string().regex(PERF_FIGURE, "below takes a figure, such as '1s' or '300ms'"),
-      stopOnFail: z.union([z.boolean(), PerfStopSchema]).optional(),
-    })
-    // Strict: a `delay` beside `below` was the first form of the stop rule (before D-207), and would be dropped silently.
-    .strict("a bound object takes below and stopOnFail; delay belongs in stopOnFail: { delay, hold }"),
-]);
+export const PerfBoundSchema = z
+  .union([
+    z.string().regex(PERF_BOUND, "a bound is a comparison and a figure, such as '< 300ms', '< 1%' or '>= 20'"),
+    z
+      .object({
+        below: z.string().regex(/^\s*[^\s<>=]/, "below takes a figure, such as '1s' or '300ms'"),
+        stopOnFail: z.union([z.boolean(), PerfStopSchema]).optional(),
+      })
+      // Strict: a `delay` beside `below` was the first form of the stop rule (before D-207), and would be dropped silently.
+      .strict("a bound object takes below and stopOnFail; delay belongs in stopOnFail: { delay, hold }"),
+  ])
+  .describe(PERF_BOUND_FIELD);
 
 /** The metrics a threshold may bound, by what it bounds (Q-188): latency from the histogram, and the errors. */
 export const PERF_METRICS = {
@@ -429,26 +438,36 @@ export const PERF_METRICS = {
 export const perfMetricKind = (metric: string): "time" | "percentage" | "count" | "rate" =>
   metric === "errorRate" ? "percentage" : metric === "errors" || metric === "dropped" ? "count" : metric === "rate" ? "rate" : "time";
 
-const UNIT_OF_FIGURE = /(ms|s|m|h|%)?\s*$/;
+const BARE_FIGURE = /^\d+(?:\.\d+)?$/;
 
-/** Why a figure's unit does not fit its metric, or `undefined` when it does. */
-const unitProblem = (metric: string, text: string): string | undefined => {
-  const unit = UNIT_OF_FIGURE.exec(text)?.[1];
+/** Why a bound's figure does not fit its metric, or `undefined` when it does. `text` is the bound as written. */
+const figureProblem = (metric: string, text: string): string | undefined => {
+  const figure = text.replace(/^\s*(?:<=|>=|<|>|=)?/, "").trim();
   const kind = perfMetricKind(metric);
   if (kind === "time") {
-    return unit === "%" ? `${metric} is a time: write its figure in ms, s, m or h (a bare number is ms), not "${text}"` : undefined;
+    if (figure.endsWith("%")) {
+      return `${metric} is a time: write its figure in ms, s, m or h (a bare number is ms), not "${text}"`;
+    }
+    // A figure sits inside a string, so a bare number here is ms, as a number is elsewhere.
+    return BARE_FIGURE.test(figure) || parsePerfDuration(figure) !== undefined
+      ? undefined
+      : `${NOT_A_DURATION_CODE}: ${notADuration(figure)}`;
   }
   if (kind === "percentage") {
-    return unit === "%" ? undefined : `${metric} is a percentage: write its figure with %, such as "< 1%", not "${text}"`;
+    return /^\d+(?:\.\d+)?\s*%$/.test(figure)
+      ? undefined
+      : `${metric} is a percentage: write its figure with %, such as "< 1%", not "${text}"`;
   }
-  return unit === undefined ? undefined : `${metric} is a ${kind === "count" ? "count" : "rate a second"}: write its figure as a number, not "${text}"`;
+  return BARE_FIGURE.test(figure)
+    ? undefined
+    : `${metric} is a ${kind === "count" ? "count" : "rate a second"}: write its figure as a number, not "${text}"`;
 };
 
 const perfMetricsSchema = (target: keyof typeof PERF_METRICS) =>
   z.record(z.string(), PerfBoundSchema).superRefine((bounds, ctx) => {
     const known: readonly string[] = PERF_METRICS[target];
     for (const [metric, bound] of Object.entries(bounds)) {
-      const problem = known.includes(metric) ? unitProblem(metric, typeof bound === "string" ? bound : bound.below) : undefined;
+      const problem = known.includes(metric) ? figureProblem(metric, typeof bound === "string" ? bound : bound.below) : undefined;
       if (problem !== undefined) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, path: [metric], message: problem });
       }
@@ -474,17 +493,10 @@ export const PerfThresholdsSchema = PerfPeriodThresholdsSchema.extend({
   periods: z.record(z.string().min(1), PerfPeriodThresholdsSchema).optional(),
 });
 
-/** A period's time: one number and unit, as other durations, or hours, minutes and seconds together (`"1m30s"`). */
-const PERIOD_TIME = /^\s*(?:\d+(?:\.\d+)?\s*(?:ms|s|m|h)|\d+h(?:\d+m)?(?:\d+s)?|\d+m\d+s)\s*$/;
-const PerfPeriodTimeSchema = z.union([
-  z.number().nonnegative(),
-  z.string().regex(PERIOD_TIME, "a period's time is milliseconds or a string such as '0s', '90s', '1m30s' or '1h'"),
-]);
-
 /** A period (PF53): a named window on the load's clock, whose figures are kept and judged by themselves. */
 export const PerfPeriodSchema = z.object({
-  from: PerfPeriodTimeSchema,
-  to: PerfPeriodTimeSchema,
+  from: perfDuration("allowed"),
+  to: perfDuration("allowed"),
   baseline: z.literal(true).optional(),
 });
 
@@ -497,17 +509,11 @@ export const PerfLimitsSchema = z.object({
   duration: PerfDurationSchema.optional(),
 });
 
-/** When a group starts on the load's clock: milliseconds or a duration string, zero or later. */
-const PerfStartSchema = z.union([
-  z.number().nonnegative(),
-  z.string().regex(DURATION_STRING, "a duration is milliseconds or a string such as '500ms', '30s', '5m' or '1h'"),
-]);
-
 /** A load group (PF45): the scenarios its tag expression selects, with a model, a start and a warm-up of their own. */
 export const PerfGroupSchema = z.object({
   select: TagExpressionSchema,
   model: PerfModelSchema,
-  startAt: PerfStartSchema.optional(),
+  startAt: perfDuration("allowed").optional(),
   warmUp: PerfDurationSchema.optional(),
 });
 
