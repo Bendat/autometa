@@ -1,7 +1,9 @@
 import { CucumberExpression, ParameterTypeRegistry } from "@cucumber/cucumber-expressions";
 import { describe, expect, it, vi } from "vitest";
+import { formatDiagnosticError, isDiagnosticError, type DiagnosticError } from "@autometa/errors";
 
 import { createDefaultParameterTypes, defineParameterType } from "../parameter-types";
+import { isParameterPatternError } from "../parameter-flags";
 
 const registryWith = (...types: { name: string; pattern: RegExp | RegExp[] }[]) => {
   const registry = createDefaultParameterTypes()(new ParameterTypeRegistry());
@@ -99,6 +101,22 @@ describe("parameter type regexp flags", () => {
       ],
     ]);
     warn.mockRestore();
+  });
+
+  it("refuses with a diagnostic: a code in the message, and its section in the reference", () => {
+    let thrown: unknown;
+    try {
+      registryWith({ name: "drink", pattern: /tea/i });
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(isDiagnosticError(thrown)).toBe(true);
+    expect(isParameterPatternError(thrown)).toBe(true);
+    expect(formatDiagnosticError(thrown as DiagnosticError)).toEqual([
+      expect.stringMatching(/^AM2542 error: parameter type "drink": the regexp \/tea\/i has the flag "i"/u),
+      "See https://bendat.github.io/autometa/docs/reference/error-codes#am2542",
+    ]);
   });
 
   it("accepts the d flag, which changes nothing about what matches", () => {

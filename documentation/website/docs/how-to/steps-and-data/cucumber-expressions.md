@@ -81,7 +81,7 @@ flag cannot apply to one parameter only:
 The other patterns in an expression that is compiled with `u` must be readable with it, the other alternatives of the
 same type included (`regexp` may be a list). `u` is stricter about escapes:
 `/a\-b/` is valid without it and not with it. A pattern without `u` that has `\p{`, `\P{` or `\u{` is refused there too,
-because `u` would change what it means. In both cases the error names the type; remove the needless escape, or add `u`
+because `u` would change what it means. In both cases the error, [AM2542](../../reference/technical/error-codes.md#am2542), names the type; remove the needless escape, or add `u`
 to that type.
 
 Put a project's types in a file of their own and list them where they are used:

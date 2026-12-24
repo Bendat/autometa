@@ -1,4 +1,4 @@
-import { sharedState } from "@autometa/errors";
+import { DiagnosticError, isDiagnosticError, sharedState } from "@autometa/errors";
 import type { CucumberExpression, ParameterType } from "@cucumber/cucumber-expressions";
 
 /*
@@ -21,14 +21,20 @@ const isUnicode = (type: ParameterType<unknown>): boolean =>
 /** An unescaped `\p{`, `\P{` or `\u{`: without `u` it is literal text, with `u` it names a property or a code point. */
 const UNICODE_ONLY_ESCAPE = /(?<!\\)(?:\\\\)*\\[pPu]\{/u;
 
-/** A step expression whose parameter types cannot be joined into one RegExp. */
-export class ParameterPatternError extends Error {
-  override readonly name = "ParameterPatternError";
+/** The code of a parameter type pattern that a step expression cannot use. */
+export const PARAMETER_PATTERN_CODE = "AM2542";
+
+/** A parameter type whose pattern a step expression cannot use: its flags, or how it reads beside a `u` type. */
+export class ParameterPatternError extends DiagnosticError {
+  constructor(detail: string, options: { readonly cause?: unknown } = {}) {
+    super(PARAMETER_PATTERN_CODE, detail, { ...options, exitCode: 3 });
+    this.name = "ParameterPatternError";
+  }
 }
 
 /** True for a {@link ParameterPatternError}, from this copy of the package or another. */
-export const isParameterPatternError = (error: unknown): boolean =>
-  error instanceof Error && error.name === "ParameterPatternError";
+export const isParameterPatternError = (error: unknown): error is ParameterPatternError =>
+  isDiagnosticError(error) && error.code === PARAMETER_PATTERN_CODE;
 
 /** The flags Cucumber itself refuses in a parameter type's pattern. */
 const REFUSED = /[gimy]/u;

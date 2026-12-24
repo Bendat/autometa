@@ -1,5 +1,6 @@
 import { ParameterType, ParameterTypeRegistry } from "@cucumber/cucumber-expressions";
 import { describe, expect, it } from "vitest";
+import { formatDiagnosticError, isDiagnosticError } from "@autometa/errors";
 import { createExecutionAdapter, createScopes } from "../../../scopes/src";
 import type { SimpleFeature } from "../../../gherkin/src";
 import { buildTestPlan } from "../build-test-plan";
@@ -63,7 +64,7 @@ describe("a RegExp step with string groups, in the test plan", () => {
 });
 
 describe("a Cucumber expression whose parameter patterns cannot be joined, in the test plan", () => {
-  it("throws what is wrong rather than reading the expression as literal text", () => {
+  it("throws a coded error that says where, rather than reading the expression as literal text", () => {
     const registry = createDefaultParameterTypes()(new ParameterTypeRegistry());
     defineParameterType(registry, { name: "city", pattern: /\p{L}+/u });
     // eslint-disable-next-line no-useless-escape -- needless without u, invalid with it
@@ -74,8 +75,23 @@ describe("a Cucumber expression whose parameter patterns cannot be joined, in th
         scopes.given("{odd} in {city}", () => undefined);
       });
     });
-    const run = () => buildTestPlan({ feature: featureWith("a-b in Zürich"), adapter: createExecutionAdapter(scopes.plan()) });
+    const run = () => buildTestPlan({ feature: { ...featureWith("a-b in Zürich"), uri: "features/city.feature" }, adapter: createExecutionAdapter(scopes.plan()) });
 
-    expect(run).toThrow(/parameter type "odd" is not valid with the u flag/u);
+    let thrown: unknown;
+    try {
+      run();
+    } catch (error) {
+      thrown = error;
+    }
+    if (!isDiagnosticError(thrown)) {
+      throw new Error(`expected a diagnostic, got ${String(thrown)}`);
+    }
+    expect(formatDiagnosticError(thrown)).toEqual([
+      'AM2542 error: Step expression "{odd} in {city}" is matched with the u flag, which {city} needs, and the pattern of ' +
+        'parameter type "odd" is not valid with the u flag. (matching the step "Given a-b in Zürich" of feature "F", ' +
+        "features/city.feature:1)",
+      "See https://bendat.github.io/autometa/docs/reference/error-codes#am2542",
+    ]);
+    expect(thrown.exitCode).toBe(3);
   });
 });

@@ -266,6 +266,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2539`](#am2539) | error | `@autometa/suite-tree` | emitted |
 | [`AM2540`](#am2540) | warning | `@autometa/cli` | emitted |
 | [`AM2541`](#am2541) | warning | `@autometa/cucumber-expressions` | emitted |
+| [`AM2542`](#am2542) | error | `@autometa/cucumber-expressions` | emitted |
 | [`AM3101`](#am3101) | warning | `@autometa/events` | emitted |
 | [`AM3102`](#am3102) | warning | `@autometa/executor` | emitted |
 | [`AM3103`](#am3103) | warning | `@autometa/cli` | emitted |
@@ -3642,6 +3643,33 @@ export const note = defineParameterType({ name: "note", regexp: /.+/s, transform
 ```
 
 **Fix.** Remove the flag. A pattern that relied on `.` matching a line break can use `[\s\S]`.
+
+### `AM2542` {#am2542}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 3 (a load error).
+
+**Meaning.** A step expression cannot use a parameter type's pattern. Either the expression is compiled with `u`, because one of its types has that flag, and another pattern in it is not valid with `u` or would mean something else; or a parameter type made with `createParameterTypes` has a flag that cannot apply to part of an expression (`g`, `i`, `m` or `y`; in a suite tree that refusal is [AM2502](#am2502)).
+
+**Emitted by.** `@autometa/cucumber-expressions`, when the type is defined (a flag) or the expression is compiled (a clash). A test plan adds the step, the feature and its line.
+
+**Message.**
+
+```text
+AM2542: Step expression "{odd} in {city}" is matched with the u flag, which {city} needs, and the pattern of parameter type "odd" is not valid with the u flag. (matching the step "Given a-b in Zürich" of feature "Cities", features/city.feature:4)
+```
+
+**Triggered by.**
+
+```ts title="src/parameter-types.ts"
+import { defineParameterType } from "@autometa/autometa";
+
+export const city = defineParameterType({ name: "city", regexp: /\p{L}+/u, transformer: (text: string) => text });
+export const odd = defineParameterType({ name: "odd", regexp: /a\-b/, transformer: (text: string) => text });
+```
+
+with a step `Given("{odd} in {city}", ...)`.
+
+**Fix.** Remove the needless escape from the pattern that is named, or add `u` to it. For a flag, remove it.
 
 ### `AM3101` {#am3101}
 

@@ -23,6 +23,7 @@ export type { ParameterRuntime, ParameterTransformFn } from "./extensions";
 
 export {
 	ParameterPatternError,
+	PARAMETER_PATTERN_CODE,
 	isParameterPatternError,
 	parameterFlagProblem,
 	rememberPatterns,
