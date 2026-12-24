@@ -3,7 +3,7 @@ import { validateRecord } from "@autometa/messages/testing";
 import { describe, expect, it } from "vitest";
 
 import { HISTOGRAM_SCALE, LatencyHistogram } from "./histogram";
-import { loadSummaryOf } from "./load-summary";
+import { capStep, loadSummaryOf } from "./load-summary";
 import type { LoadOutcome } from "./run-load";
 import { createStopCheck, evaluateThresholds } from "./thresholds";
 
@@ -101,3 +101,50 @@ describe("the load-summary record", () => {
     expect(lost.stoppedBy).toEqual({ worker: 2, error: "out of memory" });
   });
 });
+
+describe("a step with many operations, in the record (D-217)", () => {
+  const calls = Array.from({ length: 12 }, (_, at) => ({ key: `op${at + 1}`, count: 10, totalMs: (12 - at) * 100 }));
+  const step = {
+    scenario: "Busy",
+    index: 0,
+    keyword: "When",
+    text: "I do a lot",
+    setUp: false,
+    latency: { count: 10, sum: 10_000, min: 900, max: 1100, buckets: { "687": 10 } },
+    totalMs: 10_000,
+    meanMs: 1000,
+    operations: calls,
+    bucketParts: {
+      "687": { operations: Object.fromEntries(calls.map((call) => [call.key, call.totalMs])), outsideMs: 2200 },
+    },
+    errors: 0,
+  };
+
+  it("keeps the eight with the most time, and any a threshold names, and folds the rest so every figure adds up", () => {
+    const capped = capStep(step, new Set(["op12"]));
+    expect(capped.operations.map((call) => call.key)).toEqual(["op1", "op2", "op3", "op4", "op5", "op6", "op7", "op8", "op12"]);
+    expect(capped.otherOperations).toEqual({ operations: 3, count: 30, totalMs: 400 + 300 + 200 });
+    const parts = capped.bucketParts?.["687"];
+    expect(Object.keys(parts?.operations ?? {})).toHaveLength(9);
+    expect(parts?.otherMs).toBe(900);
+    const all = Object.values(parts?.operations ?? {}).reduce((a, b) => a + b, 0) + (parts?.otherMs ?? 0) + (parts?.outsideMs ?? 0);
+    expect(all).toBe(7800 + 2200);
+    const record = loadSummaryOf({
+      environment: "load",
+      targets: [],
+      model: { kind: "closed", vus: 1, iterations: 10 },
+      warmUpMs: 0,
+      outcome: { ...outcome, figures: { ...outcome.figures, steps: [step] } },
+      weights: new Map(),
+      thresholds: [],
+    });
+    expect(record.steps[0]?.otherOperations?.operations).toBe(4);
+    expect(validateRecord(LOAD_SUMMARY_SCHEMA, JSON.parse(JSON.stringify({ ...record, steps: [capped] })))).toEqual([]);
+  });
+
+  it("leaves a step with eight operations or fewer as it is", () => {
+    const few = { ...step, operations: calls.slice(0, 8) };
+    expect(capStep(few, new Set())).toEqual(few);
+  });
+});
+

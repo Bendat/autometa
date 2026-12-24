@@ -371,6 +371,77 @@ describe("what slow iterations spend their time on (D-216)", () => {
   });
 });
 
+describe("a busy step in the lead card (D-217)", () => {
+  /** The failing poll step calls six operations and three more the record folds; two of its request bounds fail. */
+  const busy = (): LoadSummaryRecord => {
+    const record = cafeLoad();
+    const keys = ["getOrder", "getStatus", "getTable", "getMenu", "getBill", "getTip"];
+    const ms = [300, 120, 60, 40, 20, 10];
+    return {
+      ...record,
+      steps: record.steps.map((step, at) =>
+        at === 1
+          ? {
+              ...step,
+              operations: keys.map((key, i) => ({ key, count: 100, totalMs: (ms[i] as number) * 100 })),
+              otherOperations: { operations: 3, count: 300, totalMs: 500 },
+            }
+          : step
+      ),
+      thresholds: [
+        ...record.thresholds.filter((outcome) => outcome.target !== "operation"),
+        ...keys.slice(0, 4).map((key, i) => ({
+          target: "operation" as const,
+          name: key,
+          metric: "p95",
+          bound: "< 200ms",
+          comparison: "<" as const,
+          figure: 200,
+          measured: i < 2 ? 250 : 50,
+          passed: i >= 2,
+        })),
+      ],
+    };
+  };
+  const lead = (document: ReportDocument): HTMLElement => must(section(document, "Threshold failed"));
+
+  it("names each part once, shows four by time and outside requests, and folds the rest", async () => {
+    const document = await open(busy());
+    const card = lead(document);
+    const rows = [...card.querySelectorAll(".ld-list")][0];
+    const names = [...must(rows).querySelectorAll(".ld-main")].map((row) => row.textContent);
+    expect(names).toEqual(["Outside requests", "getOrder", "getStatus", "getTable", "getMenu"]);
+    expect(card.textContent).not.toContain("Order a coffeegetOrder");
+    await press(document, "5 other requests · 35 ms");
+    expect([...must(rows).querySelectorAll(".ld-main")].map((row) => row.textContent)).toEqual([
+      ...names,
+      "getBill",
+      "getTip",
+      "3 more requests the record folds",
+    ]);
+  });
+
+  it("shows the failed request thresholds and folds the ones that passed", async () => {
+    const document = await open(busy());
+    const lists = [...lead(document).querySelectorAll(".ld-list")];
+    const requests = must(lists[1]);
+    expect([...requests.querySelectorAll(".ld-main")].map((row) => row.textContent)).toEqual([
+      "Request threshold · failedgetOrder p95",
+      "Request threshold · failedgetStatus p95",
+    ]);
+    await press(document, "2 passed");
+    expect(requests.querySelectorAll(".ld-main")).toHaveLength(4);
+  });
+
+  it("folds the rest in the step's wall time line too", async () => {
+    const document = await open(busy());
+    await openScenario(document, "Order a coffee");
+    expect(text(document)).toContain(
+      "getOrder 300 · getStatus 120 · getTable 60 · getMenu 40 · 5 other requests 35 · outside requests"
+    );
+  });
+});
+
 describe("a large mix, and a stopped load", () => {
   it("opens on the flagged scenarios, searches by operation and shows a page at a time", async () => {
     const record = passing();

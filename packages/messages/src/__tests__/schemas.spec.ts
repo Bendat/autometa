@@ -76,7 +76,8 @@ const LOAD_SUMMARY: LoadSummaryRecord = {
       totalMs: 30.5,
       meanMs: 15.25,
       operations: [{ key: "createOrder", count: 2, totalMs: 22 }],
-      bucketParts: { "496": { operations: { createOrder: 22 }, outsideMs: 8.5 } },
+      bucketParts: { "496": { operations: { createOrder: 22 }, outsideMs: 8.5, otherMs: 0.5 } },
+      otherOperations: { operations: 1, count: 2, totalMs: 0.5 },
       errors: 0,
     },
   ],
@@ -176,7 +177,7 @@ describe("record schemas", () => {
         expect.stringContaining("/model"),
         expect.stringContaining("/scenarios/0/latency"),
         expect.stringContaining("/steps/0/operations/0"),
-        expect.stringContaining("/steps/1/bucketParts/585"),
+        expect.stringContaining("/steps/1/bucketParts/496"),
         expect.stringContaining("/thresholds/0/target"),
       ])
     );

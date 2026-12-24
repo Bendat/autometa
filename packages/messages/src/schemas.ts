@@ -274,6 +274,15 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
               properties: { key: { type: "string" }, count: { type: "integer", minimum: 0 }, totalMs: { type: "number", minimum: 0 } },
             },
           },
+          otherOperations: {
+            type: "object",
+            required: ["operations", "count", "totalMs"],
+            properties: {
+              operations: { type: "integer", minimum: 1 },
+              count: { type: "integer", minimum: 0 },
+              totalMs: { type: "number", minimum: 0 },
+            },
+          },
           bucketParts: {
             type: "object",
             additionalProperties: {
@@ -282,6 +291,7 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
               properties: {
                 operations: { type: "object", additionalProperties: { type: "number", minimum: 0 } },
                 outsideMs: { type: "number", minimum: 0 },
+                otherMs: { type: "number", minimum: 0 },
               },
             },
           },

@@ -251,6 +251,8 @@ export interface LoadBucketParts {
   readonly operations: Readonly<Record<string, number>>;
   /** The step's time less its calls', in ms: test code, fixtures, assertions, waits. */
   readonly outsideMs: number;
+  /** The time of the operations the step's `otherOperations` folds, in ms. Absent when none. */
+  readonly otherMs?: number;
 }
 
 /** The load model as run: times in ms, rates a second. */
@@ -351,6 +353,11 @@ export interface LoadSummaryRecord {
      * step's `totalMs` less theirs is its time outside requests (test code, fixtures, assertions, waits).
      */
     readonly operations: readonly { readonly key: string; readonly count: number; readonly totalMs: number }[];
+    /**
+     * The operations a step calls beyond the eight with the most time (and any a threshold names), folded (D-217): how
+     * many operations, their calls and their time. Absent when the step called no more.
+     */
+    readonly otherOperations?: { readonly operations: number; readonly count: number; readonly totalMs: number };
     /** Per bucket index of `latency`, what its iterations spent their time on. Absent for a set-up step. */
     readonly bucketParts?: Readonly<Record<string, LoadBucketParts>>;
     readonly errors: number;

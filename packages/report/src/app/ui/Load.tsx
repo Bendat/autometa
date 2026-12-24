@@ -28,6 +28,8 @@ import {
   stepFlagList,
   stepsOf,
   stoppedTheLoad,
+  wallLineOf,
+  type EvidenceGroup,
   tailVsTypicalOf,
   type TailVsTypical,
   thresholdStop,
@@ -134,7 +136,7 @@ function EvidenceRow({ item, jump }: { item: Evidence; jump: (place: Place) => v
     <>
       <span class="ld-ev">
         <span class="ld-main">
-          <span class="note">{item.path}</span>
+          {item.path !== undefined && <span class="note">{item.path}</span>}
           <span class={item.mono ? "mono" : undefined}>{item.text}</span>
         </span>
         <span class="ld-ev-fig">
@@ -163,6 +165,28 @@ function EvidenceRow({ item, jump }: { item: Evidence; jump: (place: Place) => v
         <div class="ld-row">{body}</div>
       )}
     </li>
+  );
+}
+
+/** A group of evidence lines, with the ones it folds behind a line that opens them (D-217). */
+function EvidenceList({ group, jump }: { group: EvidenceGroup; jump: (place: Place) => void }) {
+  const [open, setOpen] = useState(false);
+  const { folded } = group;
+  return (
+    <div>
+      <h3 class="ld-eyebrow muted">{group.title}</h3>
+      <ol class="ld-list">
+        {group.items.map((item, index) => (
+          <EvidenceRow key={index} item={item} jump={jump} />
+        ))}
+        {folded && open && folded.items.map((item, index) => <EvidenceRow key={`f${index}`} item={item} jump={jump} />)}
+      </ol>
+      {folded && (
+        <button class="btn ld-fold" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? `Hide ${folded.label}` : folded.label}
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -249,14 +273,7 @@ function FailCard({
       )}
       <div class="ld-groups">
         {lead.groups.map((group) => (
-          <div key={group.title}>
-            <h3 class="ld-eyebrow muted">{group.title}</h3>
-            <ol class="ld-list">
-              {group.items.map((item, index) => (
-                <EvidenceRow key={index} item={item} jump={jump} />
-              ))}
-            </ol>
-          </div>
+          <EvidenceList key={group.title} group={group} jump={jump} />
         ))}
       </div>
     </section>
@@ -698,13 +715,7 @@ function LoadStep({
             <p class="ld-wall">
               <span class="muted">The step's wall time, mean</span> <strong>{count(breakdown.meanMs)} ms</strong>
               <span class="muted">:</span>{" "}
-              {[
-                ...breakdown.operations.map(
-                  (part) =>
-                    `${part.key} ${count(part.ms)}${part.calls > 1 ? ` (${plural(part.calls, "call")})` : ""}`
-                ),
-                `outside requests ${count(breakdown.outsideMs)}`,
-              ].join(" · ")}
+              {wallLineOf(step)}
             </p>
             {flags.length > 0 && (
               <span class="ld-codes">

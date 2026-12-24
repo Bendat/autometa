@@ -249,7 +249,7 @@ A load may attach its summary to a run that has no scenarios. The report's **Ove
 From the top, the tab shows:
 
 - the **verdict**: passed, failed, stopped early, or no figures. A passing load with something to look at says `All 4 thresholds held · 1 scenario flagged`, and the count lists those scenarios;
-- the **failed threshold** furthest past its bound, with `and N more failed` to put another in its place. A load that `stopOnFail` stopped also says which bound stopped it, and after how long failing;
+- the **failed threshold** furthest past its bound, with `and N more failed` to put another in its place. For a step, it shows where the step's time goes: the four operations with the most time and outside requests, each named once, and the rest behind `N other requests · x ms`, which opens them. Its failed request thresholds are listed, and the passing ones are behind `N passed`. A load that `stopOnFail` stopped also says which bound stopped it, and after how long failing;
 - **Thresholds**, **Scenarios**, **Errors** and **Run details**, each closed until you open it. With more than 12 scenarios, the list is open, shows the flagged ones first and has a search.
 
 A **flag** is a fact you can check against the figures: a failed threshold, errors, late starts, or a step with half or more of its time outside requests.
@@ -259,6 +259,8 @@ In a scenario, each step is the report's own step row, with where its time goes 
 ```text
 The step's wall time, mean 1,000 ms: getOrder 200 (4 calls) · outside requests 800
 ```
+
+A step that calls more than four operations names the four with the most time and folds the rest: `getOrder 300 · getStatus 120 · getTable 60 · getMenu 40 · 5 other requests 35 · outside requests 445`. The load-summary record itself keeps each step's eight operations with the most time, and any operation a threshold names; it folds the rest into the step's `otherOperations`, so a load whose steps call many operations still makes a small report.
 
 Under it is one line per operation, such as `listMenu · 100 calls · p95 92 ms · 200 × 98 · 500 × 2`. Percentiles and status counts are kept per operation for the whole run, so an operation that several steps call says `over the whole run`. A step that calls three or more operations also offers **Show as table**.
 

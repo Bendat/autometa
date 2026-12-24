@@ -159,6 +159,8 @@ export interface BreakdownPart {
 export interface Breakdown {
   readonly meanMs: number;
   readonly operations: readonly BreakdownPart[];
+  /** The operations the record folds (D-217): how many, and their time a step. Absent when it folds none. */
+  readonly other?: { readonly operations: number; readonly meanMs: number; readonly callsPerStep: number } | undefined;
   readonly outsideMs: number;
   /** The share of the step's mean time outside requests, 0 to 1. */
   readonly outsideShare: number;
@@ -173,12 +175,18 @@ export function breakdownOf(step: Step): Breakdown {
       callsPerStep: runs > 0 ? call.count / runs : 0,
     })
   );
-  const inRequests = operations.reduce((sum, part) => sum + part.meanMs, 0);
+  const folded = step.otherOperations;
+  const other =
+    folded && runs > 0
+      ? { operations: folded.operations, meanMs: folded.totalMs / runs, callsPerStep: folded.count / runs }
+      : undefined;
+  const inRequests = operations.reduce((sum, part) => sum + part.meanMs, 0) + (other?.meanMs ?? 0);
   // Calls the client timed a little past the step's own clock leave nothing outside, never less.
   const outsideMs = Math.max(0, step.meanMs - inRequests);
   return {
     meanMs: step.meanMs,
     operations,
+    ...(other ? { other } : {}),
     outsideMs,
     outsideShare: step.meanMs > 0 ? outsideMs / step.meanMs : 0,
   };
@@ -480,8 +488,28 @@ export function roundedBreakdown(step: Step) {
     ms: Math.round(part.meanMs),
     calls: Math.round((part.callsPerStep ?? 0) * 10) / 10,
   }));
-  const outsideMs = Math.max(0, meanMs - operations.reduce((sum, part) => sum + part.ms, 0));
-  return { meanMs, operations, outsideMs };
+  const other = breakdown.other && {
+    operations: breakdown.other.operations,
+    ms: Math.round(breakdown.other.meanMs),
+    calls: Math.round(breakdown.other.callsPerStep * 10) / 10,
+  };
+  const outsideMs = Math.max(0, meanMs - operations.reduce((sum, part) => sum + part.ms, 0) - (other?.ms ?? 0));
+  return { meanMs, operations, other, outsideMs };
+}
+
+/** A rounded step's parts as a line, by time: the top {@link NAMED_PARTS} named, the rest folded, then outside. */
+export function wallLineOf(step: Step): string {
+  const { operations, other, outsideMs } = roundedBreakdown(step);
+  const byTime = [...operations].sort((a, b) => b.ms - a.ms);
+  const named = byTime.slice(0, NAMED_PARTS);
+  const rest = byTime.slice(NAMED_PARTS);
+  const restCount = rest.length + (other?.operations ?? 0);
+  const restMs = rest.reduce((sum, part) => sum + part.ms, 0) + (other?.ms ?? 0);
+  return [
+    ...named.map((part) => `${part.key} ${count(part.ms)}${part.calls > 1 ? ` (${plural(part.calls, "call")})` : ""}`),
+    ...(restCount > 0 ? [`${plural(restCount, "other request")} ${count(restMs)}`] : []),
+    `outside requests ${count(outsideMs)}`,
+  ].join(" · ");
 }
 
 /** A scenario's mean iteration time: its steps', and the rest (the start delay and the gaps between steps). */
@@ -548,7 +576,8 @@ export interface Place {
 
 /** One line of the lead card's evidence: a figure, its share of the scale, and where it takes the reader. */
 export interface Evidence {
-  readonly path: string;
+  /** A line over the text, when the card does not already say it (a step's parts leave it out). */
+  readonly path?: string | undefined;
   readonly text: string;
   readonly mono?: boolean | undefined;
   readonly figure: string;
@@ -568,7 +597,14 @@ export interface Lead {
   readonly note: string;
   /** The measured figure and the bound on one scale, 0 to 100; absent when nothing was measured. */
   readonly bar?: { readonly figure: number; readonly bound: number; readonly max: string } | undefined;
-  readonly groups: readonly { readonly title: string; readonly items: readonly Evidence[] }[];
+  readonly groups: readonly EvidenceGroup[];
+}
+
+export interface EvidenceGroup {
+  readonly title: string;
+  readonly items: readonly Evidence[];
+  /** Lines folded under one that opens them (D-217): `2 other requests · 31 ms`, `6 passed`. */
+  readonly folded?: { readonly label: string; readonly items: readonly Evidence[] } | undefined;
 }
 
 const within = (value: number, max: number): number => (max > 0 ? Math.min(100, (value / max) * 100) : 0);
@@ -615,24 +651,32 @@ function stepLead(record: LoadSummaryRecord, outcome: LoadThresholdOutcome, step
       ],
     };
   }
-  const { meanMs, operations, outsideMs } = roundedBreakdown(step);
-  const parts: Evidence[] = [
-    ...operations.map((part) => ({ ...part, name: part.key, outside: false })),
-    { name: "Outside requests", ms: outsideMs, calls: 0, outside: true },
-  ]
-    .sort((a, b) => b.ms - a.ms)
-    .map((part) => ({
-      path: step.scenario,
-      text: part.name,
-      mono: !part.outside,
-      figure: `${count(part.ms)} ms`,
-      sub: `${sharePercent(meanMs > 0 ? part.ms / meanMs : 0)} · ${
-        part.outside ? "test code, fixtures, assertions, waits" : `${plural(part.calls, "call")} a run`
-      }`,
-      percent: within(part.ms, meanMs),
-      tone: part.outside ? ("outside" as const) : undefined,
-      place: stepPlace(step),
-    }));
+  const { meanMs, operations, other, outsideMs } = roundedBreakdown(step);
+  const part = (name: string, ms: number, sub: string, mono: boolean, tone?: "outside"): Evidence => ({
+    text: name,
+    mono,
+    figure: `${count(ms)} ms`,
+    sub: `${sharePercent(meanMs > 0 ? ms / meanMs : 0)} · ${sub}`,
+    percent: within(ms, meanMs),
+    tone,
+    place: stepPlace(step),
+  });
+  const byTime = [...operations].sort((a, b) => b.ms - a.ms);
+  const callsOf = (calls: number): string => `${plural(calls, "call")} a run`;
+  // The top four operations by time, and outside requests always on its own row; the rest folded (D-217).
+  const shown: (Evidence & { ms: number })[] = [
+    ...byTime.slice(0, NAMED_PARTS).map((each) => ({ ...part(each.key, each.ms, callsOf(each.calls), true), ms: each.ms })),
+    { ...part("Outside requests", outsideMs, "test code, fixtures, assertions, waits", false, "outside"), ms: outsideMs },
+  ].sort((a, b) => b.ms - a.ms);
+  const rest = byTime.slice(NAMED_PARTS);
+  const restItems = [
+    ...rest.map((each) => part(each.key, each.ms, callsOf(each.calls), true)),
+    ...(other
+      ? [part(`${plural(other.operations, "more request")} the record folds`, other.ms, callsOf(other.calls), false)]
+      : []),
+  ];
+  const restCount = rest.length + (other?.operations ?? 0);
+  const restMs = rest.reduce((sum, each) => sum + each.ms, 0) + (other?.ms ?? 0);
   const requests = requestThresholds(record, step);
   const items = requests.map((each): Evidence => {
     const max = Math.max(each.figure, each.measured ?? 0) * 1.06;
@@ -657,9 +701,26 @@ function stepLead(record: LoadSummaryRecord, outcome: LoadThresholdOutcome, step
     context: `Step in ${step.scenario} · ${MEASURES.step}`,
     note: `${sharePercent(breakdownOf(step).outsideShare)} of this step's mean wall time is outside requests${passing}.`,
     groups: [
-      { title: `Where the step's time goes, mean ${count(meanMs)} ms`, items: parts },
-      ...(items.length > 0 ? [{ title: "Request thresholds in this step", items }] : []),
+      {
+        title: `Where the step's time goes, mean ${count(meanMs)} ms`,
+        items: shown.map(({ ms: _ms, ...each }) => each),
+        ...(restCount > 0
+          ? { folded: { label: `${plural(restCount, "other request")} · ${count(restMs)} ms`, items: restItems } }
+          : {}),
+      },
+      ...(items.length > 0 ? [requestGroup(requests, items)] : []),
     ],
+  };
+}
+
+/** A step's request thresholds: the failed ones shown, the passing ones folded into one line that opens them (D-217). */
+function requestGroup(requests: readonly LoadThresholdOutcome[], items: readonly Evidence[]): EvidenceGroup {
+  const failed = items.filter((_, at) => !requests[at]?.passed);
+  const passed = items.filter((_, at) => requests[at]?.passed);
+  return {
+    title: "Request thresholds in this step",
+    items: failed,
+    ...(passed.length > 0 ? { folded: { label: `${passed.length} passed`, items: passed } } : {}),
   };
 }
 
@@ -816,6 +877,9 @@ export interface Composition {
   readonly iterations: number;
   /** Operation key to its mean time, in ms. */
   readonly operations: ReadonlyMap<string, number>;
+  /** The mean time of the operations the record folds (D-217), and how many they are. */
+  readonly otherMs: number;
+  readonly otherOperations: number;
   readonly outsideMs: number;
 }
 
@@ -828,18 +892,22 @@ function compositionIn(step: Step, buckets: readonly number[]): Composition | un
   if (!parts) return undefined;
   let iterations = 0;
   let outside = 0;
+  let other = 0;
   const operations = new Map<string, number>();
   for (const bucket of buckets) {
     const part = parts[String(bucket)];
     if (!part) continue;
     iterations += step.latency.buckets[String(bucket)] ?? 0;
     outside += part.outsideMs;
+    other += part.otherMs ?? 0;
     for (const [key, ms] of Object.entries(part.operations)) operations.set(key, (operations.get(key) ?? 0) + ms);
   }
   if (iterations === 0) return undefined;
   return {
     iterations,
     operations: new Map([...operations].map(([key, ms]) => [key, ms / iterations])),
+    otherMs: other / iterations,
+    otherOperations: other > 0 ? (step.otherOperations?.operations ?? 0) : 0,
     outsideMs: outside / iterations,
   };
 }
@@ -864,9 +932,10 @@ const operationOrder = (step: Step): string[] =>
 function partsOf(composition: Composition, order: readonly string[]): MixPart[] {
   const named = order.slice(0, NAMED_PARTS);
   const rest = [...composition.operations.keys()].filter((key) => !named.includes(key));
-  const restMs = rest.reduce((sum, key) => sum + (composition.operations.get(key) ?? 0), 0);
+  const restMs = rest.reduce((sum, key) => sum + (composition.operations.get(key) ?? 0), 0) + composition.otherMs;
+  const restCount = rest.length + composition.otherOperations;
   const total =
-    [...composition.operations.values()].reduce((sum, ms) => sum + ms, 0) + composition.outsideMs;
+    [...composition.operations.values()].reduce((sum, ms) => sum + ms, 0) + composition.otherMs + composition.outsideMs;
   const share = (ms: number): number => (total > 0 ? ms / total : 0);
   return [
     ...named.map(
@@ -875,8 +944,8 @@ function partsOf(composition: Composition, order: readonly string[]): MixPart[] 
         return { key, label: key, meanMs: ms, share: share(ms), tone: `part-${at}` };
       }
     ),
-    ...(rest.length > 0
-      ? [{ key: "other", label: plural(rest.length, "other request"), meanMs: restMs, share: share(restMs), tone: "other" }]
+    ...(restCount > 0
+      ? [{ key: "other", label: plural(restCount, "other request"), meanMs: restMs, share: share(restMs), tone: "other" }]
       : []),
     { key: undefined, label: "outside requests", meanMs: composition.outsideMs, share: share(composition.outsideMs), tone: "outside" },
   ];
