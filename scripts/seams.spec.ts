@@ -20,7 +20,7 @@ const state = (version: number, owner: string, lifetime?: "process"): SharedStat
  */
 const STATES: ReadonlyMap<string, SharedStateEntry> = new Map([
   ["@autometa/suite-tree/registry", state(2, "@autometa/suite-tree")],
-  ["@autometa/suite-tree/epoch", state(1, "@autometa/suite-tree")],
+  ["@autometa/suite-tree/epoch", state(2, "@autometa/suite-tree")],
   ["@autometa/suite-tree/internal-maps", state(1, "@autometa/suite-tree")],
   ["@autometa/suite-tree/class-composition", state(1, "@autometa/suite-tree")],
   // Outlives a sandbox: a Jest worker's second test file counts on from the first (U1).
@@ -113,6 +113,7 @@ describe("the seams (D-114)", () => {
       ["@autometa/executor/attachment-context", 2],
       ["@autometa/executor/step-scope", 2],
       ["@autometa/project/root", 2],
+      ["@autometa/suite-tree/epoch", 2],
       ["@autometa/suite-tree/registry", 2],
     ]);
     for (const [name, entry] of STATES) {
