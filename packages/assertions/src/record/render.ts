@@ -9,6 +9,7 @@ import { inspect } from "node:util";
 
 import { sharedState } from "@autometa/errors";
 
+import { pathAsArray } from "../core/expect-utils";
 import { columnPaths } from "../matchers/column-paths";
 
 /** `redact` from `@autometa/env`, read without importing it (D-114): where `env` was never loaded, no secret is known. */
@@ -258,6 +259,56 @@ export function comparedValue(value: unknown): { readonly actual: string; readon
   try {
     const { text, truncated } = cap(written(value, 80), VALUE_LIMIT);
     return { actual: text, ...(truncated ? { truncated: true as const } : {}) };
+  } catch {
+    return undefined;
+  }
+}
+
+/** The `length` that `toHaveLength` read, or nothing where the value has none. */
+export function comparedLength(value: unknown): { readonly actual: string; readonly truncated?: true } | undefined {
+  try {
+    if (value === null || value === undefined) {
+      return undefined;
+    }
+    // A typed array's `length` is an accessor of the language's own, so it is safe to read.
+    const length = ArrayBuffer.isView(value) ? (value as unknown as { readonly length?: unknown }).length : dataOf(Object(value) as object, "length");
+    return typeof length === "number" ? comparedValue(length) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The property that `toHaveProperty` read at `path`, or nothing where there is none. Read by descriptors, so no getter is
+ * called again, and masked as a whole where a name on the way is a credential's: the value alone no longer says so.
+ */
+export function comparedProperty(value: unknown, path: unknown): { readonly actual: string; readonly truncated?: true } | undefined {
+  try {
+    const segments = Array.isArray(path) ? path.map(String) : (pathAsArray(path as string) as string[]);
+    let at = value;
+    let accessor: PropertyDescriptor | undefined;
+    for (const segment of segments) {
+      if (at === null || at === undefined) {
+        return undefined;
+      }
+      const found = descriptorOf(Object(at) as object, segment);
+      if (found === undefined) {
+        return undefined;
+      }
+      if (found.get !== undefined || found.set !== undefined) {
+        accessor = found;
+        break;
+      }
+      at = found.value;
+    }
+    if (segments.some((segment) => CREDENTIAL_KEY.test(segment))) {
+      maskings += 1;
+      return { actual: MASKED };
+    }
+    if (accessor !== undefined) {
+      return { actual: accessor.get === undefined ? "[Setter]" : accessor.set === undefined ? "[Getter]" : "[Getter/Setter]" };
+    }
+    return comparedValue(at);
   } catch {
     return undefined;
   }
