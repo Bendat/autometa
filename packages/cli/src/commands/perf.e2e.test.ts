@@ -9,7 +9,7 @@ import { installedTransport } from "@autometa/http/default-transport";
 import { validateRecord } from "@autometa/messages/testing";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { bucketOf, LatencyHistogram } from "../perf/histogram";
+import { LatencyHistogram } from "../perf/histogram";
 import { AM3601 } from "../perf/targets";
 import { AM3603, AM3605, AM3607, runPerf } from "./perf";
 import { UsageError } from "./run";
@@ -417,25 +417,27 @@ export default defineConfig({
     expect(lines).toContain("Workers: 2 · repeat with --seed 1 --workers 2");
     const record = JSON.parse(readFileSync(join(dir, "reports", "load.json"), "utf8")) as LoadSummaryRecord;
     expect(record.workers).toBe(2);
-    const latency = LatencyHistogram.fromJSON(record.scenarios[0]?.latency ?? { count: 0, sum: 0, buckets: {} });
+    const latency = LatencyHistogram.fromCounts(record.scenarios[0]?.latency ?? { count: 0, sum: 0, counts: [] });
     expect(latency.count).toBe(20);
     // Ten fast iterations in worker 1, ten of 400 ms or more in worker 2. Averaging the workers' p50s would give 200 ms
     // or more; the merged p50 is a fast one, and the merged p95 a slow one.
     expect(latency.percentile(50)).toBeLessThan(150);
     expect(latency.percentile(95)).toBeGreaterThanOrEqual(396);
-    // The step's parts, bucket by bucket (D-216), add up to its time, and the slow buckets' time is outside requests.
+    // The step's parts, bar by bar (D-216, D-217), add up to its time to the 0.01 ms the record keeps.
     const step = record.steps[0];
-    const parts = Object.entries(step?.bucketParts ?? {});
-    const partsMs = parts.reduce(
-      (sum, [, part]) => sum + part.outsideMs + Object.values(part.operations).reduce((a, b) => a + b, 0),
-      0
-    );
-    expect(partsMs).toBeCloseTo(step?.totalMs ?? 0, 3);
-    const slow = parts.filter(([bucket]) => (step?.latency.buckets[bucket] ?? 0) > 0 && Number(bucket) >= bucketOf(396));
-    expect(slow.length).toBeGreaterThan(0);
-    for (const [bucket, part] of slow) {
-      expect(part.outsideMs / (step?.latency.buckets[bucket] ?? 1)).toBeGreaterThanOrEqual(390);
-    }
+    const bars = step?.parts?.bars ?? [];
+    const partsMs = bars.reduce((sum, bar) => sum + bar.reduce((a, b) => a + b, 0), 0);
+    // Never less than the step's time; a little more when the client times a call past the step's own clock.
+    const rounding = 0.01 * bars.length * 3;
+    expect(partsMs).toBeGreaterThanOrEqual((step?.totalMs ?? 0) - rounding);
+    expect(partsMs).toBeLessThan((step?.totalMs ?? 0) * 1.01 + rounding);
+    // The slow worker's iterations are slow outside requests: the sleep, worked out exactly in the slow band.
+    const tail = step?.bands?.find((band) => band.band === "past-p95");
+    expect(tail?.outsideMs).toBeGreaterThanOrEqual(390);
+    expect(tail?.meanMs).toBeGreaterThanOrEqual(396);
+    // Half the iterations are fast and half slow, so p40 to p60 straddles both: its mean lies between.
+    const typical = step?.bands?.find((band) => band.band === "p40-p60");
+    expect(typical?.meanMs).toBeLessThan(tail?.meanMs ?? 0);
   });
 
   it("stops the load when a worker ends early, names it, and exits 1, or 8 with a failed threshold too", { timeout: 180_000 }, async () => {

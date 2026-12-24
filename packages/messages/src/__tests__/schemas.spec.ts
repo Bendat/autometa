@@ -48,7 +48,7 @@ const ASSERTION: AssertionRecord = {
   failure: { message: "Expected 2.5, received 3", expected: 2.5, actual: 3 },
 };
 
-const HISTOGRAM = { count: 2, sum: 30.5, min: 10.1, max: 20.4, buckets: { "461": 1, "496": 1 } };
+const HISTOGRAM = { count: 2, sum: 30.5, min: 10.1, max: 20.4, offset: 461, counts: [1, ...new Array<number>(34).fill(0), 1] };
 
 const LOAD_SUMMARY: LoadSummaryRecord = {
   version: 1,
@@ -62,7 +62,7 @@ const LOAD_SUMMARY: LoadSummaryRecord = {
   iterations: 2,
   stopped: false,
   arrivals: { arrived: 2, dropped: 0 },
-  histogram: { floorMs: 0.001, growth: 1.0201 },
+  histogram: { floorMs: 0.001, growth: 1.0201, bucketsPerBar: 12 },
   scenarios: [{ scenario: "The café under load › Order a coffee", share: 1, latency: HISTOGRAM, service: HISTOGRAM, errors: 0, late: 0 }],
   steps: [
     {
@@ -76,7 +76,11 @@ const LOAD_SUMMARY: LoadSummaryRecord = {
       totalMs: 30.5,
       meanMs: 15.25,
       operations: [{ key: "createOrder", count: 2, totalMs: 22 }],
-      bucketParts: { "496": { operations: { createOrder: 22 }, outsideMs: 8.5, otherMs: 0.5 } },
+      parts: { offset: 38, bars: [[8, 0, 2.1], [], [], [14, 0.5, 5.9]] },
+      bands: [
+        { band: "p40-p60", iterations: 1, meanMs: 10.1, operations: [8], otherMs: 0, outsideMs: 2.1 },
+        { band: "over-bound", bound: "< 15ms", iterations: 1, meanMs: 20.4, operations: [14], otherMs: 0.5, outsideMs: 5.9 },
+      ],
       otherOperations: { operations: 1, count: 2, totalMs: 0.5 },
       errors: 0,
     },
@@ -164,7 +168,7 @@ describe("record schemas", () => {
         scenarios: [{ ...LOAD_SUMMARY.scenarios[0], latency: { count: 1 } }],
         steps: [
           { ...LOAD_SUMMARY.steps[0], operations: [{ key: "createOrder" }] },
-          { ...LOAD_SUMMARY.steps[0], index: 1, bucketParts: { "496": { operations: { createOrder: -1 } } } },
+          { ...LOAD_SUMMARY.steps[0], index: 1, parts: { bars: [[-1]] }, bands: [{ band: "p40-p60", iterations: 0 }] },
         ],
         thresholds: [{ target: "suite", metric: "p95", bound: "< 1s", comparison: "<", figure: 1000, passed: true }],
         workers: 0,
@@ -177,7 +181,8 @@ describe("record schemas", () => {
         expect.stringContaining("/model"),
         expect.stringContaining("/scenarios/0/latency"),
         expect.stringContaining("/steps/0/operations/0"),
-        expect.stringContaining("/steps/1/bucketParts/496"),
+        expect.stringContaining("/steps/1/parts"),
+        expect.stringContaining("/steps/1/bands/0"),
         expect.stringContaining("/thresholds/0/target"),
       ])
     );

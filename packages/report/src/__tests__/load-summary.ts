@@ -4,20 +4,26 @@ import type { LoadHistogram, LoadSummaryRecord } from "@autometa/messages";
 
 import { LOAD_SUMMARY_MEDIA_TYPE } from "../app/media-types.js";
 
-export const SCALE = { floorMs: 0.001, growth: 1.0201 } as const;
+export const SCALE = { floorMs: 0.001, growth: 1.0201, bucketsPerBar: 12 } as const;
 
-/** A histogram of these values, on the record's scale. */
+/** The bucket a value falls in, on the record's scale. */
+export const bucketOf = (value: number): number =>
+  Math.floor(Math.log(Math.max(value, SCALE.floorMs) / SCALE.floorMs) / Math.log(SCALE.growth));
+
+/** A histogram of these values, on the record's scale: counts from the first bucket that holds one to the last. */
 export function histogramOf(values: readonly number[]): LoadHistogram {
-  const buckets: Record<string, number> = {};
-  for (const value of values) {
-    const index = Math.floor(Math.log(Math.max(value, SCALE.floorMs) / SCALE.floorMs) / Math.log(SCALE.growth));
-    buckets[index] = (buckets[index] ?? 0) + 1;
-  }
+  if (values.length === 0) return { count: 0, sum: 0, counts: [] };
+  const indices = values.map(bucketOf);
+  const offset = Math.min(...indices);
+  const counts = new Array<number>(Math.max(...indices) - offset + 1).fill(0);
+  for (const index of indices) counts[index - offset] = (counts[index - offset] as number) + 1;
   return {
     count: values.length,
     sum: values.reduce((sum, value) => sum + value, 0),
-    ...(values.length > 0 ? { min: Math.min(...values), max: Math.max(...values) } : {}),
-    buckets,
+    min: Math.min(...values),
+    max: Math.max(...values),
+    offset,
+    counts,
   };
 }
 
@@ -157,33 +163,72 @@ export interface StepRun {
 }
 
 /**
- * A step's figures from its runs, as `autometa perf` keeps them: the histogram, the calls by operation and, per
- * bucket, what the runs in it spent their time on (D-216).
+ * A step's figures from its runs, as `autometa perf` keeps them (D-216, D-217): the histogram, the calls by operation,
+ * per chart bar what the runs in it spent their time on, and the exact parts of its typical runs (p40 to p60) and its
+ * slow ones (past p95, or past `bound` when one is given).
  */
-export function stepFiguresOf(runs: readonly StepRun[]): Pick<
-  LoadSummaryRecord["steps"][number],
-  "latency" | "totalMs" | "meanMs" | "operations" | "bucketParts"
-> {
-  const bucketParts: Record<string, { operations: Record<string, number>; outsideMs: number }> = {};
+export function stepFiguresOf(
+  runs: readonly StepRun[],
+  bound?: { readonly text: string; readonly figure: number }
+): Pick<LoadSummaryRecord["steps"][number], "latency" | "totalMs" | "meanMs" | "operations" | "parts" | "bands"> {
   const calls = new Map<string, { count: number; totalMs: number }>();
   for (const run of runs) {
-    const index = String(Math.floor(Math.log(Math.max(run.ms, SCALE.floorMs) / SCALE.floorMs) / Math.log(SCALE.growth)));
-    const parts = (bucketParts[index] ??= { operations: {}, outsideMs: 0 });
-    let inCalls = 0;
     for (const [key, ms] of Object.entries(run.operations)) {
-      parts.operations[key] = (parts.operations[key] ?? 0) + ms;
-      inCalls += ms;
       const call = calls.get(key) ?? { count: 0, totalMs: 0 };
       calls.set(key, { count: call.count + 1, totalMs: call.totalMs + ms });
     }
-    parts.outsideMs += Math.max(0, run.ms - inCalls);
   }
+  const keys = [...calls.keys()];
+  /** A run's parts in the record's order: each operation, then other requests (none here), then outside. */
+  const rowOf = (run: StepRun): number[] => {
+    const inCalls = Object.values(run.operations).reduce((sum, ms) => sum + ms, 0);
+    return [...keys.map((key) => run.operations[key] ?? 0), 0, Math.max(0, run.ms - inCalls)];
+  };
+  const add = (into: number[], row: readonly number[]): number[] => row.map((ms, at) => (into[at] ?? 0) + ms);
+  const bars = new Map<number, number[]>();
+  for (const run of runs) {
+    const bar = Math.floor(bucketOf(run.ms) / SCALE.bucketsPerBar);
+    bars.set(bar, add(bars.get(bar) ?? [], rowOf(run)));
+  }
+  const sorted = [...runs].sort((a, b) => a.ms - b.ms);
+  const rankBucket = (p: number): number => bucketOf((sorted[Math.max(0, Math.ceil((p / 100) * sorted.length) - 1)] as StepRun).ms);
+  const band = (name: string, inBand: (run: StepRun) => boolean, extra: { bound?: string } = {}) => {
+    const chosen = runs.filter(inBand);
+    if (chosen.length === 0) return [];
+    const sum = chosen.reduce((into, run) => add(into, rowOf(run)), [] as number[]);
+    const means = sum.map((ms) => ms / chosen.length);
+    return [
+      {
+        band: name,
+        ...extra,
+        iterations: chosen.length,
+        meanMs: chosen.reduce((total, run) => total + run.ms, 0) / chosen.length,
+        operations: means.slice(0, keys.length),
+        otherMs: means[keys.length] as number,
+        outsideMs: means[keys.length + 1] as number,
+      },
+    ];
+  };
   const totalMs = runs.reduce((sum, run) => sum + run.ms, 0);
+  const first = Math.min(...bars.keys());
+  const last = Math.max(...bars.keys());
   return {
     latency: histogramOf(runs.map((run) => run.ms)),
     totalMs,
     meanMs: runs.length > 0 ? totalMs / runs.length : 0,
     operations: [...calls].map(([key, call]) => ({ key, ...call })),
-    bucketParts,
+    ...(runs.length > 0
+      ? {
+          parts: { offset: first, bars: Array.from({ length: last - first + 1 }, (_, at) => bars.get(first + at) ?? []) },
+          bands: [
+            ...band("p40-p60", (run) => bucketOf(run.ms) >= rankBucket(40) && bucketOf(run.ms) <= rankBucket(60)),
+            ...(bound
+              ? band("over-bound", (run) => SCALE.floorMs * SCALE.growth ** (bucketOf(run.ms) + 1) > bound.figure, {
+                  bound: bound.text,
+                })
+              : band("past-p95", (run) => bucketOf(run.ms) >= rankBucket(95))),
+          ],
+        }
+      : {}),
   };
 }

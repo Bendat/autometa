@@ -206,8 +206,8 @@ describe("what a load measures", () => {
     const [stock, order] = measurements.figures().steps;
     expect(stock?.bucketParts).toBeUndefined();
     expect(order?.bucketParts).toEqual({
-      [String(bucketOf(20))]: { operations: { createOrder: 32 }, outsideMs: 8 },
-      [String(bucketOf(300))]: { operations: { createOrder: 20 }, outsideMs: 280 },
+      [String(bucketOf(20))]: { operations: { createOrder: 32 }, outsideMs: 8, stepMs: 40 },
+      [String(bucketOf(300))]: { operations: { createOrder: 20 }, outsideMs: 280, stepMs: 300 },
     });
     expect(order?.latency.buckets[String(bucketOf(20))]).toBe(2);
   });
@@ -225,7 +225,7 @@ describe("what a load measures", () => {
     await load.iterate(scenario, { vu: 1, timed: true });
     stop();
     expect(measurements.figures().steps[0]?.bucketParts).toEqual({
-      [String(bucketOf(35))]: { operations: { createOrder: 30, payOrder: 30 }, outsideMs: 0 },
+      [String(bucketOf(35))]: { operations: { createOrder: 30, payOrder: 30 }, outsideMs: 0, stepMs: 35 },
     });
   });
 

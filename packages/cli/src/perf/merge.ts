@@ -44,7 +44,13 @@ const partsOf = (a: StepFigures["bucketParts"], b: StepFigures["bucketParts"]): 
   const merged: Record<string, BucketParts> = { ...a };
   for (const [bucket, parts] of Object.entries(b)) {
     const known = merged[bucket];
-    merged[bucket] = known ? { operations: counts(known.operations, parts.operations), outsideMs: known.outsideMs + parts.outsideMs } : parts;
+    merged[bucket] = known
+      ? {
+          operations: counts(known.operations, parts.operations),
+          outsideMs: known.outsideMs + parts.outsideMs,
+          stepMs: known.stepMs + parts.stepMs,
+        }
+      : parts;
   }
   return Object.fromEntries(Object.entries(merged).sort(([x], [y]) => Number(x) - Number(y)));
 };

@@ -228,9 +228,9 @@ export interface RunRecord {
 }
 
 /**
- * A latency histogram in a load summary: log-sized buckets, as a sparse map. Bucket `i` holds values from
- * `floorMs × growth^i` up to the next bucket, and is read at its geometric middle, `floorMs × growth^(i + 0.5)`;
- * the record's `histogram` gives `floorMs` and `growth`. Values are milliseconds.
+ * A latency histogram in a load summary: log-sized buckets, from the first that holds a value to the last. Bucket `i`
+ * holds values from `floorMs × growth^i` up to the next bucket, and is read at its geometric middle,
+ * `floorMs × growth^(i + 0.5)`; the record's `histogram` gives `floorMs` and `growth`. Values are milliseconds.
  */
 export interface LoadHistogram {
   readonly count: number;
@@ -238,21 +238,44 @@ export interface LoadHistogram {
   /** Absent when `count` is 0. */
   readonly min?: number;
   readonly max?: number;
-  /** Bucket index, as a string key, to how many values fell in it. */
-  readonly buckets: Readonly<Record<string, number>>;
+  /** The index of the bucket `counts` starts at. Absent when `count` is 0. */
+  readonly offset?: number;
+  /** How many values fell in bucket `offset`, then `offset + 1`, and so on to the last that holds one. */
+  readonly counts: readonly number[];
 }
 
 /**
- * What the iterations in one bucket of a step's histogram spent their time on (D-216), summed over them: divide by the
- * bucket's count for its mean composition. Means within a bucket add up; a percentile is never split into parts.
+ * What a step's iterations spent their time on, per bar of its chart (D-216, D-217): bar `b` is buckets
+ * `b × bucketsPerBar` up to the next bar. Each bar is the summed time, in ms to 0.01, of each part over the bar's
+ * iterations: one figure per entry of the step's `operations`, in that order, then its other requests (those
+ * `otherOperations` folds), then the time outside requests. A bar with no iterations is empty. Divide by the bar's
+ * count for its mean composition; means within a bar add up, and a percentile is never split into parts.
  */
-export interface LoadBucketParts {
-  /** Operation key to the time its calls took, in ms. */
-  readonly operations: Readonly<Record<string, number>>;
-  /** The step's time less its calls', in ms: test code, fixtures, assertions, waits. */
+export interface LoadStepParts {
+  /** The index of the bar `bars` starts at. */
+  readonly offset: number;
+  readonly bars: readonly (readonly number[])[];
+}
+
+/**
+ * The mean composition of some of a step's iterations (D-216), worked out exactly from the figures before they are
+ * folded into bars: what the typical iterations spend their time on, and what the slow ones do.
+ */
+export interface LoadStepBand {
+  /**
+   * Which iterations: `p40-p60` (the typical ones), `past-p95` (the slowest 5%), or `over-bound` (those past the
+   * step's time bound, when a threshold sets one). A reader skips a band it does not know.
+   */
+  readonly band: string;
+  /** The bound, as written, for `over-bound`. */
+  readonly bound?: string;
+  readonly iterations: number;
+  /** The mean of their step time, in ms. Their parts add up to more when calls overlap. */
+  readonly meanMs: number;
+  /** Each part's mean time, in ms to 0.01: one figure per entry of the step's `operations`, in that order. */
+  readonly operations: readonly number[];
+  readonly otherMs: number;
   readonly outsideMs: number;
-  /** The time of the operations the step's `otherOperations` folds, in ms. Absent when none. */
-  readonly otherMs?: number;
 }
 
 /** The load model as run: times in ms, rates a second. */
@@ -321,7 +344,12 @@ export interface LoadSummaryRecord {
   /** An open model's arrivals, and how many found no free virtual user. */
   readonly arrivals?: { readonly arrived: number; readonly dropped: number };
   /** How to read every histogram's buckets. */
-  readonly histogram: { readonly floorMs: number; readonly growth: number };
+  readonly histogram: {
+    readonly floorMs: number;
+    readonly growth: number;
+    /** How many buckets one bar of a chart spans: what a step's `parts` are kept per. */
+    readonly bucketsPerBar: number;
+  };
   /** Per scenario: `latency` from when each iteration was due, `service` from when it started. */
   readonly scenarios: readonly {
     readonly scenario: string;
@@ -355,11 +383,14 @@ export interface LoadSummaryRecord {
     readonly operations: readonly { readonly key: string; readonly count: number; readonly totalMs: number }[];
     /**
      * The operations a step calls beyond the eight with the most time (and any a threshold names), folded (D-217): how
-     * many operations, their calls and their time. Absent when the step called no more.
+     * many operations, their calls and their time. Absent when the step called no more. `parts` and `bands` count
+     * their time as other requests.
      */
     readonly otherOperations?: { readonly operations: number; readonly count: number; readonly totalMs: number };
-    /** Per bucket index of `latency`, what its iterations spent their time on. Absent for a set-up step. */
-    readonly bucketParts?: Readonly<Record<string, LoadBucketParts>>;
+    /** What its iterations spent their time on, per bar of its chart. Absent for a set-up step. */
+    readonly parts?: LoadStepParts;
+    /** Its typical iterations' parts, and its slow ones'. Absent for a set-up step. */
+    readonly bands?: readonly LoadStepBand[];
     readonly errors: number;
   }[];
   /** Per operation: `operationId`, else `METHOD template`, else the step and method. */

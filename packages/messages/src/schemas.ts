@@ -146,13 +146,14 @@ export const RUN_SCHEMA: RecordSchema = {
 
 const histogramSchema = {
   type: "object",
-  required: ["count", "sum", "buckets"],
+  required: ["count", "sum", "counts"],
   properties: {
     count: { type: "integer", minimum: 0 },
     sum: { type: "number" },
     min: { type: "number" },
     max: { type: "number" },
-    buckets: { type: "object", additionalProperties: { type: "integer", minimum: 0 } },
+    offset: { type: "integer" },
+    counts: { type: "array", items: { type: "integer", minimum: 0 } },
   },
 } as const;
 
@@ -233,8 +234,12 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
     },
     histogram: {
       type: "object",
-      required: ["floorMs", "growth"],
-      properties: { floorMs: { type: "number", exclusiveMinimum: 0 }, growth: { type: "number", exclusiveMinimum: 1 } },
+      required: ["floorMs", "growth", "bucketsPerBar"],
+      properties: {
+        floorMs: { type: "number", exclusiveMinimum: 0 },
+        growth: { type: "number", exclusiveMinimum: 1 },
+        bucketsPerBar: { type: "integer", minimum: 1 },
+      },
     },
     scenarios: {
       type: "array",
@@ -283,15 +288,27 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
               totalMs: { type: "number", minimum: 0 },
             },
           },
-          bucketParts: {
+          parts: {
             type: "object",
-            additionalProperties: {
+            required: ["offset", "bars"],
+            properties: {
+              offset: { type: "integer" },
+              bars: { type: "array", items: { type: "array", items: { type: "number", minimum: 0 } } },
+            },
+          },
+          bands: {
+            type: "array",
+            items: {
               type: "object",
-              required: ["operations", "outsideMs"],
+              required: ["band", "iterations", "meanMs", "operations", "otherMs", "outsideMs"],
               properties: {
-                operations: { type: "object", additionalProperties: { type: "number", minimum: 0 } },
-                outsideMs: { type: "number", minimum: 0 },
+                band: { type: "string" },
+                bound: { type: "string" },
+                iterations: { type: "integer", minimum: 1 },
+                meanMs: { type: "number", minimum: 0 },
+                operations: { type: "array", items: { type: "number", minimum: 0 } },
                 otherMs: { type: "number", minimum: 0 },
+                outsideMs: { type: "number", minimum: 0 },
               },
             },
           },

@@ -55,11 +55,11 @@ export interface HistogramScale {
 export const bucketStart = (scale: HistogramScale, index: number): number =>
   scale.floorMs * scale.growth ** index;
 
-/** A histogram's buckets, lowest first, as `[index, count]`. */
+/** A histogram's buckets that hold a value, lowest first, as `[index, count]`. */
 export const bucketsOf = (histogram: LoadHistogram): [number, number][] =>
-  Object.entries(histogram.buckets)
-    .map(([index, count]): [number, number] => [Number(index), count])
-    .sort(([a], [b]) => a - b);
+  histogram.counts.flatMap((count, at): [number, number][] =>
+    count > 0 ? [[(histogram.offset ?? 0) + at, count]] : []
+  );
 
 /**
  * The value below which `p` percent of the values fall (nearest rank), as `autometa perf` reads it: the bucket's
@@ -519,13 +519,17 @@ export function roundedBreakdown(step: Step) {
     ms: Math.round(breakdown.other.meanMs),
     calls: Math.round(breakdown.other.callsPerStep * 10) / 10,
   };
-  const outsideMs = Math.max(0, meanMs - operations.reduce((sum, part) => sum + part.ms, 0) - (other?.ms ?? 0));
-  return { meanMs, operations, other, outsideMs };
+  const inRequests = operations.reduce((sum, part) => sum + part.ms, 0) + (other?.ms ?? 0);
+  const outsideMs = Math.max(0, meanMs - inRequests);
+  // Calls run side by side can take longer in all than the step: then nothing is outside, the parts add up to more
+  // than the mean, and every share is of their sum, so none passes 100%.
+  const partsMs = Math.max(meanMs, inRequests);
+  return { meanMs, operations, other, outsideMs, partsMs, overlaps: inRequests > meanMs * (1 + OVERLAP) };
 }
 
 /** A rounded step's parts as a line, by time: the top {@link NAMED_PARTS} named, the rest folded, then outside. */
 export function wallLineOf(step: Step): string {
-  const { operations, other, outsideMs } = roundedBreakdown(step);
+  const { operations, other, outsideMs, overlaps } = roundedBreakdown(step);
   const byTime = [...operations].sort((a, b) => b.ms - a.ms);
   const named = byTime.slice(0, NAMED_PARTS);
   const rest = byTime.slice(NAMED_PARTS);
@@ -535,6 +539,7 @@ export function wallLineOf(step: Step): string {
     ...named.map((part) => `${part.key} ${count(part.ms)}${part.calls > 1 ? ` (${plural(part.calls, "call")})` : ""}`),
     ...(restCount > 0 ? [`${plural(restCount, "other request")} ${count(restMs)}`] : []),
     `outside requests ${count(outsideMs)}`,
+    ...(overlaps ? ["calls overlap, so the parts add up to more"] : []),
   ].join(" · ");
 }
 
@@ -677,13 +682,13 @@ function stepLead(record: LoadSummaryRecord, outcome: LoadThresholdOutcome, step
       ],
     };
   }
-  const { meanMs, operations, other, outsideMs } = roundedBreakdown(step);
+  const { meanMs, operations, other, outsideMs, partsMs, overlaps } = roundedBreakdown(step);
   const part = (name: string, ms: number, sub: string, mono: boolean, tone?: "outside"): Evidence => ({
     text: name,
     mono,
     figure: `${count(ms)} ms`,
-    sub: `${sharePercent(meanMs > 0 ? ms / meanMs : 0)} · ${sub}`,
-    percent: within(ms, meanMs),
+    sub: `${sharePercent(partsMs > 0 ? ms / partsMs : 0)} · ${sub}`,
+    percent: within(ms, partsMs),
     tone,
     place: stepPlace(step),
   });
@@ -728,7 +733,9 @@ function stepLead(record: LoadSummaryRecord, outcome: LoadThresholdOutcome, step
     note: `${sharePercent(breakdownOf(step).outsideShare)} of this step's mean wall time is outside requests${passing}.`,
     groups: [
       {
-        title: `Where the step's time goes, mean ${count(meanMs)} ms`,
+        title: overlaps
+          ? `Where the step's time goes, mean ${count(meanMs)} ms · its calls overlap, so they add up to ${count(partsMs)} ms`
+          : `Where the step's time goes, mean ${count(meanMs)} ms`,
         items: shown.map(({ ms: _ms, ...each }) => each),
         ...(restCount > 0
           ? { folded: { label: `${plural(restCount, "other request")} · ${count(restMs)} ms`, items: restItems } }
@@ -891,14 +898,16 @@ export function leadOf(record: LoadSummaryRecord, outcome: LoadThresholdOutcome)
   };
 }
 
-// ---- what an iteration's time is spent on, bucket by bucket (D-216) ----------------------------------
+// ---- what an iteration's time is spent on (D-216) ----------------------------------------------------
 
 /** How many operations are named before the rest fold into "other requests" (D-217). */
 export const NAMED_PARTS = 4;
 /** Two mixes differ when one part's share of the time differs by this much, 0 to 1, or more. */
 export const MIX_DIFFERS = 0.1;
+/** Parts that add up to more than the step's time by more than this share say that its calls overlap. */
+const OVERLAP = 0.02;
 
-/** Each part's mean time over some iterations of a step: their buckets' parts, summed, over how many they are. */
+/** Each part's mean time over some iterations of a step, and their own mean time. */
 export interface Composition {
   readonly iterations: number;
   /** Operation key to its mean time, in ms. */
@@ -907,34 +916,68 @@ export interface Composition {
   readonly otherMs: number;
   readonly otherOperations: number;
   readonly outsideMs: number;
+  /** The iterations' own mean time, in ms. */
+  readonly stepMs: number;
+  /** Their calls ran side by side, so the parts add up to more than `stepMs`: shares are of the parts' sum. */
+  readonly overlaps: boolean;
+}
+
+const sumOf = (values: Iterable<number>): number => {
+  let sum = 0;
+  for (const value of values) sum += value;
+  return sum;
+};
+
+/** A composition from the record's array: one figure per operation, then other requests, then outside requests. */
+function compositionOf(step: Step, row: readonly number[], iterations: number, stepMs: number): Composition {
+  const keys = step.operations.map((call) => call.key);
+  const operations = new Map(keys.map((key, at) => [key, (row[at] ?? 0) / iterations]));
+  const otherMs = (row[keys.length] ?? 0) / iterations;
+  const outsideMs = (row[keys.length + 1] ?? 0) / iterations;
+  return {
+    iterations,
+    operations,
+    otherMs,
+    otherOperations: otherMs > 0 ? (step.otherOperations?.operations ?? 0) : 0,
+    outsideMs,
+    stepMs,
+    overlaps: sumOf(operations.values()) + otherMs + outsideMs > stepMs * (1 + OVERLAP),
+  };
 }
 
 /**
- * The mean composition of a step's iterations in `buckets` (indices of its histogram), or `undefined` when the record
- * keeps no parts for any of them.
+ * The mean composition of the iterations in chart bars `from` to `to` of a step (record bar indices), or `undefined`
+ * when the record keeps no parts for them. Their own time is read from the histogram, at each bucket's middle.
  */
-function compositionIn(step: Step, buckets: readonly number[]): Composition | undefined {
-  const parts = step.bucketParts;
+function barComposition(step: Step, scale: HistogramScale, from: number, to: number): Composition | undefined {
+  const parts = step.parts;
   if (!parts) return undefined;
-  let iterations = 0;
-  let outside = 0;
-  let other = 0;
-  const operations = new Map<string, number>();
-  for (const bucket of buckets) {
-    const part = parts[String(bucket)];
-    if (!part) continue;
-    iterations += step.latency.buckets[String(bucket)] ?? 0;
-    outside += part.outsideMs;
-    other += part.otherMs ?? 0;
-    for (const [key, ms] of Object.entries(part.operations)) operations.set(key, (operations.get(key) ?? 0) + ms);
+  const row: number[] = [];
+  for (let bar = Math.max(from, parts.offset); bar <= Math.min(to, parts.offset + parts.bars.length - 1); bar += 1) {
+    (parts.bars[bar - parts.offset] ?? []).forEach((ms, at) => {
+      row[at] = (row[at] ?? 0) + ms;
+    });
   }
-  if (iterations === 0) return undefined;
+  let iterations = 0;
+  let stepMs = 0;
+  for (const [index, count] of bucketsOf(step.latency)) {
+    const bar = Math.floor(index / BUCKETS_PER_BAR);
+    if (bar < from || bar > to) continue;
+    iterations += count;
+    stepMs += count * scale.floorMs * scale.growth ** (index + 0.5);
+  }
+  if (iterations === 0 || row.length === 0) return undefined;
+  return compositionOf(step, row, iterations, stepMs / iterations);
+}
+
+/** A band the record works out exactly (`p40-p60`, `past-p95`, `over-bound`), as a composition. */
+function bandComposition(step: Step, name: string): (Composition & { readonly bound?: string }) | undefined {
+  const band = step.bands?.find((each) => each.band === name);
+  if (!band) return undefined;
+  const row = [...band.operations, band.otherMs, band.outsideMs].map((ms) => ms * band.iterations);
   return {
-    iterations,
-    operations: new Map([...operations].map(([key, ms]) => [key, ms / iterations])),
-    otherMs: other / iterations,
-    otherOperations: other > 0 ? (step.otherOperations?.operations ?? 0) : 0,
-    outsideMs: outside / iterations,
+    ...compositionOf(step, row, band.iterations, band.meanMs),
+    ...(band.bound !== undefined ? { bound: band.bound } : {}),
   };
 }
 
@@ -944,7 +987,7 @@ export interface MixPart {
   readonly key: string | undefined;
   readonly label: string;
   readonly meanMs: number;
-  /** Its share of the mix's time, 0 to 1. */
+  /** Its share of the parts' sum, 0 to 1: never over 1, also when calls overlap. */
   readonly share: number;
   /** Which colour it takes: `part-0` to `part-3`, `other` or `outside`. Its label and figure are always written. */
   readonly tone: string;
@@ -958,18 +1001,15 @@ const operationOrder = (step: Step): string[] =>
 function partsOf(composition: Composition, order: readonly string[]): MixPart[] {
   const named = order.slice(0, NAMED_PARTS);
   const rest = [...composition.operations.keys()].filter((key) => !named.includes(key));
-  const restMs = rest.reduce((sum, key) => sum + (composition.operations.get(key) ?? 0), 0) + composition.otherMs;
+  const restMs = sumOf(rest.map((key) => composition.operations.get(key) ?? 0)) + composition.otherMs;
   const restCount = rest.length + composition.otherOperations;
-  const total =
-    [...composition.operations.values()].reduce((sum, ms) => sum + ms, 0) + composition.otherMs + composition.outsideMs;
+  const total = sumOf(composition.operations.values()) + composition.otherMs + composition.outsideMs;
   const share = (ms: number): number => (total > 0 ? ms / total : 0);
   return [
-    ...named.map(
-      (key, at): MixPart => {
-        const ms = composition.operations.get(key) ?? 0;
-        return { key, label: key, meanMs: ms, share: share(ms), tone: `part-${at}` };
-      }
-    ),
+    ...named.map((key, at): MixPart => {
+      const ms = composition.operations.get(key) ?? 0;
+      return { key, label: key, meanMs: ms, share: share(ms), tone: `part-${at}` };
+    }),
     ...(restCount > 0
       ? [{ key: "other", label: plural(restCount, "other request"), meanMs: restMs, share: share(restMs), tone: "other" }]
       : []),
@@ -981,10 +1021,12 @@ function partsOf(composition: Composition, order: readonly string[]): MixPart[] 
 function compositionText(means: Composition | undefined): string {
   if (!means) return "";
   const order = [...means.operations].sort(([, a], [, b]) => b - a).map(([key]) => key);
-  return partsOf(means, order)
-    .filter((part) => part.key === undefined || part.meanMs > 0)
-    .map((part) => ` · ${part.label} ${fmtMs(part.meanMs)}`)
-    .join("");
+  return (
+    partsOf(means, order)
+      .filter((part) => part.key === undefined || part.meanMs > 0)
+      .map((part) => ` · ${part.label} ${fmtMs(part.meanMs)}`)
+      .join("") + (means.overlaps ? " · calls overlap" : "")
+  );
 }
 
 /** One of the two bars that compare the slow iterations with the typical ones. */
@@ -992,9 +1034,12 @@ export interface MixBar {
   /** `Typical (around p50)`, `Slowest 5%` or `Over the bound`. */
   readonly label: string;
   readonly iterations: number;
-  /** The mean time of these iterations, the sum of their parts, in ms. */
+  /** The mean time of these iterations, in ms. */
   readonly meanMs: number;
-  /** Its length on the two bars' one time scale, 0 to 100. */
+  /** The sum of their parts' means: more than `meanMs` when their calls overlap. */
+  readonly partsMs: number;
+  readonly overlaps: boolean;
+  /** Its length on the two bars' one scale, the parts' sum, 0 to 100. */
   readonly width: number;
   readonly parts: readonly MixPart[];
   /** Every figure in words, for a screen reader and for anyone who cannot tell the colours apart. */
@@ -1006,58 +1051,45 @@ export interface TailVsTypical {
   readonly tail: MixBar;
 }
 
-const bucketIndexOf = (scale: HistogramScale, ms: number): number =>
-  Math.floor(Math.log(Math.max(ms, scale.floorMs) / scale.floorMs) / Math.log(scale.growth));
-
 /**
- * What the slowest iterations of a step spend their time on, against the typical ones (D-216): the mean composition
- * of the iterations around p50 (p40 to p60), and of those past the bound, or past p95 when no bound is declared. Means
- * within buckets, which add up; a percentile is never split. `undefined` when the record keeps no parts, when either
- * side has no iterations, or when the two mixes match: no part's share differs by {@link MIX_DIFFERS} or more.
+ * What the slowest iterations of a step spend their time on, against the typical ones (D-216): the record's bands,
+ * worked out exactly when it was written (p40 to p60, and past p95 or past the step's bound). Means, which add up; a
+ * percentile is never split. `undefined` when the record keeps no bands, or when the two mixes match: no part's share
+ * differs by {@link MIX_DIFFERS} or more. When calls overlap, the parts add up to more than the step's time: shares
+ * are of their sum, so none passes 100%, the bar is drawn to the sum, and the words say so.
  */
-export function tailVsTypicalOf(
-  step: Step,
-  scale: HistogramScale,
-  bound?: LoadThresholdOutcome
-): TailVsTypical | undefined {
-  if (!step.bucketParts || step.latency.count === 0) return undefined;
-  const buckets = bucketsOf(step.latency).map(([index]) => index);
-  const [p40, p60, p95] = [40, 60, 95].map((p) => percentileOf(step.latency, scale, p) as number);
-  const from = bucketIndexOf(scale, p40 as number);
-  const to = bucketIndexOf(scale, p60 as number);
-  const typical = compositionIn(step, buckets.filter((index) => index >= from && index <= to));
-  const tail = compositionIn(
-    step,
-    buckets.filter((index) =>
-      bound ? bucketStart(scale, index + 1) > bound.figure : index >= bucketIndexOf(scale, p95 as number)
-    )
-  );
+export function tailVsTypicalOf(step: Step): TailVsTypical | undefined {
+  const typical = bandComposition(step, "p40-p60");
+  const tail = bandComposition(step, "over-bound") ?? bandComposition(step, "past-p95");
   if (!typical || !tail) return undefined;
   const order = operationOrder(step);
   const typicalParts = partsOf(typical, order);
   const tailParts = partsOf(tail, order);
-  const differs = tailParts.some(
-    (part, at) => Math.abs(part.share - (typicalParts[at]?.share ?? 0)) >= MIX_DIFFERS
-  );
+  const differs = tailParts.some((part, at) => Math.abs(part.share - (typicalParts[at]?.share ?? 0)) >= MIX_DIFFERS);
   if (!differs) return undefined;
-  const meanOf = (mix: readonly MixPart[]): number => mix.reduce((sum, part) => sum + part.meanMs, 0);
-  const longest = Math.max(meanOf(typicalParts), meanOf(tailParts), Number.MIN_VALUE);
-  const bar = (label: string, iterations: number, mix: readonly MixPart[]): MixBar => {
-    const meanMs = meanOf(mix);
+  const partsSum = (mix: readonly MixPart[]): number => sumOf(mix.map((part) => part.meanMs));
+  const longest = Math.max(partsSum(typicalParts), partsSum(tailParts), Number.MIN_VALUE);
+  const bar = (label: string, composition: Composition, mix: readonly MixPart[]): MixBar => {
+    const partsMs = partsSum(mix);
+    const overlap = composition.overlaps
+      ? `; its calls overlap, so their parts add up to ${fmtMs(partsMs)}`
+      : "";
     return {
       label,
-      iterations,
-      meanMs,
-      width: (meanMs / longest) * 100,
+      iterations: composition.iterations,
+      meanMs: composition.stepMs,
+      partsMs,
+      overlaps: composition.overlaps,
+      width: (partsMs / longest) * 100,
       parts: mix,
-      text: `${label}: ${plural(iterations, "iteration")}, ${fmtMs(meanMs)} on average: ${mix
+      text: `${label}: ${plural(composition.iterations, "iteration")}, ${fmtMs(composition.stepMs)} on average${overlap}: ${mix
         .map((part) => `${part.label} ${fmtMs(part.meanMs)} (${sharePercent(part.share)})`)
         .join(", ")}.`,
     };
   };
   return {
-    typical: bar("Typical (around p50)", typical.iterations, typicalParts),
-    tail: bar(bound ? "Over the bound" : "Slowest 5%", tail.iterations, tailParts),
+    typical: bar("Typical (around p50)", typical, typicalParts),
+    tail: bar(tail.bound !== undefined ? "Over the bound" : "Slowest 5%", tail, tailParts),
   };
 }
 
@@ -1173,12 +1205,15 @@ export function chartOf(
 ): Chart {
   const size = shared.high - shared.low;
   const counts = new Array<number>(size).fill(0);
-  const barParts = new Array<number[]>(size).fill([]).map((): number[] => []);
   for (const [index, total] of bucketsOf(histogram)) {
     const at = Math.min(size - 1, Math.max(0, Math.floor(index / BUCKETS_PER_BAR) - shared.low));
     counts[at] = (counts[at] as number) + total;
-    (barParts[at] as number[]).push(index);
   }
+  // A bar at an edge also holds what lies past it, so its parts do too.
+  const barsOf = (at: number): [number, number] => [
+    at === 0 ? Number.NEGATIVE_INFINITY : shared.low + at,
+    at === size - 1 ? Number.POSITIVE_INFINITY : shared.low + at,
+  ];
   const tallest = Math.max(1, ...counts);
   const { p50, p95, p99 } = figuresOf(histogram, scale);
   const bars = counts.map((iterations, at): Bar => {
@@ -1190,7 +1225,7 @@ export function chartOf(
       tail: bound ? low >= bound.figure : p95 !== undefined && Math.sqrt(low * high) >= p95,
       text: `${timeRange(low, high)} · ${plural(iterations, "iteration")} (${sharePercent(
         histogram.count ? iterations / histogram.count : 0
-      )})${compositionText(step && iterations > 0 ? compositionIn(step, barParts[at] as number[]) : undefined)}`,
+      )})${compositionText(step && iterations > 0 ? barComposition(step, scale, ...barsOf(at)) : undefined)}`,
     };
   });
   const position = (ms: number): number =>

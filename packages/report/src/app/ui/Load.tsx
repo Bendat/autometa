@@ -635,6 +635,7 @@ function PartsMix({ mix }: { mix: TailVsTypical }) {
             <strong>{bar.label}</strong>{" "}
             <span class="muted ld-nowrap">
               {plural(bar.iterations, "iteration")} · {fmtMs(bar.meanMs)} mean
+              {bar.overlaps && <> · calls overlap, so the parts add up to {fmtMs(bar.partsMs)}</>}
             </span>
           </p>
           <span class="ld-parts-track" role="img" aria-label={bar.text}>
@@ -691,7 +692,7 @@ function LoadStep({
   const keyword = step.keyword.trim();
   const canTable = step.operations.length >= 3;
   const bound = chartBound(record, "step", step.definition);
-  const mix = step.setUp ? undefined : tailVsTypicalOf(step, record.histogram, bound);
+  const mix = step.setUp ? undefined : tailVsTypicalOf(step);
   return (
     <StepFrame
       id={stepId(record, { scenario: step.scenario, step: step.index })}

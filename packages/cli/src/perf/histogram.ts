@@ -150,6 +150,22 @@ export class LatencyHistogram {
       : { count: this._count, sum: this._sum, min: this._min, max: this._max, buckets };
   }
 
+  /** Reads a histogram as a load-summary record keeps it: counts from bucket `offset` on (D-217). */
+  static fromCounts(json: {
+    readonly count: number;
+    readonly sum: number;
+    readonly min?: number;
+    readonly max?: number;
+    readonly offset?: number;
+    readonly counts: readonly number[];
+  }): LatencyHistogram {
+    const buckets: Record<string, number> = {};
+    json.counts.forEach((count, at) => {
+      if (count > 0) buckets[String((json.offset ?? 0) + at)] = count;
+    });
+    return LatencyHistogram.fromJSON({ ...json, buckets });
+  }
+
   static fromJSON(json: LatencyHistogramJSON): LatencyHistogram {
     const histogram = new LatencyHistogram();
     for (const [bucket, count] of Object.entries(json.buckets)) {

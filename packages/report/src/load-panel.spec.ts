@@ -297,7 +297,7 @@ describe("what slow iterations spend their time on (D-216)", () => {
     return {
       ...record,
       steps: record.steps.map((step, at) =>
-        at === 1 ? { ...step, ...stepFiguresOf(runs) } : step
+        at === 1 ? { ...step, ...stepFiguresOf(runs, { text: "< 1s", figure: 1000 }) } : step
       ),
     };
   };

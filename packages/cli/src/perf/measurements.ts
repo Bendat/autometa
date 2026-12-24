@@ -62,6 +62,11 @@ export interface BucketParts {
   readonly operations: Readonly<Record<string, number>>;
   /** The step's time less its calls', in ms: test code, fixtures, assertions, waits. Never below 0. */
   readonly outsideMs: number;
+  /**
+   * The step's own time, in ms. Calls made in parallel can take longer in all than the step, so the parts can add up to
+   * more than this: the record says so ("calls overlap") rather than show a share over 100%.
+   */
+  readonly stepMs: number;
 }
 
 /** An operation's calls within one step. */
@@ -107,8 +112,15 @@ interface StepEntry {
   readonly setUp: boolean;
   readonly latency: LatencyHistogram;
   /** Per bucket index: per operation, the summed time of its calls, and the time outside them. */
-  readonly parts: Map<number, { readonly operations: Map<string, number>; outsideMs: number }>;
+  readonly parts: Map<number, PartSums>;
   errors: number;
+}
+
+/** One bucket's parts while they are summed: per operation, then outside requests, then the step's own time. */
+interface PartSums {
+  readonly operations: Map<string, number>;
+  outsideMs: number;
+  stepMs: number;
 }
 
 interface ScenarioEntry {
@@ -336,7 +348,7 @@ function addParts(entry: StepEntry, durationMs: number, calls: ReadonlyMap<strin
   const bucket = bucketOf(durationMs);
   let parts = entry.parts.get(bucket);
   if (!parts) {
-    parts = { operations: new Map(), outsideMs: 0 };
+    parts = { operations: new Map(), outsideMs: 0, stepMs: 0 };
     entry.parts.set(bucket, parts);
   }
   let inCalls = 0;
@@ -346,6 +358,7 @@ function addParts(entry: StepEntry, durationMs: number, calls: ReadonlyMap<strin
   }
   // Calls made in parallel can take longer in all than the step: then nothing is outside them.
   parts.outsideMs += Math.max(0, durationMs - inCalls);
+  parts.stepMs += durationMs;
 }
 
 const bucketPartsOf = (parts: StepEntry["parts"]): Record<string, BucketParts> =>
@@ -353,8 +366,8 @@ const bucketPartsOf = (parts: StepEntry["parts"]): Record<string, BucketParts> =
     [...parts.keys()]
       .sort((a, b) => a - b)
       .map((bucket) => {
-        const { operations, outsideMs } = parts.get(bucket) as { operations: Map<string, number>; outsideMs: number };
-        return [String(bucket), { operations: Object.fromEntries(operations), outsideMs }];
+        const { operations, outsideMs, stepMs } = parts.get(bucket) as PartSums;
+        return [String(bucket), { operations: Object.fromEntries(operations), outsideMs, stepMs }];
       })
   );
 

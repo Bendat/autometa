@@ -2,10 +2,11 @@ import { LOAD_SUMMARY_SCHEMA } from "@autometa/messages";
 import { validateRecord } from "@autometa/messages/testing";
 import { describe, expect, it } from "vitest";
 
-import { HISTOGRAM_SCALE, LatencyHistogram } from "./histogram";
-import { capStep, loadSummaryOf } from "./load-summary";
+import { bucketOf, HISTOGRAM_SCALE, LatencyHistogram } from "./histogram";
+import { BUCKETS_PER_BAR, loadSummaryOf, recordStep } from "./load-summary";
+import type { StepFigures } from "./measurements";
 import type { LoadOutcome } from "./run-load";
-import { createStopCheck, evaluateThresholds } from "./thresholds";
+import { createStopCheck, evaluateThresholds, type ThresholdResult } from "./thresholds";
 
 const histogram = (...values: number[]) => {
   const recorded = new LatencyHistogram();
@@ -80,7 +81,7 @@ describe("the load-summary record", () => {
       [MENU, 0.25],
     ]);
     const [first] = record.scenarios;
-    expect(first && LatencyHistogram.fromJSON(first.latency).summary().count).toBe(3);
+    expect(first && LatencyHistogram.fromCounts(first.latency).summary().count).toBe(3);
     expect(record.steps[0]).toMatchObject({ definition: "I order an {string}", errors: 6 });
     expect(record.operations[0]?.outcomes).toEqual({ "201": 3, "503": 6 });
     expect(record.errors).toEqual(outcome.figures.errors);
@@ -102,49 +103,80 @@ describe("the load-summary record", () => {
   });
 });
 
-describe("a step with many operations, in the record (D-217)", () => {
-  const calls = Array.from({ length: 12 }, (_, at) => ({ key: `op${at + 1}`, count: 10, totalMs: (12 - at) * 100 }));
-  const step = {
+describe("a step in the record (D-216, D-217)", () => {
+  // 12 operations; the step's runs fall in two buckets: 10 at about 1 s, and 2 slow ones at about 3 s.
+  const calls = Array.from({ length: 12 }, (_, at) => ({ key: `op${at + 1}`, count: 12, totalMs: (12 - at) * 100 }));
+  const fast = bucketOf(1000);
+  const slow = bucketOf(3000);
+  const share = (each: number) => Object.fromEntries(calls.map((call) => [call.key, (call.totalMs * each) / 12]));
+  const step: StepFigures = {
     scenario: "Busy",
     index: 0,
     keyword: "When",
     text: "I do a lot",
+    definition: "I do a lot",
     setUp: false,
-    latency: { count: 10, sum: 10_000, min: 900, max: 1100, buckets: { "687": 10 } },
-    totalMs: 10_000,
-    meanMs: 1000,
+    latency: { count: 12, sum: 16_000, min: 1000, max: 3000, buckets: { [String(fast)]: 10, [String(slow)]: 2 } },
+    totalMs: 16_000,
+    meanMs: 16_000 / 12,
     operations: calls,
     bucketParts: {
-      "687": { operations: Object.fromEntries(calls.map((call) => [call.key, call.totalMs])), outsideMs: 2200 },
+      [String(fast)]: { operations: share(10), outsideMs: 10 * 350, stepMs: 10_000 },
+      [String(slow)]: { operations: share(2), outsideMs: 2 * 2650, stepMs: 6000 },
     },
     errors: 0,
   };
 
-  it("keeps the eight with the most time, and any a threshold names, and folds the rest so every figure adds up", () => {
-    const capped = capStep(step, new Set(["op12"]));
-    expect(capped.operations.map((call) => call.key)).toEqual(["op1", "op2", "op3", "op4", "op5", "op6", "op7", "op8", "op12"]);
-    expect(capped.otherOperations).toEqual({ operations: 3, count: 30, totalMs: 400 + 300 + 200 });
-    const parts = capped.bucketParts?.["687"];
-    expect(Object.keys(parts?.operations ?? {})).toHaveLength(9);
-    expect(parts?.otherMs).toBe(900);
-    const all = Object.values(parts?.operations ?? {}).reduce((a, b) => a + b, 0) + (parts?.otherMs ?? 0) + (parts?.outsideMs ?? 0);
-    expect(all).toBe(7800 + 2200);
+  it("keeps the eight operations with the most time, and any a threshold names, and folds the rest", () => {
+    const kept = recordStep(step, new Set(["op12"]));
+    expect(kept.operations.map((call) => call.key)).toEqual(["op1", "op2", "op3", "op4", "op5", "op6", "op7", "op8", "op12"]);
+    expect(kept.otherOperations).toEqual({ operations: 3, count: 36, totalMs: 400 + 300 + 200 });
+  });
+
+  it("keeps a histogram as counts from its first bucket that holds a value to its last", () => {
+    const { latency } = recordStep(step, new Set());
+    expect(latency.offset).toBe(fast);
+    expect(latency.counts).toHaveLength(slow - fast + 1);
+    expect(latency.counts[0]).toBe(10);
+    expect(latency.counts.at(-1)).toBe(2);
+    expect(latency.counts.reduce((a, b) => a + b, 0)).toBe(12);
+  });
+
+  it("keeps parts per bar of the chart, operations in order, then other requests, then outside", () => {
+    const { parts } = recordStep(step, new Set());
+    expect(parts?.offset).toBe(Math.floor(fast / BUCKETS_PER_BAR));
+    const first = parts?.bars[0] ?? [];
+    expect(first).toHaveLength(8 + 2);
+    expect(first[0]).toBeCloseTo((1200 * 10) / 12, 2);
+    expect(first[8]).toBeCloseTo(((400 + 300 + 200 + 100) * 10) / 12, 2);
+    expect(first[9]).toBe(3500);
+    expect(parts?.bars.at(-1)?.[9]).toBe(5300);
+  });
+
+  it("works out the typical and the slow iterations' parts exactly, past p95 or past the bound", () => {
+    const { bands } = recordStep(step, new Set());
+    expect(bands?.map((band) => [band.band, band.iterations, band.meanMs, band.outsideMs])).toEqual([
+      ["p40-p60", 10, 1000, 350],
+      ["past-p95", 2, 3000, 2650],
+    ]);
+    const bounded = recordStep(step, new Set(), [
+      { target: "step", name: "I do a lot", bound: { metric: "p95", text: "< 2s", comparison: "<", figure: 2000 }, measured: 3000, passed: false },
+    ] as unknown as ThresholdResult[]);
+    expect(bounded.bands?.[1]).toMatchObject({ band: "over-bound", bound: "< 2s", iterations: 2 });
+  });
+
+  it("is valid against the record's schema", () => {
     const record = loadSummaryOf({
       environment: "load",
       targets: [],
-      model: { kind: "closed", vus: 1, iterations: 10 },
+      model: { kind: "closed", vus: 1, iterations: 12 },
       warmUpMs: 0,
       outcome: { ...outcome, figures: { ...outcome.figures, steps: [step] } },
       weights: new Map(),
       thresholds: [],
     });
     expect(record.steps[0]?.otherOperations?.operations).toBe(4);
-    expect(validateRecord(LOAD_SUMMARY_SCHEMA, JSON.parse(JSON.stringify({ ...record, steps: [capped] })))).toEqual([]);
-  });
-
-  it("leaves a step with eight operations or fewer as it is", () => {
-    const few = { ...step, operations: calls.slice(0, 8) };
-    expect(capStep(few, new Set())).toEqual(few);
+    expect(record.histogram.bucketsPerBar).toBe(BUCKETS_PER_BAR);
+    expect(validateRecord(LOAD_SUMMARY_SCHEMA, JSON.parse(JSON.stringify(record)))).toEqual([]);
   });
 });
-

@@ -24,7 +24,7 @@ const window = (ms: number, status: string): LoadFigures => ({
       totalMs: ms - 2,
       meanMs: ms - 2,
       operations: [{ key: "createOrder", count: 1, totalMs: ms - 10 }],
-      bucketParts: { [String(bucketOf(ms - 2))]: { operations: { createOrder: ms - 10 }, outsideMs: 8 } },
+      bucketParts: { [String(bucketOf(ms - 2))]: { operations: { createOrder: ms - 10 }, outsideMs: 8, stepMs: ms - 2 } },
       errors: 0,
     },
   ],
@@ -55,8 +55,8 @@ describe("merging figures (PF26)", () => {
     const fast = String(bucketOf(98));
     const slow = String(bucketOf(298));
     expect(Object.keys(step?.bucketParts ?? {})).toEqual([fast, slow]);
-    expect(step?.bucketParts?.[fast]).toEqual({ operations: { createOrder: 180 }, outsideMs: 16 });
-    expect(step?.bucketParts?.[slow]).toEqual({ operations: { createOrder: 580 }, outsideMs: 16 });
+    expect(step?.bucketParts?.[fast]).toEqual({ operations: { createOrder: 180 }, outsideMs: 16, stepMs: 196 });
+    expect(step?.bucketParts?.[slow]).toEqual({ operations: { createOrder: 580 }, outsideMs: 16, stepMs: 596 });
     // Each bucket's parts over its count: the mean composition of one iteration in it.
     expect(step?.latency.buckets[slow]).toBe(2);
   });

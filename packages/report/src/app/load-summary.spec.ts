@@ -21,6 +21,7 @@ import {
   overText,
   roundedBreakdown,
   verdictOf,
+  wallLineOf,
   failedWorstFirst,
   figuresOf,
   flaggedScenarios,
@@ -263,9 +264,9 @@ describe("what slow iterations spend their time on (D-216)", () => {
     ...spread(90, 60, 80).map((ms) => ({ ms, operations: { getOrder: ms - 20 } })),
     ...spread(10, 400, 440).map((ms) => ({ ms, operations: { getOrder: 40 } })),
   ];
-  const step = (each: readonly StepRun[] = runs) => ({
+  const step = (each: readonly StepRun[] = runs, bound?: { text: string; figure: number }) => ({
     ...must(cafeLoad().steps[1]),
-    ...stepFiguresOf(each),
+    ...stepFiguresOf(each, bound),
   });
 
   it("says a bar's mean composition in its words, which are also its label", () => {
@@ -281,7 +282,7 @@ describe("what slow iterations spend their time on (D-216)", () => {
   });
 
   it("compares the slowest 5% with the typical iterations, on one time scale", () => {
-    const mix = must(tailVsTypicalOf(step(), SCALE));
+    const mix = must(tailVsTypicalOf(step()));
     expect(mix.typical.label).toBe("Typical (around p50)");
     expect(mix.tail.label).toBe("Slowest 5%");
     // Around p50 a run is about 70 ms: getOrder about 50 of it, the step's own code 20.
@@ -298,16 +299,15 @@ describe("what slow iterations spend their time on (D-216)", () => {
   });
 
   it("takes the iterations over the bound when a bound applies", () => {
-    const bound = { ...must(cafeLoad().thresholds[2]), figure: 300 };
-    const mix = must(tailVsTypicalOf(step(), SCALE, bound));
+    const mix = must(tailVsTypicalOf(step(runs, { text: "< 300ms", figure: 300 })));
     expect(mix.tail.label).toBe("Over the bound");
     expect(mix.tail.iterations).toBe(10);
   });
 
   it("shows nothing when the slow iterations spend their time as the typical ones do", () => {
     const even = spread(100, 60, 440).map((ms) => ({ ms, operations: { getOrder: ms * 0.7 } }));
-    expect(tailVsTypicalOf(step(even), SCALE)).toBeUndefined();
-    expect(tailVsTypicalOf({ ...step(), bucketParts: undefined }, SCALE)).toBeUndefined();
+    expect(tailVsTypicalOf(step(even))).toBeUndefined();
+    expect(tailVsTypicalOf({ ...step(), bands: undefined })).toBeUndefined();
   });
 
   it("names four operations by time and folds the rest into other requests", () => {
@@ -315,7 +315,7 @@ describe("what slow iterations spend their time on (D-216)", () => {
       ms: run.ms,
       operations: { a: 1, b: 2, c: 3, d: 4, e: 5, f: 0.5, ...run.operations },
     }));
-    const mix = must(tailVsTypicalOf(step(many), SCALE));
+    const mix = must(tailVsTypicalOf(step(many)));
     expect(mix.tail.parts.map((part) => part.label)).toEqual([
       "getOrder",
       "e",
@@ -339,5 +339,45 @@ describe("worst first (D-217)", () => {
     const names = mixed.scenarios.map((entry) => entry.scenario).sort(worstFirst(mixed));
     // Order a coffee failed its step bound; Read the menu has failed iterations; the rest only differ by share.
     expect(names).toEqual(["Order a coffee", "Read the menu", "Big", "Small"]);
+  });
+});
+
+describe("calls that overlap (D-216)", () => {
+  // Two calls run side by side, 80 and 70 ms, in a 100 ms step: they add up to more than the step's time.
+  const overlapping: StepRun[] = [
+    ...spread(90, 95, 105).map((ms) => ({ ms, operations: { getOrder: 80, payOrder: 70 } })),
+    ...spread(10, 400, 440).map((ms) => ({ ms, operations: { getOrder: 40, payOrder: 30 } })),
+  ];
+  const record = cafeLoad();
+  const poll = { ...must(record.steps[1]), ...stepFiguresOf(overlapping) };
+  const withPoll = { ...record, steps: record.steps.map((step, at) => (at === 1 ? poll : step)) };
+
+  it("never shows a share over 100%: shares are of the parts' sum, and the bar is drawn to it", () => {
+    const mix = must(tailVsTypicalOf(poll));
+    for (const bar of [mix.typical, mix.tail]) {
+      expect(bar.width).toBeLessThanOrEqual(100);
+      expect(bar.parts.reduce((sum, part) => sum + part.share, 0)).toBeCloseTo(1, 6);
+      for (const part of bar.parts) expect(part.share).toBeLessThanOrEqual(1);
+    }
+    expect(mix.typical.overlaps).toBe(true);
+    expect(mix.typical.partsMs).toBeCloseTo(150, 0);
+    expect(mix.typical.meanMs).toBeCloseTo(100, -1);
+    expect(mix.typical.text).toMatch(/calls overlap, so their parts add up to 150 ms/);
+    expect(mix.tail.overlaps).toBe(false);
+  });
+
+  it("says so on a chart bar, in the wall line and in the lead card", () => {
+    const scale = chartScaleOf(withPoll, poll.scenario);
+    const [typical] = chartOf(poll.latency, record.histogram, scale, undefined, poll).bars.filter((bar) => bar.iterations > 0);
+    expect(must(typical).text).toMatch(/ · calls overlap$/);
+    expect(roundedBreakdown(poll)).toMatchObject({ outsideMs: 0, overlaps: true });
+    expect(wallLineOf(poll)).toMatch(/outside requests 0 · calls overlap, so the parts add up to more$/);
+    const lead = must(withPoll.thresholds.find((outcome) => outcome.target === "step" && !outcome.passed));
+    const [time] = leadOf(withPoll, lead).groups;
+    expect(must(time).title).toMatch(/its calls overlap, so they add up to \d+ ms$/);
+    for (const item of must(time).items) {
+      expect(item.percent ?? 0).toBeLessThanOrEqual(100);
+      expect(Number(/^(\d+)%/.exec(item.sub ?? "")?.[1] ?? 0)).toBeLessThanOrEqual(100);
+    }
   });
 });
