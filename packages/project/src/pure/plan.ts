@@ -2,6 +2,7 @@ import type { ParameterTypeRegistry } from "@cucumber/cucumber-expressions";
 
 import {
   AM1028,
+  AM3604,
   AM2101,
   AM2102,
   AM2103,
@@ -22,6 +23,7 @@ import {
 import { createExpressionCompiler, registryFrom, type CompiledExpression } from "./match";
 import { rowsThatRun, type EmptyBlock, type ModeTagUse } from "./model";
 import { duplicateIdFindings } from "./indistinct";
+import { PERF_GRAMMAR_TEXT, perfValueAdvice, readPerfTag, type PerfTagReading } from "./perf-tags";
 import { QUARANTINE_FILE, quarantineFindings } from "./quarantine";
 import type { FeatureBindings, NodeId, NodeModel, ProjectModel, RecordedOutOfScope, RecordedStep, ScenarioStep, StepDef, StepId } from "./model";
 
@@ -204,12 +206,16 @@ const tagPlace = (use: ModeTagUse): string =>
         : `${use.kind === "outline" ? "Scenario Outline" : "Scenario"} "${use.name}"`;
 
 /**
- * The AM1028 text of a `@perf` or `@perf:...` tag (D-158): the namespace is reserved for the performance mode, the tag does
- * nothing in 1.0, and giving it a meaning later must not be breaking, so it is to be renamed.
+ * The AM1028 text of a `@perf:...` tag that performance mode does not read (D-204): it still puts the scenario in a load,
+ * and does nothing more. With the tag of the grammar it most likely misspells, when there is one.
  */
-const reservedTagText = (use: ModeTagUse): string =>
-  `The ${use.tag} tag on ${tagPlace(use)} is reserved: @perf and every tag that starts with @perf: belong to the performance mode, so the tag does nothing.\n` +
-  "Rename the tag, so that it does not take on a meaning when the performance mode arrives.";
+const unknownPerfTagText = (use: ModeTagUse, suggestion: string | undefined): string =>
+  `The ${use.tag} tag on ${tagPlace(use)} is not a tag performance mode reads: it reads ${PERF_GRAMMAR_TEXT}, so this tag does nothing.\n` +
+  (suggestion !== undefined ? `Did you mean ${suggestion}?` : "Rename or remove the tag.");
+
+/** The AM3604 text of a tag of the grammar with a value it cannot use (D-204), in the words the load uses. */
+const badPerfValueText = (use: ModeTagUse, reading: Extract<PerfTagReading, { kind: "bad-value" }>): string =>
+  `The ${use.tag} tag on ${tagPlace(use)} gives no weight a load can use: ${perfValueAdvice(reading)}.`;
 
 /**
  * The AM2402 text of a `@failing` or `@fails` tag. Since 1.0 the tag is a plain tag (D-130): the text says it does nothing,
@@ -786,13 +792,19 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
     }
   }
 
-  // --- `@perf` and `@perf:...` tags (AM1028), in the features the selection keeps: the namespace is reserved (D-158).
+  // --- `@perf` and `@perf:...` tags, in the features the selection keeps, against the grammar performance mode reads
+  // (D-204): one outside it is AM1028, one of it with a value it cannot use is AM3604, as `autometa perf` says at load time.
   for (const feature of model.features) {
     if (!feature.selected) {
       continue;
     }
     for (const use of feature.reservedTags ?? []) {
-      diagnostics.push({ code: AM1028, severity: "warning", message: reservedTagText(use), uri: feature.uri, line: use.line });
+      const reading = readPerfTag(use.tag);
+      if (reading?.kind === "unknown") {
+        diagnostics.push({ code: AM1028, severity: "warning", message: unknownPerfTagText(use, reading.suggestion), uri: feature.uri, line: use.line });
+      } else if (reading?.kind === "bad-value") {
+        diagnostics.push({ code: AM3604, severity: "error", message: badPerfValueText(use, reading), uri: feature.uri, line: use.line });
+      }
     }
   }
 

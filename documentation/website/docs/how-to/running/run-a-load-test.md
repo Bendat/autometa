@@ -96,6 +96,8 @@ Feature: Ordering
 
 `@perf:weight=3` makes a scenario three times as likely to be picked as one of weight 1, the default. Here three iterations in four order a drink and one reads the menu; the refund is never run. An outline's weight is shared by its rows, so an outline with four rows counts as much as one scenario, not four.
 
+`autometa verify` checks the tags before any load: a `@perf:` tag performance mode does not read is a warning ([AM1028](../../reference/technical/error-codes.md#am1028)), with the tag it likely meant (`@perf:wieght=3` is `@perf:weight=3`), and a weight that is not a number above 0 is an error ([AM3604](../../reference/technical/error-codes.md#am3604)). `autometa run` treats a tagged scenario as any other.
+
 The mix is picked with a fixed seed, so two loads of the same suite run the same sequence. Pass `--seed` to pick another.
 
 ## Mark the set-up steps

@@ -305,7 +305,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM3601`](#am3601) | error | `@autometa/cli` | emitted |
 | [`AM3602`](#am3602) | error | `@autometa/cli` | emitted |
 | [`AM3603`](#am3603) | error | `@autometa/cli` | emitted |
-| [`AM3604`](#am3604) | error | `@autometa/cli` | emitted |
+| [`AM3604`](#am3604) | error | `@autometa/project`, `@autometa/cli` | emitted |
 | [`AM3605`](#am3605) | error | `@autometa/cli` | emitted |
 | [`AM4101`](#am4101) | error | `@autometa/http` | emitted |
 | [`AM4102`](#am4102) | error | `@autometa/http` | emitted |
@@ -1058,15 +1058,17 @@ pnpm exec autometa verify --strict; echo $?    # AM1027 ..., then 4
 
 **Status:** emitted. **Severity:** warning. **Exit code:** `autometa verify` and `autometa steps` exit `0`, or `4` under `--strict`. The [preflight](./cli.md#the-preflight) of `autometa run` prints it and the run goes on, unless `--strict`, which stops the run with `4`.
 
-**Meaning.** A feature, a rule, a scenario, an outline or an Examples block of a selected feature carries the tag `@perf`, or a tag that starts with `@perf:` (`@perf:load`, `@perf:soak`). Those tags are reserved for the performance mode, so giving them a meaning later changes nothing for a suite that does not use them. They do nothing on any host: a scenario that carries one runs as any other. The warning is given once for each place a tag is written (a tag on a feature is not repeated for the scenarios under it). Tags are case-sensitive, so `@Perf` and `@performance` are other tags and are not reserved. [Reserved tags](./cli.md#reserved-tags) lists every tag Autometa gives a meaning or reserves.
+**Meaning.** A feature, a rule, a scenario, an outline or an Examples block of a selected feature carries a tag that starts with `@perf:` but is not one [performance mode](./cli.md#autometa-perf) reads. It reads two: `@perf`, which puts a scenario in a load, and `@perf:weight=<number>`, which also weights it. Any other `@perf:` tag (`@perf:load`, `@perf:wieght=3`) still puts the scenario in a load and does nothing more, which is seldom what was meant. When the tag looks like a misspelling of one it reads, the message says which. The warning is given once for each place a tag is written (a tag on a feature is not repeated for the scenarios under it). Tags are case-sensitive, so `@Perf` and `@performance` are other tags and are not checked. `@perf` and a well-formed weight never warn, under any command. [Reserved tags](./cli.md#reserved-tags) lists every tag Autometa gives a meaning.
 
-**Emitted by.** `planProject` in `@autometa/project`, from the tags the feature parser found (`reservedTags` on each feature of the model). Reported by [`autometa verify`](../../how-to/checking/verify-your-project.md), [`autometa steps`](./cli.md#autometa-steps) and the preflight of `autometa run`, with the file and the line of the element the tag is on.
+**Emitted by.** `planProject` in `@autometa/project`, from the tags the feature parser found (`reservedTags` on each feature of the model), read with `readPerfTag`, the grammar `autometa perf` uses. Reported by [`autometa verify`](../../how-to/checking/verify-your-project.md), [`autometa steps`](./cli.md#autometa-steps) and the preflight of `autometa run`, with the file and the line of the element the tag is on.
 
 **Message.**
 
 ```text
-AM1028: The @perf:load tag on Scenario "A flat white is ordered" is reserved: @perf and every tag that starts with @perf: belong to the performance mode, so the tag does nothing.
-    Rename the tag, so that it does not take on a meaning when the performance mode arrives.  (features/orders.feature:4)
+AM1028: The @perf:wieght=3 tag on Scenario "A flat white is ordered" is not a tag performance mode reads: it reads @perf and @perf:weight=<number>, so this tag does nothing.
+    Did you mean @perf:weight=3?  (features/orders.feature:4)
+AM1028: The @perf:load tag on Scenario "A flat white is ordered" is not a tag performance mode reads: it reads @perf and @perf:weight=<number>, so this tag does nothing.
+    Rename or remove the tag.  (features/orders.feature:4)
 ```
 
 **Triggered by.**
@@ -1074,12 +1076,12 @@ AM1028: The @perf:load tag on Scenario "A flat white is ordered" is reserved: @p
 ```gherkin title="features/orders.feature"
 Feature: Orders
 
-  @perf:load
+  @perf:wieght=3
   Scenario: A flat white is ordered
     Given a till
 ```
 
-**Fix.** Rename the tag (`@load-test`, `@slow`), and rename it in any `--tags` expression or `test.tagFilter` that mentions it.
+**Fix.** Write the tag performance mode reads (`@perf:weight=3`, or `@perf`), or rename a tag that is not about a load (`@load-test`, `@slow`), and rename it in any `--tags` expression or `test.tagFilter` that mentions it.
 
 ### `AM1029` {#am1029}
 
@@ -4542,19 +4544,22 @@ AM3603: A load runs in an environment that declares one: pick it with -e <name>,
 
 ### `AM3604` {#am3604}
 
-**Status:** emitted. **Severity:** error. **Exit code:** 2.
+**Status:** emitted. **Severity:** error. **Exit code:** 2 from `autometa perf`; `4` from `autometa verify`. The [preflight](./cli.md#the-preflight) of `autometa run` prints it and the run goes on, since a plain run gives the tag no meaning; `--strict` stops it with `4`.
 
-**Meaning.** A scenario's `@perf:weight=` tag does not give a number above 0, so the load cannot weight its mix and does not start.
+**Meaning.** A scenario's `@perf:weight=` tag does not give a number above 0, so a load cannot weight its mix. `autometa perf` does not start; `verify`, `steps` and the preflight say so before any load is tried, under the same code and from the same grammar.
 
-**Emitted by.** `@autometa/cli` (`packages/cli/src/perf/selection.ts`).
+**Emitted by.** `planProject` in `@autometa/project` at plan time, and `@autometa/cli` (`packages/cli/src/perf/selection.ts`) at load time.
 
 **Message.**
 
 ```text
+AM3604: The @perf:weight=0 tag on Scenario "Order a drink" gives no weight a load can use: a weight is a number above 0, such as @perf:weight=3.
 AM3604: "Ordering › Order a drink" has @perf:weight=many, but a weight is a number above 0, such as @perf:weight=3.
 ```
 
-**Triggered by.** `@perf:weight=0`, a word, or nothing after the `=`.
+The first is the plan's, with the file and line of the element the tag is on; the second is `autometa perf`'s, with the scenario's full name.
+
+**Triggered by.** `@perf:weight=0`, a negative number, a word, or nothing after the `=`.
 
 **Fix.** Give a positive number, such as `@perf:weight=3`, or remove the tag for the default weight of 1. An outline's weight is shared by its rows.
 
