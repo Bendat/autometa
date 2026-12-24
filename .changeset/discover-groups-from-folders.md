@@ -1,7 +1,0 @@
----
-"@autometa/config": minor
-"@autometa/project": minor
-"@autometa/cli": minor
----
-
-`modules.discover` reads the groups and modules from folders. Name a folder relative to the config (`modules: { discover: "src/groups" }`): each folder under it that holds a feature or a step file (`node.ts`, `*.steps.ts`, `*.step.ts`) is a group named and rooted by its folder, each folder under a group is a module, and deeper folders are submodules. Folders that start with `.` or `_`, `node_modules`, and folders with no feature and no step file beneath them are left out. Written `modules.groups` entries still work beside it: a written group with the name or the root of a discovered group wins, written modules merge with the discovered ones of the same root (a written module replaces the discovered one of its name), and `modules: []` opts a group out of module discovery. A discovered group is a declared group everywhere: `-g`, `-m`, `list`, step scoping, feature placement and the report read the same groups as when they are written out. `Config.resolve()` takes a new `baseDir` option, the folder that holds the config, which `discover` is read relative to; the CLI and the project loader pass it. A `discover` folder that does not exist, is not a folder, or is resolved without `baseDir` is the new `AM1025` (exit code 2). The `AM2504` message for a group or module the tree declares and the config does not now names the folder of the node's steps and suggests `modules.discover`.

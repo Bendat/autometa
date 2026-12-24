@@ -1,7 +1,0 @@
----
-"@autometa/http": minor
----
-
-A `#(...)` placeholder can call a function: `#(base64(json(change)))`. Calls nest, take paths, numbers and single-quoted text (`\'` for a quote), and can be followed by a path (`#(parseJson(decodeBase64(pushed.data)).after.id)`). There are no operators and no code. The built-ins are `json`, `parseJson`, `base64`, `base64url`, `decodeBase64`, `urlencode`, `gzip` and `file('name')`, which reads a payload file the way `Given the request body is the file` does. A pack declares its own with a `functions` option, on `httpSteps.with(...)` and on `defineHttpSteps(...)`; a built-in name, or a value that is not a function, is `AM4501`. A text that a function makes from a secret is masked in the ledger, the failure output and the report. An unknown function, a call that is never closed, and any other placeholder that cannot be read are `AM4502`, with the nearest function name; a function that throws, or makes bytes where text is wanted, is the new `AM4510`. Documents functions on the technical and mapped steps pages.
-
-**Behaviour change in `@autometa/http`.** Before, a placeholder that held a `(` before its `)` was sent as literal text, and so was a `#(` with no `)`. `#(base64(x))` is now a call, and a `#(` that cannot be read is `AM4502`; write `\#(` for text that holds a literal `#(`. A request body that is text or bytes (a string, or the bytes of `gzip`) is now sent as it is, with no JSON encoding and no `content-type` of its own, in the technical steps and in a mapped action's `body`; an object is still sent as JSON.
