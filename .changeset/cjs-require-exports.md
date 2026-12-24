@@ -1,5 +1,4 @@
 ---
-"@autometa/overloaded": patch
 "@autometa/types": patch
 ---
 
