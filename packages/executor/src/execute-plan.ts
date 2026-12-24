@@ -69,11 +69,48 @@ export interface ExecuteFeatureOptions<World> {
 type SuiteMetadata = {
   readonly kind?: "feature" | "rule" | "scenarioOutline" | "examples";
   readonly keyword?: string;
+  /** A feature's file, as the plan names it. */
+  readonly uri?: string;
 };
 
 type SuiteFnWithMetadata = SuiteFn & {
   __withMetadata?: (metadata: SuiteMetadata | undefined, register: () => void) => void;
 };
+
+/**
+ * What a runtime is told about a scenario's test when it registers it, through `test.__withMetadata` (as `suite` has its
+ * own): the scenario's kind, its compiled id, its outline's id for an outline's row, and its tags, the feature's, rule's
+ * and examples' included. A runtime that schedules tests itself (a load's) reads them without running the test. Internal,
+ * and optional: a runtime without it registers the test as before.
+ */
+export type TestMetadata = {
+  readonly kind: "scenario" | "example";
+  readonly pickleId: string;
+  readonly outlineId?: string;
+  readonly tags: readonly string[];
+};
+
+type TestFnWithMetadata = {
+  __withMetadata?: (metadata: TestMetadata, register: () => void) => void;
+};
+
+function registerTestWithMetadata(runtime: ExecutorRuntime, metadata: TestMetadata, register: () => void): void {
+  const target = runtime.test as unknown as TestFnWithMetadata;
+  if (typeof target.__withMetadata === "function") {
+    target.__withMetadata(metadata, register);
+    return;
+  }
+  register();
+}
+
+function testMetadataOf<World>(execution: ScenarioExecution<World>): TestMetadata {
+  return {
+    kind: execution.type,
+    pickleId: execution.gherkin.id,
+    ...(isScenarioOutlineExample(execution) ? { outlineId: execution.outline.outline.id } : {}),
+    tags: [...execution.tags],
+  };
+}
 
 type ScenarioOutlineExampleGroup<World> = {
   readonly group: ScenarioOutlineExample<World>["exampleGroup"];
@@ -416,7 +453,7 @@ export function registerFeaturePlan<World>(options: ExecuteFeatureOptions<World>
 
   runSuiteWithMetadata(
     featureSuite,
-    { kind: "feature", keyword: feature.keyword },
+    { kind: "feature", keyword: feature.keyword, ...(feature.feature.uri ? { uri: feature.feature.uri } : {}) },
     feature.name,
     () => {
       if (!dryRun) {
@@ -704,7 +741,10 @@ function scheduleScenario<World>(
       : scenarioTimeout.milliseconds;
   const attemptTimeoutMs = bounded ? scenarioTimeout.milliseconds : undefined;
 
-  testFn(title, async () => {
+  // The test is registered with what a runtime may ask of it before it runs (see `TestMetadata`).
+  const register = (body: () => Promise<void>): void =>
+    registerTestWithMetadata(runtime, testMetadataOf(execution), () => testFn(title, body, hostTimeout));
+  register(async () => {
     if (lifecycle.dryRun) {
       runScenarioDryRun(execution);
       return;
@@ -724,6 +764,7 @@ function scheduleScenario<World>(
     let firstFailure: { readonly error: unknown } | undefined;
     let followingError: { readonly error: unknown } | undefined;
     let listenerError: { readonly error: unknown } | undefined;
+    let lastResult: ScenarioExecution<unknown>["result"] | undefined;
     const hostSteps = hostStepsOf(runtime);
     // One repetition: its attempts, each with a world of its own, until one does not fail or the retries are used up.
     const runRepetition = async (index: number): Promise<void> => {
@@ -757,6 +798,7 @@ function scheduleScenario<World>(
           continue;
         }
         results.push({ status: ended.status, attempts: attempt + 1 });
+        lastResult = ended.result;
         concluded = ended.outcome ?? concluded;
         firstFailure ??= ended.thrown;
         followingError ??= ended.followingError;
@@ -795,10 +837,10 @@ function scheduleScenario<World>(
     }
 
     // A pending scenario returned normally above, which a host reports as passed. Say it was skipped, where the host can.
-    if (execution.result.status === "pending") {
-      runtime.skipCurrentTest?.(execution.result.reason ?? execution.pendingReason);
+    if (lastResult?.status === "pending") {
+      runtime.skipCurrentTest?.(lastResult.reason ?? execution.pendingReason);
     }
-  }, hostTimeout);
+  });
 }
 
 /**
@@ -869,6 +911,11 @@ interface AttemptEnd {
   readonly endsScenario: boolean;
   /** What the run concludes about the scenario, on its last attempt only (the one that says `endsScenario`). */
   readonly outcome?: ScenarioOutcome;
+  /**
+   * The attempt's own result. The execution's is shared by every run of the scenario that is open in the process (a load's
+   * virtual users), so what follows the attempt reads this one.
+   */
+  readonly result: ScenarioExecution<unknown>["result"];
   /** Settles when the attempt's own run is over: its steps, After hooks and world disposal. Never rejects. */
   readonly settled: Promise<void>;
 }
@@ -1073,6 +1120,7 @@ async function runAttempt<World>(options: AttemptOptions<World>): Promise<Attemp
     status: settled.status,
     endsScenario,
     ...(outcome ? { outcome } : {}),
+    result: settled,
     settled: running.then(
       () => undefined,
       () => undefined

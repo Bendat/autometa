@@ -1,7 +1,7 @@
 import type { SchemaValue } from "@autometa/env";
 import { sharedState } from "@autometa/errors";
 import type { SourceRef, StepExpression } from "@autometa/scopes";
-import type { HookKind, HookOptions, NodeDecl, NodeKind, Scope, StepOptions, ParameterType, AnyMatcherDef, FacetDef, TableTypeLike, DocStringTypeLike, PlaywrightFixtureName } from "./types";
+import type { HookKind, HookOptions, NodeDecl, NodeKind, RuntimeScope, StepOptions, ParameterType, AnyMatcherDef, FacetDef, TableTypeLike, DocStringTypeLike, PlaywrightFixtureName } from "./types";
 
 /**
  * What a node holds at run time, beside its `decl`: the values a collector and the executor need, which the
@@ -117,7 +117,7 @@ export interface FixtureRecord {
   readonly name: string;
   readonly space: "app" | "top";
   /** Where the fixture lives: an override that names no scope has the scope it replaces. */
-  readonly scope: Scope;
+  readonly scope: RuntimeScope;
   readonly override: boolean;
   /** The fixture an override replaces, which its own factory reads under the same name. */
   readonly replaces: FixtureRecord | undefined;
@@ -158,9 +158,9 @@ export interface NarrowerRead {
   /** The fixture the text names. */
   readonly fixture: string;
   /** The scope that fixture is declared in. */
-  readonly fixtureScope: Scope;
+  readonly fixtureScope: RuntimeScope;
   /** The scope of the reader: the fixture's own, or the hook's. */
-  readonly readerScope: Scope;
+  readonly readerScope: RuntimeScope;
   /** The reader: the fixture's name, or the hook's kind (`BeforeRun`, ...). */
   readonly reader: string;
 }

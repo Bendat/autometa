@@ -22,11 +22,12 @@ import type { FacetRuntime } from "./define";
 import { mediaTypeOf } from "./media-type";
 import { envOf, outcomeOf, redact, redactBytes, redacting, skipReason } from "./env-runtime";
 import { endedBeforeReady, FEATURE_LEVEL_HOOKS, invalid, runNotWhole, stateUnavailable } from "./errors";
-import { endCurrentEpoch, epochOf } from "./fixture-runtime";
+import { endCurrentEpoch, epochOf, virtualUserOf } from "./fixture-runtime";
 import { buildRunInfo, buildUnique, newNamedValues, type NamedValues } from "./world-identity";
 import { ScopeStore, fixtureSurface, prepare, resolveFixture, runningFactory, type FixtureContext, type FixtureSurface, type Reader } from "./fixture-scopes";
 import { getPackSlotRefs, setStepContext } from "./internal";
 import { definePlaywrightMembers, playwrightFixturesOf } from "./playwright-members";
+import { currentVirtualUser } from "./virtual-user";
 import { converterFunctions, readStepData, stepDataProblems, undeclaredStepData, undeclaredStepDataError, type ReadStepData } from "./step-data";
 
 /** The parameter-type registry the runner holds, which a table's cell types are looked up in. */
@@ -57,8 +58,8 @@ import type { AttachOptions, ExampleInfo, FeatureInfo, Logger, Outcome, Paramete
  * handler receives: it is built here from the node's declaration, not by a world factory the author wrote.
  */
 
-/** What a world is for: the scope of the code that holds it. A worker or run world has no scenario in it. */
-type Level = "scenario" | "feature" | "worker" | "run";
+/** What a world is for: the scope of the code that holds it. A vu, worker or run world has no scenario in it. */
+type Level = "scenario" | "feature" | "vu" | "worker" | "run";
 
 /** What the worlds of one feature's environment share: where its feature-scoped fixtures live. */
 interface Host {
@@ -274,6 +275,9 @@ const registerSecretsOf = (node: string): void => {
 const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host: Host, parts: FactoryParts): object => {
   const nodePath = chain[chain.length - 1]?.path ?? "root";
   const frame = frameOf(raw);
+  // Whose `vu` fixtures this world reads, taken as it is built: a world is built inside the iteration it serves, and a
+  // teardown may read through it later. `undefined` outside a load, where the worker holds them.
+  const user = currentVirtualUser();
   const invocation = (): Invocation => {
     const running = invocations.getStore();
     if (parts.shared === true) {
@@ -342,6 +346,9 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
       return frame.named;
     }
     // On the epoch, not in this module, so two copies of the package in one process read one worker's names.
+    if (level === "vu") {
+      return user === undefined ? (epochOf().vuNames ??= newNamedValues()) : (virtualUserOf(user).names ??= newNamedValues());
+    }
     return level === "feature" ? host.featureNames : (epochOf().workerNames ??= newNamedValues());
   };
   defineFor(level !== "run", "unique", { value: buildUnique(names) });
@@ -435,6 +442,13 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
   defineFor(ofStep, "table", { get: () => declaredData.get(raw)?.table });
   defineFor(ofStep, "docString", { get: () => declaredData.get(raw)?.docString });
 
+  /** The runner world a fixture of `scope` is built over. */
+  const homeOf = (scope: FixtureRecord["scope"]): object => {
+    if (scope === "scenario") return raw;
+    if (scope === "feature") return host.featureRaw;
+    if (scope === "run") return epochOf().runRaw;
+    return scope === "vu" && user !== undefined ? virtualUserOf(user).raw : epochOf().workerRaw;
+  };
   // The fixtures: `app` for the node's own, and the package fixtures at the top of the world. None is built until it is read.
   const link = host.run;
   const context: FixtureContext = {
@@ -453,11 +467,13 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
         }
         return frame.store;
       }
+      if (scope === "vu") {
+        return user === undefined ? epochOf().worker : virtualUserOf(user).store;
+      }
       return scope === "feature" ? host.featureStore : epochOf()[scope];
     },
     world: (record, surface, cleanup, signal) => {
-      const epoch = epochOf();
-      const home = record.scope === "scenario" ? raw : record.scope === "feature" ? host.featureRaw : record.scope === "worker" ? epoch.workerRaw : epoch.runRaw;
+      const home = homeOf(record.scope);
       const at = chain.findIndex((node) => node.path === record.node);
       return buildWorld(home, at === -1 ? chain : chain.slice(0, at + 1), record.scope, host, { surface, cleanup, shared: true, signal });
     },
@@ -1305,6 +1321,7 @@ const registerProcessHook = (
           if (!epoch.after.has(registration)) {
             epoch.after.set(registration, {
               level,
+              ...(registration.options.name !== undefined ? { name: registration.options.name } : {}),
               // The process ends outside any feature, so a failure here is reported as the hook's own: a host that
               // cannot tie it to a scenario (the standalone run) says which hook it was.
               run: () =>

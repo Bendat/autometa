@@ -23,17 +23,30 @@ import type {
   OverrideDef,
   RunData,
   RunFactoryResult,
+  RuntimeScope,
   Scope,
   Spec,
 } from "./types";
 
 export const SCOPES: readonly Scope[] = ["run", "worker", "feature", "scenario"];
+/** What the runtime takes: the public scopes and `vu`, which only a load's own tests declare until `autometa perf` ships. */
+const RUNTIME_SCOPES: readonly RuntimeScope[] = [...SCOPES, "vu"];
 
-/** Widest first: a fixture may read the ones at or above its own rank. */
-const RANK: Readonly<Record<Scope, number>> = { run: 0, worker: 1, feature: 2, scenario: 3 };
+/**
+ * What something of each scope may read (D-69): its own scope and the wider ones, as `AtLeastAsWide` says in the types.
+ * `vu` and `feature` cannot read each other: a virtual user's fixtures outlive a feature file, and a feature file's are
+ * shared by every user (PF15).
+ */
+const READABLE: Readonly<Record<RuntimeScope, readonly RuntimeScope[]>> = {
+  run: ["run"],
+  worker: ["run", "worker"],
+  vu: ["run", "worker", "vu"],
+  feature: ["run", "worker", "feature"],
+  scenario: ["run", "worker", "vu", "feature", "scenario"],
+};
 
 /** True when a fixture of scope `fixture` may be read by something of scope `reader`: the same scope or a wider one (D-69). */
-export const wideEnough = (fixture: Scope, reader: Scope): boolean => RANK[fixture] <= RANK[reader];
+export const wideEnough = (fixture: RuntimeScope, reader: RuntimeScope): boolean => READABLE[reader].includes(fixture);
 
 /** Playwright's fixtures on the world (D-191): reserved on every host, so a suite can move to Playwright. */
 const PLAYWRIGHT_MEMBERS: ReadonlySet<string> = new Set(["page", "context", "request", "browserName"]);
@@ -81,7 +94,7 @@ const LAYERS = Symbol.for("@autometa/suite-tree/layers");
 
 interface FixtureValue {
   readonly kind: "fixture";
-  readonly scope: Scope;
+  readonly scope: RuntimeScope;
   readonly space: "app" | "top";
   readonly factory: (world: never) => unknown;
   /** Only a package fixture with an `assertions` option has this. */
@@ -91,7 +104,7 @@ interface FixtureValue {
 }
 interface OverrideValue {
   readonly kind: "override";
-  readonly scope: Scope | "inherit";
+  readonly scope: RuntimeScope | "inherit";
   readonly factory: (world: never) => unknown;
 }
 interface LayersValue {
@@ -107,7 +120,7 @@ const FIXTURE_OPTION_KEYS: readonly string[] = ["scope"];
 const PACKAGE_FIXTURE_OPTION_KEYS: readonly string[] = ["scope", "assertions"];
 
 /** The scope an options argument names, after refusing any key the call does not take (D-104); `known` is that call's list. */
-function scopeOf(call: string, options: unknown, known: readonly string[]): Scope | undefined {
+function scopeOf(call: string, options: unknown, known: readonly string[]): RuntimeScope | undefined {
   if (options === undefined) {
     return undefined;
   }
@@ -115,10 +128,10 @@ function scopeOf(call: string, options: unknown, known: readonly string[]): Scop
     refuseUnknownKeys(call, "option", options, known);
   }
   const scope = isRecord(options) ? options["scope"] : undefined;
-  if (!SCOPES.includes(scope as Scope)) {
+  if (!RUNTIME_SCOPES.includes(scope as RuntimeScope)) {
     throw invalid(`${call}: the options are { scope }, and scope is one of ${SCOPES.join(", ")}${scope === undefined ? "" : `, not ${JSON.stringify(scope)}`}.`);
   }
-  return scope as Scope;
+  return scope as RuntimeScope;
 }
 
 /** Only a package fixture brings assertions (D-101): `fixture(...)` and `override(...)` refuse the option, in JavaScript, where TypeScript has already refused it. */
@@ -184,8 +197,9 @@ function factoryOf(call: string, factory: unknown): (world: never) => unknown {
 }
 
 /**
- * A fixture with a scope: `run` (once per run), `worker` (once per worker), `feature` (once per feature file) or
- * `scenario`, the default for a plain factory (D-69). The factory receives the world of that scope, and returns the
+ * A fixture with a scope: `run` (once per run), `worker` (once per worker), `vu` (once per virtual user of a load, and
+ * once per worker on every other run), `feature` (once per feature file) or `scenario`, the default for a plain factory
+ * (D-69). The factory receives the world of that scope, and returns the
  * value, or a promise of it. It is called on first read, and its value is shared by everything in the scope.
  *
  * ```ts
@@ -406,7 +420,7 @@ const mentioned = (factory: unknown, shadowed: ReadonlySet<string>): readonly st
 export const narrowerReads = (
   source: (...args: never[]) => unknown,
   view: FixtureView,
-  readerScope: Scope,
+  readerScope: RuntimeScope,
   reader: string
 ): readonly NarrowerRead[] => {
   if (view.app.size === 0 && view.top.size === 0) {
@@ -517,7 +531,7 @@ function providerFactory(provider: Provider, wired: readonly Wired[]): (world: a
 }
 
 /** The fixtures a provider reads that are of a narrower scope than it is: the same warning a factory's text gives (D-99), from what is declared. */
-const providerNarrower = (wired: readonly Wired[], scope: Scope, reader: string): readonly NarrowerRead[] =>
+const providerNarrower = (wired: readonly Wired[], scope: RuntimeScope, reader: string): readonly NarrowerRead[] =>
   Object.freeze(
     wired.flatMap(({ record }) =>
       record !== undefined && !wideEnough(record.scope, scope) ? [{ fixture: record.name, fixtureScope: record.scope, readerScope: scope, reader }] : []

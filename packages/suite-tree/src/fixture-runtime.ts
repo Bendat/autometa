@@ -1,11 +1,12 @@
-// What lives longer than a feature: the run and worker scopes of the fixtures, and the hooks that belong to them
-// (BeforeRun, BeforeAll, AfterAll, AfterRun). A host runs a process, so both scopes are kept per process, as shared state
+// What lives longer than a feature: the run, worker and virtual user scopes of the fixtures, and the hooks that belong
+// to them (BeforeRun, BeforeAll, AfterAll, AfterRun). A host runs a process, so they are kept per process, as shared state
 // (D-114): two copies of this package in one process (a bundled test file and a plain import) share them.
 import { sharedState } from "@autometa/errors";
 import { runHookScope } from "@autometa/executor/internal";
 
 import { redacting } from "./env-runtime";
-import { ScopeStore } from "./fixture-scopes";
+import { DEFAULT_SETTLE_GRACE_MS, ScopeStore } from "./fixture-scopes";
+import { teardownFailuresOf, withTeardownOrigins, type TeardownOrigin } from "./teardown-failure";
 import type { NamedValues } from "./world-identity";
 
 /**
@@ -14,6 +15,8 @@ import type { NamedValues } from "./world-identity";
  */
 export interface Pending {
   readonly level: "run" | "worker";
+  /** The hook's `name` option, said when it fails. Optional, so an epoch another copy of the package filled is still read. */
+  readonly name?: string;
   readonly run: () => Promise<void>;
   /** The hook's `order` option, or the default of process hooks (the lowest, so a hook with an explicit order is torn down first). */
   readonly order: number;
@@ -25,6 +28,15 @@ export interface Pending {
 
 /** The order process after-hooks end in: the reverse of the order they were set up (D-63). */
 const teardownOrder = (a: Pending, b: Pending): number => b.order - a.order || b.depth - a.depth || b.sequence - a.sequence;
+
+/** One virtual user of a load (PF15): the `vu` scope of its iterations. */
+export interface VirtualUser {
+  readonly store: ScopeStore;
+  /** The runner has no world for this scope, so the factories of the user's fixtures are handed this. */
+  readonly raw: object;
+  /** What `unique` made by name on the user's worlds, made when first asked. */
+  names?: NamedValues;
+}
 
 /** The scopes of one process, from the first thing that needs them until the last feature that registered is done. */
 export interface Epoch {
@@ -38,6 +50,10 @@ export interface Epoch {
    * package started is still read (the state keeps its version).
    */
   workerNames?: NamedValues;
+  /** The virtual users of a load that have read a `vu` fixture, by id. Optional, as `workerNames` is, for the same reason. */
+  users?: Map<string, VirtualUser>;
+  /** What `unique` made by name on `vu` worlds where no load runs, so no virtual user holds them. */
+  vuNames?: NamedValues;
   /** BeforeRun and BeforeAll hooks, by registration: each runs once, and later features wait for the same outcome. */
   readonly before: Map<object, Promise<void>>;
   /** AfterRun and AfterAll hooks, by registration. They end in teardown order (see `teardownOrder`), not the order they were added. */
@@ -62,8 +78,27 @@ export const epochOf = (): Epoch => {
   return epochState.getOrCreate(start);
 };
 
+/** The virtual user `id` of this process, made the first time one of its `vu` fixtures is read. */
+export const virtualUserOf = (id: string): VirtualUser => {
+  const users = (epochOf().users ??= new Map());
+  let user = users.get(id);
+  if (user === undefined) {
+    user = { store: new ScopeStore("vu", `virtual user ${id}`, [], DEFAULT_SETTLE_GRACE_MS, id), raw: {} };
+    users.set(id, user);
+  }
+  return user;
+};
+
+/** Before a virtual user's iteration: what failed to be built for it is undone and forgotten, to be built again. */
+export const retryFailedBuilds = async (id: string): Promise<void> => {
+  const store = epochState.read()?.users?.get(id)?.store;
+  if (store !== undefined) {
+    await runHookScope(() => redacting(() => store.retryFailed()));
+  }
+};
+
 /**
- * Ends the process's scopes: the AfterAll hooks, the worker's fixtures, the AfterRun hooks, then the run's fixtures,
+ * Ends the process's scopes: the virtual users' fixtures, the AfterAll hooks, the worker's fixtures, the AfterRun hooks, then the run's fixtures,
  * each in the reverse of the order they were set up. Everything runs; what failed is reported together.
  */
 export function endEpoch(epoch: Epoch): Promise<void> {
@@ -87,31 +122,39 @@ export function endEpoch(epoch: Epoch): Promise<void> {
 
 async function endScopes(epoch: Epoch): Promise<void> {
   const failures: unknown[] = [];
-  const attempt = async (work: () => Promise<void>): Promise<void> => {
+  const origins: TeardownOrigin[] = [];
+  const attempt = async (work: () => Promise<void>, hook: "afterAll" | "afterRun" = "afterAll", name?: string): Promise<void> => {
     try {
       await work();
     } catch (error) {
       failures.push(error);
+      origins.push(...teardownFailuresOf(error, hook, name));
     }
   };
+  // A virtual user is narrower than the worker: its fixtures end first, while what AfterAll takes down is still there.
+  // The users share nothing of their own, so they end together, as they ran.
+  await Promise.all(
+    [...(epoch.users?.values() ?? [])].map(({ store }) => attempt(() => runHookScope(() => redacting(() => store.end()))))
+  );
   // Sorted here, not taken in the order the features reported them: that is the order the features finished in.
   const hooks = [...epoch.after.values()].sort(teardownOrder);
   for (const level of ["worker", "run"] as const) {
+    const kind = level === "run" ? "afterRun" : "afterAll";
     for (const hook of hooks.filter((entry) => entry.level === level)) {
-      await attempt(hook.run);
+      await attempt(hook.run, kind, hook.name);
     }
     // The teardowns and cleanups of this scope run outside every hook the runner knows of, so they get a hook's scope here:
     // an assertion one of them forgets to await fails the end of the run, and does not surface later as an unhandled rejection.
-    await attempt(() => runHookScope(() => redacting(() => epoch[level].end())));
+    await attempt(() => runHookScope(() => redacting(() => epoch[level].end())), kind);
   }
   if (failures.length === 1) {
-    throw failures[0];
+    throw withTeardownOrigins(failures[0], origins);
   }
   if (failures.length > 1) {
     // The failures are the error's `cause`, as they are for the executor's combined errors, so a host that reports each one on its own can.
     const combined = new Error(`${failures.length} things failed at the end of the run:\n${failures.map((error) => `  - ${error instanceof Error ? error.message : String(error)}`).join("\n")}`);
     Object.defineProperty(combined, "cause", { configurable: true, enumerable: false, writable: true, value: failures });
-    throw combined;
+    throw withTeardownOrigins(combined, origins);
   }
 }
 

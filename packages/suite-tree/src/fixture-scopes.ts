@@ -1,12 +1,13 @@
 // Fixtures at run time: one store per scope instance, lazy creation on first read, one instance per record per store,
 // and teardown when the scope ends, last in first out (E3, D-69, D-79, D-80).
 //
-// A store is the scope: a scenario's, a feature file's, a worker's, the run's. The records a node declares are keys into
+// A store is the scope: a scenario's, a feature file's, a virtual user's, a worker's, the run's. The records a node declares are keys into
 // it. The executor decides which stores a world can reach (a worker hook reaches the worker's and the run's), and this
 // file enforces what that means: a fixture reads only fixtures of its own scope or a wider one.
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import { redact } from "@autometa/env";
+import type { HookKind } from "@autometa/events";
 
 import {
   SuiteTreeError,
@@ -23,15 +24,27 @@ import {
 } from "./errors";
 import { wideEnough } from "./fixtures";
 import { firstNonData, freezeData } from "./run-data";
+import { originsOn, withTeardownOrigins, type TeardownOrigin } from "./teardown-failure";
 import { wordsIn } from "./words";
 import type { FixtureRecord, FixtureView, LaterFixture } from "./registry";
-import type { Scope } from "./types";
+import type { RuntimeScope } from "./types";
 
 /** A cleanup, the label of which names it in a failure. */
 export interface Teardown {
   readonly label: string;
   readonly fn: () => unknown;
+  /** The fixture whose cleanups these are, when they are a fixture's. */
+  readonly fixture?: string;
 }
+
+/** The hook each scope ends in: what a failed cleanup that is no fixture's is said under. */
+const ENDS_IN: Record<RuntimeScope, { readonly name: string; readonly hook: HookKind }> = {
+  run: { name: "AfterRun", hook: "afterRun" },
+  worker: { name: "AfterAll", hook: "afterAll" },
+  vu: { name: "AfterAll", hook: "afterAll" },
+  feature: { name: "AfterFeature", hook: "afterFeature" },
+  scenario: { name: "After", hook: "afterScenario" },
+};
 
 type Instance =
   | { readonly state: "creating" }
@@ -42,6 +55,9 @@ type Instance =
 /** How long `end()` waits for a fixture that is still being created before it gives up on it, unless the store says otherwise. */
 export const DEFAULT_SETTLE_GRACE_MS = 2_000;
 
+/** The most failures of undoing failed builds one scope keeps to report. */
+const MAX_UNDO_ERRORS = 10;
+
 /**
  * The fixtures of one scope instance, and what to undo when it ends. `teardowns` may be shared with something that
  * already owns a list of cleanups (a scenario's `cleanup.add`), so both run last in first out, in one order.
@@ -50,7 +66,7 @@ export const DEFAULT_SETTLE_GRACE_MS = 2_000;
  * cleanup uses the client it cleans up with), then ended (nothing is read, nothing is registered).
  */
 export class ScopeStore {
-  readonly scope: Scope;
+  readonly scope: RuntimeScope;
   /** In words, for messages: `scenario "Add milk"`, `the worker`. */
   readonly label: string;
   readonly teardowns: Teardown[];
@@ -60,12 +76,23 @@ export class ScopeStore {
   private readonly abandoned = new Set<FixtureRecord>();
   /** For each fixture still being created: what its factory registered with `cleanup.add` so far, to close if it is abandoned. */
   private readonly opened = new Map<FixtureRecord, () => Promise<void>>();
+  /** For each fixture whose factory is done and registered cleanups: the teardown that undoes them. */
+  private readonly built = new Map<FixtureRecord, Teardown>();
+  /** What failed while a failed build was undone, to report when the scope ends. */
+  private readonly undoErrors: Error[] = [];
   private readonly controller = new AbortController();
   private readonly graceMs: number;
   private phase: "open" | "ending" | "ended" = "open";
   private finishing: Promise<void> | undefined;
 
-  constructor(scope: Scope, label: string = scope, teardowns: Teardown[] = [], graceMs: number = DEFAULT_SETTLE_GRACE_MS) {
+  constructor(
+    scope: RuntimeScope,
+    label: string = scope,
+    teardowns: Teardown[] = [],
+    graceMs: number = DEFAULT_SETTLE_GRACE_MS,
+    /** The virtual user whose scope this is, for a `vu` scope. */
+    private readonly virtualUser?: string
+  ) {
     this.scope = scope;
     this.label = label;
     this.teardowns = teardowns;
@@ -125,15 +152,60 @@ export class ScopeStore {
    * What the fixtures created so far registered, to run when the scope ends. A cleanup registered once the scope
    * ended cannot run, so it is refused (AM2516) instead of being lost: the resource it would close is still open.
    */
-  addTeardown(label: string, fn: () => unknown): void {
+  addTeardown(label: string, fn: () => unknown, fixture?: string): Teardown {
     if (typeof fn !== "function") {
       throw invalid(`cleanup.add("${label}", fn) needs a function as its second argument.`);
     }
     if (this.phase === "ended") {
       throw cleanupAfterEnd(label, this.scope);
     }
-    this.teardowns.push({ label, fn });
+    const teardown = { label, fn, ...(fixture === undefined ? {} : { fixture }) };
+    this.teardowns.push(teardown);
+    return teardown;
   }
+
+  /** Remembers which teardown undoes what `record`'s factory opened. */
+  trackBuilt(record: FixtureRecord, teardown: Teardown): void {
+    this.built.set(record, teardown);
+  }
+
+  /**
+   * Undoes what the factories that failed had opened, the last registered first, and forgets them, so the next read
+   * builds each again: what a virtual user does between its iterations (PF15). What fails here is reported at the end.
+   */
+  async retryFailed(): Promise<void> {
+    if (this.phase !== "open") {
+      return;
+    }
+    const opened = new Set<Teardown>();
+    for (const [record, instance] of this.instances) {
+      if (instance.state === "failed") {
+        this.instances.delete(record);
+        const teardown = this.built.get(record);
+        this.built.delete(record);
+        if (teardown !== undefined) {
+          opened.add(teardown);
+        }
+      }
+    }
+    if (opened.size === 0) {
+      return;
+    }
+    // In the order they were registered, so they are undone the last first; the array is shared, so it is kept.
+    const undo = this.teardowns.filter((teardown) => opened.has(teardown));
+    this.teardowns.splice(0, this.teardowns.length, ...this.teardowns.filter((teardown) => !opened.has(teardown)));
+    // Kept short: a factory that fails in every iteration of a long load says the same thing each time.
+    const errors = await unwindAll(undo, this.originOf);
+    this.undoErrors.push(...errors.slice(0, MAX_UNDO_ERRORS - this.undoErrors.length));
+  }
+
+  /** What a failed cleanup of this scope was: `thrown` is what it said, `error` the report of it with its label. */
+  private readonly originOf: OriginOf = (fixture, thrown, error) => ({
+    ...(fixture !== undefined && this.scope !== "scenario"
+      ? { kind: "fixture", name: fixture, scope: this.scope, error: thrown }
+      : { kind: "hook", ...ENDS_IN[this.scope], error }),
+    ...(this.virtualUser === undefined ? {} : { virtualUser: this.virtualUser }),
+  });
 
   /**
    * Ends the scope: aborts its `signal`, waits a bounded time for fixtures still being created, then undoes what the
@@ -159,22 +231,31 @@ export class ScopeStore {
       this.abandoned.add(record);
     }
     // What an abandoned factory opened before it hung is undone first: it is the newest thing the scope holds.
-    const abandonedErrors: Error[] = [];
+    const abandonedErrors: unknown[] = [];
+    const described = (name: string, error: unknown): Error => {
+      const failure = error instanceof Error ? error : new Error(String(error));
+      return withTeardownOrigins(failure, [this.originOf(name, failure.message, failure.message)]) as Error;
+    };
     for (const { record } of [...stuck].reverse()) {
       const close = this.opened.get(record);
       this.opened.delete(record);
       try {
         await close?.();
       } catch (error) {
-        abandonedErrors.push(error instanceof Error ? error : new Error(String(error)));
+        abandonedErrors.push(described(record.name, error));
       }
     }
-    const errors = await unwindAll(this.teardowns, () => {
+    const errors = await unwindAll(this.teardowns, this.originOf, () => {
       // Sealed in the same turn as the last teardown ran: a later `cleanup.add` is refused, never dropped.
       this.phase = "ended";
       this.instances.clear();
     });
-    raise([...abandonedErrors, ...errors, ...stuck.map(({ record }) => fixtureAbandoned(record.name, this.scope, this.graceMs))]);
+    raise([
+      ...this.undoErrors,
+      ...(abandonedErrors as Error[]),
+      ...errors,
+      ...stuck.map(({ record }) => described(record.name, fixtureAbandoned(record.name, record.scope, this.graceMs))),
+    ]);
   }
 }
 
@@ -197,14 +278,19 @@ async function waitFor<T extends { promise: Promise<unknown> }>(pending: readonl
   return pending.filter((entry) => !settled.has(entry));
 }
 
+/** Says what a failed cleanup was, for the error that reports it to carry. */
+type OriginOf = (fixture: string | undefined, thrown: string, error: string) => TeardownOrigin;
+
 /** Runs the teardowns last in first out, all of them, and returns the failures. `drained` is called when none is left. */
-async function unwindAll(teardowns: Teardown[], drained?: () => void): Promise<Error[]> {
+async function unwindAll(teardowns: Teardown[], originOf?: OriginOf, drained?: () => void): Promise<Error[]> {
   const errors: Error[] = [];
   for (let entry = teardowns.pop(); entry; entry = teardowns.pop()) {
     try {
       await entry.fn();
     } catch (error) {
-      errors.push(new Error(`cleanup "${entry.label}" failed: ${error instanceof Error ? error.message : String(error)}`));
+      const thrown = error instanceof Error ? error.message : String(error);
+      const failure = new Error(`cleanup "${entry.label}" failed: ${thrown}`);
+      errors.push(originOf ? (withTeardownOrigins(failure, [originOf(entry.fixture, thrown, failure.message)]) as Error) : failure);
     }
   }
   drained?.();
@@ -218,23 +304,28 @@ async function unwind(teardowns: Teardown[]): Promise<void> {
 
 /** Throws the failures as one error: the message of a single failure, or a list of them. */
 function raise(errors: readonly Error[]): void {
-  if (errors.length > 0) {
-    throw errors.length === 1
-      ? errors[0]
-      : new Error(`${errors.length} cleanups failed:\n${errors.map((error) => `  - ${error.message}`).join("\n")}`);
+  if (errors.length === 0) {
+    return;
   }
+  if (errors.length === 1) {
+    throw errors[0];
+  }
+  const combined = new Error(`${errors.length} cleanups failed:\n${errors.map((error) => `  - ${error.message}`).join("\n")}`);
+  // What this one scope failed at, each thing once: a scope is one virtual user, or one process.
+  const origins = new Map(errors.flatMap((error) => originsOn(error) ?? []).map((origin) => [JSON.stringify(origin), origin]));
+  throw origins.size === 0 ? combined : withTeardownOrigins(combined, [...origins.values()]);
 }
 
 /** Who is reading a fixture, in words, and at which scope: a step, a hook, or another fixture. */
 export interface Reader {
   readonly label: string;
-  readonly scope: Scope;
+  readonly scope: RuntimeScope;
 }
 
 /** What a read needs from the world it happens in. */
 export interface FixtureContext {
   /** The store of a scope this world can reach. Only a scope at least as wide as the reader's is ever asked for. */
-  store(scope: Scope): ScopeStore;
+  store(scope: RuntimeScope): ScopeStore;
   /**
    * The world a factory receives: `env`, `log`, `ensure` and the rest, for the scope the fixture lives in, with the
    * fixtures it reads (`surface`, which carries the scope rule) and the `cleanup` to give it, which registers a
@@ -304,13 +395,13 @@ function closeGroup(store: ScopeStore, record: FixtureRecord, group: Group): voi
       const reason = error instanceof Error ? error.message : String(error);
       // Nothing wraps this path in `redacting` (no step or hook is running), so a registered secret is masked here.
       process.emitWarning(
-        redact(`The ${store.scope}-scoped fixture "${record.name}" finished after its scope ended, and closing what it opened failed: ${reason}`),
+        redact(`The ${record.scope}-scoped fixture "${record.name}" finished after its scope ended, and closing what it opened failed: ${reason}`),
         { code: "AM2515" }
       );
     });
     return;
   }
-  store.addTeardown(`fixture "${record.name}"`, () => unwind(group.teardowns));
+  store.trackBuilt(record, store.addTeardown(`fixture "${record.name}"`, () => unwind(group.teardowns), record.name));
 }
 
 /**
