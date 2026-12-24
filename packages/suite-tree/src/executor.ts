@@ -288,6 +288,7 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
     },
     collect: (fn) => invocation().collect(fn),
     world: () => world,
+    scope: level,
   });
 
   const runtime = createStepRuntime(raw);

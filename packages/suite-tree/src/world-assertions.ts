@@ -8,7 +8,7 @@ import {
   is as baseIs,
 } from "@autometa/assertions";
 
-import { facetOutsideScenario, invalid } from "./errors";
+import { facetMemberAbsent, invalid } from "./errors";
 import type { FacetRuntime } from "./define";
 
 /**
@@ -52,6 +52,8 @@ export interface AssertionsHost {
   collect<R>(fn: () => R): R;
   /** The world this `ensure` belongs to: what a facet's `world` is. Read when a facet is built, never before the world is. */
   world(): object;
+  /** The scope of that world (`scenario`, `feature`, `worker` or `run`), which a facet's error names. */
+  readonly scope: string;
 }
 
 export interface WorldAssertions {
@@ -71,26 +73,30 @@ export const ENSURE_MEMBERS: readonly string[] = [...ENSURE_OWN_MEMBERS, ...PACK
 /** The members of the world a facet's context hands it itself, beside `ensure`. */
 const FACET_BUILT_INS = ["is", "log", "attach", "skip", "unique", "run", "cleanup", "scenario", "feature"] as const;
 
-/** The members `ScenarioInfo` has, each of which says it needs a scenario where the facet has none. */
-const SCENARIO_INFO = ["name", "tags", "startedAt", "example"] as const;
+/** The members of the context's objects that a world may lack, each of which says so where it is used. */
+const ABSENT_MEMBERS = {
+  scenario: ["name", "tags", "startedAt", "example"],
+  feature: ["name", "tags", "uri"],
+  unique: ["int", "id"],
+} as const;
 
 /**
- * What a facet's context has for a built-in its world does not: nothing for `feature` or `unique`; for `attach`, `skip`
- * and `scenario` a stand-in that fails when it is used, not when the factory takes it from the context.
+ * What a facet's context has for a built-in its world does not: a stand-in that fails when it is used, not when the
+ * factory takes it from the context. The others are on every world.
  */
-const absentFrom = (facet: string, builtIn: (typeof FACET_BUILT_INS)[number]): unknown => {
+const absentFrom = (facet: string, builtIn: (typeof FACET_BUILT_INS)[number], scope: string): unknown => {
+  const fail = (member: Parameters<typeof facetMemberAbsent>[1]) => (): never => {
+    throw facetMemberAbsent(facet, member, scope);
+  };
   if (builtIn === "attach" || builtIn === "skip") {
-    return () => {
-      throw facetOutsideScenario(facet, builtIn);
-    };
+    return fail(builtIn);
   }
-  if (builtIn !== "scenario") {
+  if (builtIn !== "scenario" && builtIn !== "feature" && builtIn !== "unique") {
     return undefined;
   }
-  const get = (): never => {
-    throw facetOutsideScenario(facet, "scenario");
-  };
-  return Object.freeze(Object.defineProperties({}, Object.fromEntries(SCENARIO_INFO.map((key) => [key, { enumerable: true, get }]))));
+  // `unique`'s members are functions, so taking one is harmless and calling it fails; reading one of the others fails.
+  const member: PropertyDescriptor = builtIn === "unique" ? { value: fail(builtIn) } : { get: fail(builtIn) };
+  return Object.freeze(Object.defineProperties({}, Object.fromEntries(ABSENT_MEMBERS[builtIn].map((key) => [key, { enumerable: true, ...member }]))));
 };
 
 const JEST_ASYMMETRIC = Symbol.for("jest.asymmetricMatcher");
@@ -228,7 +234,7 @@ export const buildAssertions = (
             const context = { isNot, ensure: isNot ? negated : positive, world };
             for (const builtIn of FACET_BUILT_INS) {
               // Read when the factory takes it, as a step reads it from its world.
-              Object.defineProperty(context, builtIn, { enumerable: true, get: () => (builtIn in world ? world[builtIn] : absentFrom(name, builtIn)) });
+              Object.defineProperty(context, builtIn, { enumerable: true, get: () => (builtIn in world ? world[builtIn] : absentFrom(name, builtIn, host.scope)) });
             }
             const made = facet.factory(Object.freeze(context) as never);
             if ((typeof made !== "object" && typeof made !== "function") || made === null) {

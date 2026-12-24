@@ -194,8 +194,9 @@ export type FacetEnsure<M = {}> = (<T>(subject: T, options?: EnsureOptions) => F
  * no annotation `world` is `{}`.
  *
  * `Matchers` names the domain matchers the facet's `ensure` and `is` use, `{ toBeOnTheMenu: typeof toBeOnTheMenu }`; the
- * node has to have them. The world's built-ins are on the context itself, so `Need` says only what the suite adds. `attach`,
- * `skip` and `scenario` are a scenario's: a facet read where none runs fails when it uses one (AM2510).
+ * node has to have them. The world's built-ins are on the context itself, so `Need` says only what the suite adds. Not every
+ * world has `attach`, `skip`, `scenario`, `feature` or `unique`: a facet read in one that lacks it fails when it uses it
+ * (AM2510).
  */
 export interface FacetContext<Need = {}, Matchers = {}> {
   /** True under `ensure.not.<facet>`: for a check written by hand, since `ensure` is already negated there. */

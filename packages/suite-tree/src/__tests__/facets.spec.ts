@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { SuiteTreeError, defineFacet, defineMatcher, defineSuite, getRegistry, readNode, resetRegistry } from "../index";
 import { createTreeEnvironment } from "../executor";
+import { endEpoch, epochOf } from "../fixture-runtime";
 import type { HookRegistration, NodeMeta, StepRegistration } from "../registry";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -450,6 +451,59 @@ describe("a facet read outside a scenario (D-212)", () => {
     const error = await failure(() => inFeatureHook(({ ensure }) => ensure.tools[method](), tools));
     expect(error).toBeInstanceOf(SuiteTreeError);
     expect(error.code).toBe("AM2510");
-    expect(error.message).toContain(`The facet "tools" used \`${member}\` outside a scenario`);
+    expect(error.message).toContain(`The facet "tools" used \`${member}\` outside a scenario, in a feature-scoped hook or fixture`);
+  });
+});
+
+describe("a facet read in a process hook (D-212)", () => {
+  afterEach(async () => {
+    await endEpoch(epochOf()).catch(() => undefined);
+  });
+
+  const tools = defineFacet(({ attach, skip, scenario, feature, unique }) => ({
+    attach: () => attach("note", "text"),
+    skip: () => skip("later"),
+    scenario: () => scenario.name,
+    feature: () => feature.name,
+    spread: () => ({ ...feature }),
+    int: () => unique.int(),
+    id: () => unique.id("order"),
+  }));
+
+  /** `BeforeAll` and `BeforeRun` run ahead of the first feature, on worlds of worker and run scope. */
+  const inProcessHook = async (hook: "BeforeAll" | "BeforeRun", body: (world: Record<string, any>) => unknown): Promise<void> => {
+    resetRegistry();
+    const root = defineSuite({ assertions: { facets: { tools } } });
+    root[hook](body as never);
+    const built = build(root) as unknown as { environment: Record<string, any> };
+    const hooks = built.environment["getPlan"]().hooksById as Map<string, { type: string; handler: (context: unknown) => unknown }>;
+    for (const entry of hooks.values()) {
+      if (entry.type === "beforeFeature") {
+        await entry.handler({ world: {} });
+      }
+    }
+  };
+
+  it.each([
+    ["BeforeAll", "attach", "attach", "worker"],
+    ["BeforeAll", "skip", "skip", "worker"],
+    ["BeforeAll", "scenario", "scenario", "worker"],
+    ["BeforeAll", "feature", "feature", "worker"],
+    ["BeforeAll", "spread", "feature", "worker"],
+    ["BeforeRun", "attach", "attach", "run"],
+    ["BeforeRun", "skip", "skip", "run"],
+    ["BeforeRun", "scenario", "scenario", "run"],
+    ["BeforeRun", "feature", "feature", "run"],
+    ["BeforeRun", "int", "unique", "run"],
+    ["BeforeRun", "id", "unique", "run"],
+  ] as const)("in %s, `%s` says `%s` is not there, naming the %s scope", async (hook, method, member, scope) => {
+    const error = await failure(() => inProcessHook(hook, ({ ensure }) => ensure.tools[method]()));
+    expect(error.message).toContain(`AM2510: The facet "tools" used \`${member}\` outside a scenario, in a ${scope}-scoped hook or fixture`);
+  });
+
+  it("has `unique` in BeforeAll, as the worker's world does", async () => {
+    let id: unknown;
+    await inProcessHook("BeforeAll", ({ ensure }) => (id = ensure.tools.id()));
+    expect(typeof id).toBe("string");
   });
 });
