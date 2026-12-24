@@ -4636,7 +4636,7 @@ AM3607: --workers 4 is more workers than the load has virtual users (2): each wo
 
 **Status:** emitted. **Severity:** error. **Exit code:** 1.
 
-**Meaning.** One of a load's worker processes ended before it said its share was done: it crashed, ran out of memory, or was killed. It stops the load: the other workers are stopped, the figures measured so far are printed and judged, and the summary names the worker: `Worker 2 stopped the load: ` and this message. The load-summary record's `stoppedBy` is `{ worker, error }`. The command exits with `1`, or with `8` when a threshold failed as well. A worker sends its figures before it tears down, so one that ends while tearing down is reported this way with its share counted, and the message says so.
+**Meaning.** One of a load's worker processes ended before it said its share was done: it crashed, ran out of memory, or was killed. It stops the load: the other workers are stopped, the figures measured so far are printed and judged, and the summary names the worker: `Worker 2 stopped the load: ` and this message. The load-summary record's `stoppedBy` is `{ worker, error }`. The command exits with `1`, or with `8` when a threshold failed as well. A worker sends its figures before it tears down. One that ends while tearing down does not stop the load: the others carry on, its share is counted, and the message, `Worker 2 of the load ended while it tore down, after its figures were counted`, is listed in the record's `teardownFailures` as `{ kind: "worker", worker, error, count }`, under the line `Teardown failed · worker 2`. The command then exits with `1`, or `8` when a threshold failed as well.
 
 **Emitted by.** `@autometa/cli` (`packages/cli/src/perf/pool.ts`).
 

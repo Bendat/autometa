@@ -175,11 +175,13 @@ root.When("Maya adds an espresso to the basket", async ({ app, ensure }) => {
 - **In an open model** a user signs in the first time an arrival is given to them. A free user is used again before a new one is, so only as many sign in as are busy at once.
 - **A sign-in that fails fails that iteration**, and the same user tries again in their next one.
 - **Each group has users of its own**, and so does [each worker](#carry-more-users-with-workers). A worker that ends early cannot sign its users out.
-- **A sign-out that fails does not lose the figures.** They are printed and recorded as usual, and the command exits with `1`, or `8` when a threshold failed as well. A line after them names what failed to tear down, with each different error under it, the report shows the same in red, and the record lists it in `teardownFailures`. The same goes for an `AfterAll` hook or a `worker` fixture. The counts take in the untimed run's own user and process:
+- **A sign-out that fails does not lose the figures.** They are printed and recorded as usual, and the command exits with `1`, or `8` when a threshold failed as well. A line after them names what failed to tear down, with each different error under it, the report shows the same in red, and the record lists it in `teardownFailures`. The same goes for an `AfterAll` hook and for a `run`, `worker` or `feature` fixture. A count is of the load's own users (`vu`) or worker processes (the rest); the untimed run is not one of them, and the line says when it failed too, or alone:
 
   ```text
-  Teardown failed · fixture "session" (vu) · 11 users · the figures above are complete
+  Teardown failed · fixture "session" (vu) · 10 users · and the smoke pass · the figures are complete
   ```
+
+  A scenario fixture is torn down inside its iteration, so one that fails there fails that iteration and is counted with the load's errors.
 
 ## Start the load
 
@@ -711,7 +713,7 @@ What changes, and what does not:
 
 With [groups](#give-groups-of-scenarios-a-model-each), each worker carries a share of every group. A group with fewer users than there are workers gives one to each of the first workers.
 
-A load cannot have more workers than virtual users, those of every group together ([AM3607](../../reference/technical/error-codes.md#am3607)). A worker that ends before its share is done stops the load: the others are stopped, the figures so far are printed with a line that names the worker and what it said, the record's `stoppedBy` is `{ worker, error }`, and the command exits with `1`, or `8` when a threshold failed as well ([AM3608](../../reference/technical/error-codes.md#am3608)). A worker sends its figures before it tears down: one that ends while tearing down is reported the same way, with its share counted.
+A load cannot have more workers than virtual users, those of every group together ([AM3607](../../reference/technical/error-codes.md#am3607)). A worker that ends before its share is done stops the load: the others are stopped, the figures so far are printed with a line that names the worker and what it said, the record's `stoppedBy` is `{ worker, error }`, and the command exits with `1`, or `8` when a threshold failed as well ([AM3608](../../reference/technical/error-codes.md#am3608)). A worker sends its figures before it tears down, so one that ends while tearing down is not such a loss: its share is counted, the others carry on, and it is listed with the [failed tear-downs](#sign-in-once-per-virtual-user) as `Teardown failed · worker 2`. The command exits with `1`, or `8` when a threshold failed as well.
 
 ## Exit codes
 
