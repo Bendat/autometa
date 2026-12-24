@@ -11,15 +11,16 @@ The functions of `@autometa/suite-tree` that work today, what a step and a hook 
 
 A project imports `defineSuite`, `defineMatcher`, `defineParameterType`, `slot`, `response` and the types from `@autometa/autometa`, on every runner, Playwright included. `@autometa/suite-tree` is the package that implements them and exports the same names; import from it directly only when a project depends on no other part of Autometa.
 
-## Status of the slices
+## What the package covers
 
-| Slice | Contents | State |
-| --- | --- | --- |
-| 1 | `defineSuite`, `group`, `module`; `Given`, `When`, `Then`; `Before`, `After`, `BeforeStep`, `AfterStep`, `BeforeFeature`, `AfterFeature`; `defineParameterType`, `defineMatcher`; the world (`ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `ready`, `run`, `unique`, `feature`, `scenario`, `step`, `table`, `docString`); `current()` | built |
-| 2 | `state`, `slot<T>()`, `response<T>(phrase)`, `world.state`, `state.has(name)`, the node's `state` handles | built |
-| 3 | `fixtures`, `fixture(...)`, `override(...)`, `packageFixture(...)`, `layers(...)`, and the hooks `BeforeRun`, `AfterRun`, `BeforeAll`, `AfterAll` | built (see [Fixtures](#fixtures)) |
-| 4 | `env`, `requires`, `defineEnv(...)`, `e`, the `env` block of the config | built (see [Env and requires](#env-and-requires)) |
-| 5 | `use`, `defineStepPack(...)`, `need()`, a pack's private `state` | built (see [Step packs](#step-packs)) |
+| Area | Functions and members |
+| --- | --- |
+| The tree | `defineSuite`, `group`, `module`; `Given`, `When`, `Then`; `Before`, `After`, `BeforeStep`, `AfterStep`, `BeforeFeature`, `AfterFeature`; `defineParameterType`, `defineMatcher`; `current()` |
+| The world | `ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `ready`, `run`, `unique`, `feature`, `scenario`, `step`, `table`, `docString` |
+| State | `state`, `slot<T>()`, `response<T>(phrase)`, `world.state`, `state.has(name)`, the node's `state` handles |
+| [Fixtures](#fixtures) | `fixtures`, `fixture(...)`, `override(...)`, `packageFixture(...)`, `layers(...)`, and the hooks `BeforeRun`, `AfterRun`, `BeforeAll`, `AfterAll` |
+| [Env and requires](#env-and-requires) | `env`, `requires`, `defineEnv(...)`, `e`, the `env` block of the config |
+| [Step packs](#step-packs) | `use`, `defineStepPack(...)`, `need()`, a pack's private `state` |
 
 ## Nodes
 
@@ -62,19 +63,19 @@ refunds.Then("the refund is recorded", () => {});
 
 ### What a declaration can hold
 
-| Key | Built | Meaning |
-| --- | --- | --- |
-| `parameterTypes` | yes | `defineParameterType(...)` values. `{name}` in an expression of this node or any node below it uses them |
-| `assertions.matchers` | yes | `defineMatcher(...)` values by name. `ensure(x).<name>(...)` and `is.<name>(...)` on this node and below |
-| `assertions.facets` | yes | `defineFacet(...)` values by name. `ensure.<name>` and `ensure.not.<name>` on this node and below; see [`defineFacet`](#definefacet). A plain object is [AM2502](../technical/error-codes.md#am2502) |
-| `assertions.mode` | yes | `"hard"` (the default) or `"soft"`. A soft node collects every failed assertion of a step and fails it at the end |
-| `tableTypes`, `docStringTypes` | yes | `defineTableType(...)` and `defineDocStringType(...)` values. A step of this node or any node below it names one in its `table` or `docString` option; see [A step's table and doc string](#a-steps-table-and-doc-string). Names are unique across the tree |
-| `state` | yes (slice 2) | `{ name: slot<T>() \| response<T>(phrase) }`; see [State](#state) |
-| `fixtures` | declaration (slice 3) | a method: `fixtures({ fixture, override, layers }) { return { ... } }`; see [Fixtures](#fixtures). An object is [AM2502](../technical/error-codes.md#am2502) |
-| `env` | yes (slice 4) | a schema from `defineEnv(...)`, or a function of the parent: `env: (parent) => ({ KEY: parent.KEY.required() })`; see [Env and requires](#env-and-requires) |
-| `requires` | yes (slice 4) | a name from `env.requirements` of the config, or a list of keys of this node's env |
-| `playwright` | yes | `["page"]` (which gives `context` too) or `["context"]`: the Playwright fixtures the scenarios of this node and below need; see [On Playwright](#on-playwright). Ignored on other runners. Anything else is [AM2502](../technical/error-codes.md#am2502) |
-| `use` | yes (slice 5) | a list of step packs from `defineStepPack(...)`; see [Step packs](#step-packs). Anything else is [AM2502](../technical/error-codes.md#am2502) |
+| Key | Meaning |
+| --- | --- |
+| `parameterTypes` | `defineParameterType(...)` values. `{name}` in an expression of this node or any node below it uses them |
+| `assertions.matchers` | `defineMatcher(...)` values by name. `ensure(x).<name>(...)` and `is.<name>(...)` on this node and below |
+| `assertions.facets` | `defineFacet(...)` values by name. `ensure.<name>` and `ensure.not.<name>` on this node and below; see [`defineFacet`](#definefacet). A plain object is [AM2502](../technical/error-codes.md#am2502) |
+| `assertions.mode` | `"hard"` (the default) or `"soft"`. A soft node collects every failed assertion of a step and fails it at the end |
+| `tableTypes`, `docStringTypes` | `defineTableType(...)` and `defineDocStringType(...)` values. A step of this node or any node below it names one in its `table` or `docString` option; see [A step's table and doc string](#a-steps-table-and-doc-string). Names are unique across the tree |
+| `state` | `{ name: slot<T>() \| response<T>(phrase) }`; see [State](#state) |
+| `fixtures` | a method: `fixtures({ fixture, override, layers }) { return { ... } }`; see [Fixtures](#fixtures). An object is [AM2502](../technical/error-codes.md#am2502) |
+| `env` | a schema from `defineEnv(...)`, or a function of the parent: `env: (parent) => ({ KEY: parent.KEY.required() })`; see [Env and requires](#env-and-requires) |
+| `requires` | a name from `env.requirements` of the config, or a list of keys of this node's env |
+| `playwright` | `["page"]` (which gives `context` too) or `["context"]`: the Playwright fixtures the scenarios of this node and below need; see [On Playwright](#on-playwright). Ignored on other runners. Anything else is [AM2502](../technical/error-codes.md#am2502) |
+| `use` | a list of step packs from `defineStepPack(...)`; see [Step packs](#step-packs). Anything else is [AM2502](../technical/error-codes.md#am2502) |
 
 ## Steps
 
@@ -140,7 +141,7 @@ What was still running is cancelled by its own `signal`, and the two signals dif
 
 ### A RegExp step
 
-A step's text may be a `RegExp` (D-100 1.2). Its options are the same, and it is bound and reported like any other step. Its capture groups arrive as strings, then the world, with `this` the world. An optional group that did not take part is `undefined`. No parameter type converts a group, even one whose pattern is a type's, so `(\d+)` is the text the feature wrote, not a number.
+A step's text may be a `RegExp`. Its options are the same, and it is bound and reported like any other step. Its capture groups arrive as strings, then the world, with `this` the world. An optional group that did not take part is `undefined`. No parameter type converts a group, even one whose pattern is a type's, so `(\d+)` is the text the feature wrote, not a number.
 
 Its flags are part of the step. `/^the menu$/` and `/^the menu$/i` match different text, so they are two steps with two ids. A node that defines both is not reported as a duplicate ([AM2107](../technical/error-codes.md#am2107)). A feature step that matches both is still ambiguous on that node ([AM2102](../technical/error-codes.md#am2102)), as any two matching definitions are. The id is derived from the flags too (see [Ids](../../concepts/for-tool-authors/project-api.md#ids)), so a flagged RegExp's id is not a repeat of the flagless one's.
 
@@ -266,18 +267,18 @@ A step of a node outside the feature's chain (only under `"global"`) runs with i
 
 ## Hooks
 
-| Hook | Runs | Slice 1 |
-| --- | --- | --- |
-| `Before` | before each scenario | yes |
-| `After` | after each scenario | yes |
-| `BeforeStep` | before each step | yes |
-| `AfterStep` | after each step | yes |
-| `BeforeFeature` | before a feature file's first scenario | yes |
-| `AfterFeature` | after its last | yes |
-| `BeforeRule` | before the first scenario of each `Rule:` of a feature file, after `BeforeFeature` | built |
-| `AfterRule` | after the last scenario of each `Rule:`, before `AfterFeature` | built |
-| `BeforeRun`, `AfterRun` | once per run: everything one command runs. Standalone runtime only; on Vitest, Jest and Playwright a feature they reach does not load ([AM2534](../technical/error-codes.md#am2534)), see [Scopes on each host](#scopes-on-each-host) | built |
-| `BeforeAll`, `AfterAll` | once per worker: a test file on Vitest and Jest, the worker process on Playwright, the whole run on standalone (see [Scopes on each host](#scopes-on-each-host)) | built |
+| Hook | Runs |
+| --- | --- |
+| `Before` | before each scenario |
+| `After` | after each scenario |
+| `BeforeStep` | before each step |
+| `AfterStep` | after each step |
+| `BeforeFeature` | before a feature file's first scenario |
+| `AfterFeature` | after its last |
+| `BeforeRule` | before the first scenario of each `Rule:` of a feature file, after `BeforeFeature` |
+| `AfterRule` | after the last scenario of each `Rule:`, before `AfterFeature` |
+| `BeforeRun`, `AfterRun` | once per run: everything one command runs. Standalone runtime only; on Vitest, Jest and Playwright a feature they reach does not load ([AM2534](../technical/error-codes.md#am2534)), see [Scopes on each host](#scopes-on-each-host) |
+| `BeforeAll`, `AfterAll` | once per worker: a test file on Vitest and Jest, the worker process on Playwright, the whole run on standalone (see [Scopes on each host](#scopes-on-each-host)) |
 
 ```ts
 Before({ tags: "@cafe and not @closed", order: 10 }, (world) => { /* ... */ });
@@ -1146,9 +1147,9 @@ A factory's world has `env`, `app`, `log`, `signal`, `cleanup`, `ensure`, `is`, 
 | `feature` | one feature file | `run`, `worker`, `feature` |
 | `scenario` | one scenario | all |
 
-A run-scoped fixture that starts the services a run needs on the standalone runtime is written up in [Start the services a run needs](../../how-to/running/services-for-a-run.md). A fixture depends only on fixtures of its own scope or a wider one (D-69). TypeScript reports a read of a narrower one, with a message naming both; [AM2513](../technical/error-codes.md#am2513) is the run-time check for what the types cannot see, such as a narrower fixture handed on unchanged. A worker or run fixture's world has no `state`, no scenario and no `cleanup` of a scenario. `current()` and the state handles do not step around the rule: `current()` in a factory is [AM2502](../technical/error-codes.md#am2502), and a handle in the factory of a worker, run or feature fixture is [AM2510](../technical/error-codes.md#am2510).
+A run-scoped fixture that starts the services a run needs on the standalone runtime is written up in [Start the services a run needs](../../how-to/running/services-for-a-run.md). A fixture depends only on fixtures of its own scope or a wider one. TypeScript reports a read of a narrower one, with a message naming both; [AM2513](../technical/error-codes.md#am2513) is the run-time check for what the types cannot see, such as a narrower fixture handed on unchanged. A worker or run fixture's world has no `state`, no scenario and no `cleanup` of a scenario. `current()` and the state handles do not step around the rule: `current()` in a factory is [AM2502](../technical/error-codes.md#am2502), and a handle in the factory of a worker, run or feature fixture is [AM2510](../technical/error-codes.md#am2510).
 
-The plan also warns when a fixture's factory, or a process hook (`BeforeRun`, `AfterRun`, `BeforeAll`, `AfterAll`), names a narrower fixture in its text ([AM2531](../technical/error-codes.md#am2531), D-99): the warning names the node, the fixture or hook, and both scopes, and a warning is exit 4 under `verify --strict`. The run errors with [AM2513](../technical/error-codes.md#am2513) when the read happens, so a warning that is a false alarm (a word in a string, a variable with a fixture's name) costs nothing at run time.
+The plan also warns when a fixture's factory, or a process hook (`BeforeRun`, `AfterRun`, `BeforeAll`, `AfterAll`), names a narrower fixture in its text ([AM2531](../technical/error-codes.md#am2531)): the warning names the node, the fixture or hook, and both scopes, and a warning is exit 4 under `verify --strict`. The run errors with [AM2513](../technical/error-codes.md#am2513) when the read happens, so a warning that is a false alarm (a word in a string, a variable with a fixture's name) costs nothing at run time.
 
 A worker- or feature-scoped fixture mints collision-free ids for what it seeds with [`unique`](../../how-to/steps-and-data/unique-test-data.md#seed-data-once-for-a-feature). A name lasts as long as the fixture's scope:
 
@@ -1263,9 +1264,9 @@ A scope's fixtures live in a store that the executor keeps for it. The stores an
 | `feature` | the feature's environment | after the feature's `AfterFeature` hooks and the cleanups they registered |
 | `worker`, `run` | the process (with workers, the run's store is the command's process: see below) (kept as [shared state](../../concepts/for-tool-authors/shared-state.md), so two copies of the package agree) | when the host ends the worker: `AfterAll` hooks, the worker's fixtures, `AfterRun` hooks, the run's fixtures. That is the last root-level `afterAll` of the test file on Vitest and Jest, the worker's own teardown on Playwright, and the end of the run on standalone |
 
-A run is everything one command runs (D-109), so only a host that can do something once for all of it can honour `run` and `BeforeRun` / `AfterRun`. The standalone runtime can: one process is the whole run, and with workers the command's process stays with it from start to end. Vitest, Jest and Playwright run each test file apart from the others, in one process or in several, so they do not: a feature that a `run`-scoped fixture or a `BeforeRun` / `AfterRun` hook reaches does not load there, and fails with [AM2534](../technical/error-codes.md#am2534) before any scenario. The check is on what is declared, not on what is read or run: a `run` fixture of a node in the feature's chain (or of a node that owns a step or hook the feature sees), declared with `fixture`, `override(..., { scope: "run" })` or `packageFixture`, and every `BeforeRun` or `AfterRun` among the feature's hooks, whatever their `tags`. One error lists them all. `worker`, `BeforeAll` and `AfterAll` are never refused; on those hosts they are what `run` and `BeforeRun` / `AfterRun` used to be.
+A run is everything one command runs, so only a host that can do something once for all of it can honour `run` and `BeforeRun` / `AfterRun`. The standalone runtime can: one process is the whole run, and with workers the command's process stays with it from start to end. Vitest, Jest and Playwright run each test file apart from the others, in one process or in several, so they do not: a feature that a `run`-scoped fixture or a `BeforeRun` / `AfterRun` hook reaches does not load there, and fails with [AM2534](../technical/error-codes.md#am2534) before any scenario. The check is on what is declared, not on what is read or run: a `run` fixture of a node in the feature's chain (or of a node that owns a step or hook the feature sees), declared with `fixture`, `override(..., { scope: "run" })` or `packageFixture`, and every `BeforeRun` or `AfterRun` among the feature's hooks, whatever their `tags`. One error lists them all. `worker`, `BeforeAll` and `AfterAll` are never refused; on those hosts they are what `run` and `BeforeRun` / `AfterRun` used to be.
 
-What each host makes of a run and a worker (D-111). A worker is the widest thing a host itself keeps for a test's own state in one process, and `worker` scope, `BeforeAll` and `AfterAll` mean once for that:
+What each host makes of a run and a worker. A worker is the widest thing a host itself keeps for a test's own state in one process, and `worker` scope, `BeforeAll` and `AfterAll` mean once for that:
 
 | Host | The run | A worker is | `worker` fixtures, `BeforeAll` and `AfterAll` last for |
 | --- | --- | --- | --- |
@@ -1277,7 +1278,7 @@ What each host makes of a run and a worker (D-111). A worker is the widest thing
 
 Vitest and Jest give a test nothing wider than a file that it can end, so the file is their worker in every setting. Vitest with `isolate: false` (or one fork or thread) may reuse module state from one file to the next, but it ends a worker from outside: nothing a suite registered runs then, so a store that lived that long could never be torn down, and `AfterAll` would not run. Each file still builds its own `worker` fixtures and runs its own `BeforeAll` and `AfterAll`. Jest with `--runInBand` is one process, but gives each file its own module registry and globals, so a file is all a store can see. Playwright has a worker of its own, in the sense `{ scope: "worker" }` is borrowed from: the runtime ends the stores in the teardown of one automatic, worker-scoped fixture, so they end when Playwright ends the worker. After a failed test Playwright ends that worker (`AfterAll` and the fixtures' cleanup run then) and starts another for the tests that are left, which builds its own.
 
-**What a portable suite may count on.** A `worker` fixture is built at most once in a process's worker and lives at least as long as the feature file that read it. Whether the next feature file gets the same one depends on the host: on Playwright it does, on Vitest and Jest it does not. A fixture that must be new for each feature file is `{ scope: "feature" }`, with `BeforeFeature` / `AfterFeature`: on every host that is exactly the life `worker` had on Playwright before D-111.
+**What a portable suite may count on.** A `worker` fixture is built at most once in a process's worker and lives at least as long as the feature file that read it. Whether the next feature file gets the same one depends on the host: on Playwright it does, on Vitest and Jest it does not. A fixture that must be new for each feature file is `{ scope: "feature" }`, with `BeforeFeature` / `AfterFeature`: on every host that is exactly the life `worker` had on Playwright in the release candidates.
 
 **The run with workers.** The command's process runs every `BeforeRun` hook that a feature with something to run reaches, in the usual order, before it starts a worker, and the workers start with the environment as it is then. A run fixture is built in that process on the first read by anyone, once, and each worker that reads it is sent a copy: the value is data, so the copy is the same value, frozen the same way, and `log` in its factory writes to the terminal. In a worker the read waits, so it is read as an [asynchronous fixture](#asynchronous-factories) is, whatever its factory returns. `AfterRun` and the run fixtures' cleanups run after the last worker has ended, also after Ctrl-C. A `BeforeRun` hook that failed fails the features that reach it, in whichever worker runs them; what it threw is written once, under its name.
 
@@ -1438,7 +1439,7 @@ import { defineEnv, e, type EnvOf } from "@autometa/autometa";
 | `e.json(schema?)` | JSON text, checked by a Standard Schema when given | the schema's output, or `unknown` |
 | `e.from(schema)` | the raw text through a Standard Schema | the schema's output |
 
-A variable is required until `.optional()` (type `T \| undefined`) or `.default(value)`. `.required()` removes a default, including one inherited from the parent (D-86). `.secret()` marks it for redaction. `.narrow(guard)` checks the parsed value and takes the guard's type. A default is checked when the schema is declared, by the builder and then the guard: one the key would refuse is [AM2521](../technical/error-codes.md#am2521) naming the node and the key. A default that is text is parsed like a value from a file. Values are deeply frozen and an object default is copied per node. `e.list(item)` is typed `readonly O[]`, and every item must pass the item's own `.narrow(...)` guards (a failure names the item's index); `e.json(schema)` / `e.from(schema)` give a deep-readonly value (`DeepReadonly<O>`, exported from `@autometa/env`), so a mutation is a compile error.
+A variable is required until `.optional()` (type `T \| undefined`) or `.default(value)`. `.required()` removes a default, including one inherited from the parent. `.secret()` marks it for redaction. `.narrow(guard)` checks the parsed value and takes the guard's type. A default is checked when the schema is declared, by the builder and then the guard: one the key would refuse is [AM2521](../technical/error-codes.md#am2521) naming the node and the key. A default that is text is parsed like a value from a file. Values are deeply frozen and an object default is copied per node. `e.list(item)` is typed `readonly O[]`, and every item must pass the item's own `.narrow(...)` guards (a failure names the item's index); `e.json(schema)` / `e.from(schema)` give a deep-readonly value (`DeepReadonly<O>`, exported from `@autometa/env`), so a mutation is a compile error.
 
 An optional key with no value is **absent** from `env` (`"KEY" in env` is `false`), and reads as `undefined`.
 
@@ -1448,7 +1449,7 @@ A node's `env` function receives the parent's keys as refinement handles. `paren
 
 ### Where the values come from
 
-`.env`, `.env.<profile>`, `.env.local`, `.env.<profile>.local` (the `.local` files are skipped when `CI` is `true` or `1`), then the process environment. A later layer wins; a blank value (empty or only spaces) counts as not set (D-87). Files are UTF-8 or UTF-16, with or without a byte-order mark. On win32 the process environment is matched case-insensitively. `${NAME}` in a file takes the process environment first, then an earlier line of the file, then an earlier file. A quote left open is [AM2524](../technical/error-codes.md#am2524) with the file and line. `<profile>` is the profile in use (`-e`, or `AUTOMETA_ENVIRONMENT`); under `default` no profile file is read. The files are in the project root, which is where the config is. A profile whose name could not be part of a file name reads no profile file, and a warning (`AutometaEnvWarning`) says so once.
+`.env`, `.env.<profile>`, `.env.local`, `.env.<profile>.local` (the `.local` files are skipped when `CI` is `true` or `1`), then the process environment. A later layer wins; a blank value (empty or only spaces) counts as not set. Files are UTF-8 or UTF-16, with or without a byte-order mark. On win32 the process environment is matched case-insensitively. `${NAME}` in a file takes the process environment first, then an earlier line of the file, then an earlier file. A quote left open is [AM2524](../technical/error-codes.md#am2524) with the file and line. `<profile>` is the profile in use (`-e`, or `AUTOMETA_ENVIRONMENT`); under `default` no profile file is read. The files are in the project root, which is where the config is. A profile whose name could not be part of a file name reads no profile file, and a warning (`AutometaEnvWarning`) says so once.
 
 The values of one process are read once and parsed the first time a node's `env` is asked for. Resolution is lazy and in-process: each worker process reads the files itself.
 

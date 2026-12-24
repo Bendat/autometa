@@ -568,7 +568,7 @@ A name is unique across the tree, so two types may not share one ([AM2502](../re
 
 ### A step written as a RegExp
 
-A step whose text is a `RegExp` keeps working, with the same options as an expression step (D-100 1.2). Its groups arrive as strings, then the world, as in Cucumber-JS, with one difference: no parameter type converts a group. Annotate each group as `string` (or `string | undefined` for an optional one), and the world last, as in the v0 step below. A group that should be a number is read with `Number(...)` in the handler, or the step is rewritten with `{int}`:
+A step whose text is a `RegExp` keeps working, with the same options as an expression step. Its groups arrive as strings, then the world, as in Cucumber-JS, with one difference: no parameter type converts a group. Annotate each group as `string` (or `string | undefined` for an optional one), and the world last, as in the v0 step below. A group that should be a number is read with `Number(...)` in the handler, or the step is rewritten with `{int}`:
 
 ```ts title="src/steps/checkout.steps.ts"
 // Cucumber-JS

@@ -961,7 +961,7 @@ env: defineEnv({ MODES: e.list(mode) }),   // MODES=safe,fast gives readonly ("s
 // MODES=safe,unsafe: MODES: expected every item to satisfy its narrowing check, but the item at index 1 does not, got "safe,unsafe" (from .env)
 ```
 
-An empty value counts as not set (decision D-87): `CAFE_URL=` in a file, or a value of only spaces, asks for the default, or reports the key as missing.
+An empty value counts as not set: `CAFE_URL=` in a file, or a value of only spaces, asks for the default, or reports the key as missing.
 
 ### Where the values come from
 
@@ -1011,7 +1011,7 @@ export const loyalty = root.group("loyalty", {
 });
 ```
 
-`.required()` also drops a default the parent gave (decision D-86): a key made required in a group is missing, and reported, wherever the profile does not set it, even if the root had a fallback. Writing `CAFE_LOYALTY_KEY: e.string()` here is [AM2521](../reference/technical/error-codes.md#am2521): the key is inherited, so a new variable cannot replace it. To share a declaration between files, `defineEnv({...}).extend((parent) => ({...}))` makes a schema from another, and `EnvOf<typeof schema>` is the type of its values.
+`.required()` also drops a default the parent gave: a key made required in a group is missing, and reported, wherever the profile does not set it, even if the root had a fallback. Writing `CAFE_LOYALTY_KEY: e.string()` here is [AM2521](../reference/technical/error-codes.md#am2521): the key is inherited, so a new variable cannot replace it. To share a declaration between files, `defineEnv({...}).extend((parent) => ({...}))` makes a schema from another, and `EnvOf<typeof schema>` is the type of its values.
 
 A group's `env` is a function of the parent's keys, or a schema built from the parent's with `parentEnv.extend(...)`. A `defineEnv({...})` of its own is neither: it would drop every inherited key. Loading it is [AM2521](../reference/technical/error-codes.md#am2521) (`env on "loyalty" was not extended from its parent's schema`), and the compiler says the same before you run anything:
 

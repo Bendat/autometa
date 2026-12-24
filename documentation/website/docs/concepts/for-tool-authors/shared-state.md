@@ -116,7 +116,7 @@ const stepScope = sharedState<{ getStore(): unknown }>("@autometa/executor/step-
 
 A brand is a registered symbol used as a property of a value (a node, a pack, a table spec), so that a second copy of a package recognises a value the first made. It carries its payload with it and shares nothing, so it needs no version. Its key has the same shape, `@autometa/<package>/<kebab-name>`, and when what it carries changes so that an older copy cannot read it, the brand gets a new name with a number (`@autometa/suite-tree/node@2`): an older copy then meets a value it does not recognise, and refuses it with the error it already has for "this is not a node".
 
-Every brand's key is written in place, in the package that owns it, as `Symbol.for("@autometa/<package>/<kebab-name>")`, and `scripts/seams.spec.ts` checks it. Nine brands took that shape in the D-114 rename, and they are the only ones that changed name:
+Every brand's key is written in place, in the package that owns it, as `Symbol.for("@autometa/<package>/<kebab-name>")`, and `scripts/seams.spec.ts` checks it. Nine brands took that shape when brand keys took this shape, and they are the only ones that changed name:
 
 | Brand | Key |
 | --- | --- |

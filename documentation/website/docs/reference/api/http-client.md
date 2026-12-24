@@ -1419,7 +1419,7 @@ export function createAxiosTransport(
         data: request.rawBody ? rawBytes(request.data) : request.data,
         validateStatus: () => true,
         // The body as bytes: axios would otherwise guess at JSON itself, turning a text `123` into a number. The client
-        // reads the bytes by the response's `Content-Type` (D-163).
+        // reads the bytes by the response's `Content-Type`.
         responseType: "arraybuffer",
         ...restOptions,
       };

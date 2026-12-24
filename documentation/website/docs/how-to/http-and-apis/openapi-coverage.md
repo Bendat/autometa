@@ -187,7 +187,7 @@ The report reads the document and counts nothing itself. See [The Coverage tab](
 
 **Operation states.** `full`: called, and every declared status seen. `partial`: called, some declared status not seen. `not-hit`: never called.
 
-**Measures.** *Operations* is the operations called over the operations in the spec. *Statuses* is the declared status conditions seen over the declared status conditions. They are reported on their own lines: there is no blended score. *Exercised*, not verified: a call counts whether or not a step checked the answer (design 7.3).
+**Measures.** *Operations* is the operations called over the operations in the spec. *Statuses* is the declared status conditions seen over the declared status conditions. They are reported on their own lines: there is no blended score. *Exercised*, not verified: a call counts whether or not a step checked the answer.
 
 **Findings.**
 
