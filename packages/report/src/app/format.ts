@@ -99,13 +99,19 @@ const TYPE_NAMES: Record<string, string> = {
   "application/octet-stream": "File",
 };
 
+const LOG_TYPE = "text/x.cucumber.log+plain";
+
+/** Whether an attachment is an entry of a log: what `log()` wrote, or what was captured from the console. */
+export const isLogType = (mediaType: string): boolean =>
+  mediaType.split(";")[0]?.trim().toLowerCase() === LOG_TYPE;
+
 /**
  * What an attachment's media type is called: "Log" for a log entry, "Console" when its source is the console, else a
  * name for the type. The media type itself is shown on hover.
  */
 export function logLabel(mediaType: string): string {
   const [base = "", ...parameters] = mediaType.split(";").map((part) => part.trim().toLowerCase());
-  if (base === "text/x.cucumber.log+plain") {
+  if (base === LOG_TYPE) {
     return parameters.includes("source=console") ? "Console" : "Log";
   }
   const known = TYPE_NAMES[base];
