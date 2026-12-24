@@ -292,6 +292,8 @@ During the load, an HTTP client your suite creates without a transport sends wit
 
 The generator measures itself too. If its event loop was held up for 50 ms or more (p99) for five seconds in a row, the latencies it measured include its own queueing, and the summary says so in one line: the load generator may be the bottleneck. Run fewer virtual users, and check before reading the figures as the target's.
 
+With workers, the main process measures itself apart from them. It runs no iteration, so its own delay never reaches the latencies; when it fell behind merging the workers' figures, the summary and the report's Run details say that instead: the live line and the stop checks may lag, and the figures themselves still hold.
+
 ## Read it in the report
 
 The Messages stream of a load builds into the same HTML [report](../../reference/technical/report.md) as a functional run, with a **Load** tab beside the others:
