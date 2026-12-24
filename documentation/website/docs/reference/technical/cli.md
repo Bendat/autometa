@@ -1527,7 +1527,7 @@ An override that does not fit the model is a usage error with exit code 2: `--ra
 | Code | When |
 | --- | --- |
 | `0` | The load ran its course. |
-| `1` | A scenario failed its untimed run, a feature could not be loaded, or a worker ended before its share was done while every threshold held ([AM3608](./error-codes.md#am3608)). |
+| `1` | A scenario failed its untimed run, a feature could not be loaded, or, while every threshold held, the load did not run its course: a worker ended before its share was done ([AM3608](./error-codes.md#am3608)), or a closed model that counts iterations reached `perf.limits.duration`. |
 | `2` | A usage error, AM3601 to AM3607, or AM3610. |
 | `8` | A threshold failed: the load ran, and a bound on it was not met. With none declared, the run's error rate must stay below 1%. |
 | `130` | Stopped with Ctrl-C: no iteration starts after it, those running end, and the figures so far are printed. |

@@ -245,5 +245,6 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
     ...(arrivals ? { arrivals } : {}),
     ...(generator ? { generator } : {}),
     groups: spans,
+    ...(done.some((each) => each.cutAtLimit) ? { cutAtLimit: true as const } : {}),
   };
 }

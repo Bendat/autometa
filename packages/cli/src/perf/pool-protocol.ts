@@ -49,6 +49,8 @@ export interface LoadWorkerInit {
   /** The worker's share of each group it carries any of; present for a load with groups, and then maybe empty. */
   readonly loadGroups?: readonly LoadWorkerGroup[];
   readonly offsetMs: number;
+  /** The ceiling on the load's length (PF36), for a share with no length of its own. */
+  readonly limitMs?: number;
   readonly seed: number;
   readonly warmUpMs: number;
 }
@@ -59,8 +61,10 @@ export interface LoadWorkerDone {
   readonly iterations: number;
   readonly arrivals?: OpenModelSummary;
   readonly generator?: GeneratorSummary;
-  /** For a load with groups: when this worker measured each it carries. */
+  /** When this worker measured each group it carries. */
   readonly groups?: readonly GroupSpan[];
+  /** The duration ceiling stopped this worker's share (PF36). */
+  readonly cutAtLimit?: true;
 }
 
 export type LoadMainMessage =

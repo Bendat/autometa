@@ -18,6 +18,7 @@ import {
   type StepRun,
 } from "./__tests__/load-summary.js";
 import { openReport } from "./__tests__/open.js";
+import { verdictOf } from "./app/load-summary.js";
 import type { ReportDocument } from "./__tests__/open.js";
 import { gateOf } from "./app/load-summary.js";
 import { LOAD_SUMMARY_MEDIA_TYPE } from "./app/media-types.js";
@@ -1008,5 +1009,25 @@ describe("a load's run details and planned end, by its groups (D-220)", () => {
     expect(card).toContain("planned 6m");
     expect(text(document)).toContain("at 5m 30s of 6m");
     expect(text(document)).not.toContain("of 5m");
+  });
+});
+
+describe("a load the duration limit stopped (PF36)", () => {
+  const limited = (): LoadSummaryRecord =>
+    cafeLoad({ stopped: true, stoppedBy: { limit: "duration", durationMs: 900_000 }, wallMs: 885_000, thresholds: [] });
+
+  it("is a stop, red, that says which limit and that not every iteration ran", async () => {
+    expect(verdictOf(limited())).toMatchObject({
+      tone: "fail",
+      label: "Stopped early",
+      headline: "The duration limit, 15m, stopped the load before every iteration ran.",
+    });
+    const document = await open(limited());
+    const card = section(document, "Stopped at the duration limit")?.textContent ?? "";
+    expect(card).toContain("perf.limits.duration");
+    expect(card).toContain("covers what ran: 14m 45s, 200 iterations.");
+    expect(section(document, "Stopped by stopOnFail")).toBeUndefined();
+    await press(document, "Run details");
+    expect(section(document, "Run details")?.textContent).toContain("StoppedYes, at the duration limit");
   });
 });

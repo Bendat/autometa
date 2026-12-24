@@ -585,9 +585,15 @@ export function overText(outcome: LoadThresholdOutcome): string | undefined {
 type Stop = NonNullable<LoadSummaryRecord["stoppedBy"]>;
 
 /** The `stopOnFail` threshold that stopped the load, when one did. */
-export const thresholdStop = (record: LoadSummaryRecord): Exclude<Stop, { worker: number }> | undefined => {
+export const thresholdStop = (record: LoadSummaryRecord): Exclude<Stop, { worker: number } | { limit: string }> | undefined => {
   const by = record.stoppedBy;
-  return by !== undefined && !("worker" in by) ? by : undefined;
+  return by !== undefined && !("worker" in by) && !("limit" in by) ? by : undefined;
+};
+
+/** The duration limit that stopped the load before every iteration ran (PF36), when it did. */
+export const limitStop = (record: LoadSummaryRecord): Extract<Stop, { limit: string }> | undefined => {
+  const by = record.stoppedBy;
+  return by !== undefined && "limit" in by ? by : undefined;
 };
 
 /** The worker that ended before its share was done and so stopped the load (D-214), when one did. */
@@ -645,6 +651,11 @@ export function verdictOf(record: LoadSummaryRecord): Verdict {
   const lost = workerStop(record);
   if (lost) {
     return verdict("fail", "Stopped early", `Worker ${lost.worker} ended before its share was done, which stopped the load at ${at}.`);
+  }
+  const limit = limitStop(record);
+  if (limit) {
+    const after = `The duration limit, ${duration(limit.durationMs)}, stopped the load before every iteration ran.`;
+    return verdict("fail", "Stopped early", after);
   }
   const by = thresholdStop(record);
   if (by) {

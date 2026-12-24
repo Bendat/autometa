@@ -651,4 +651,37 @@ export default defineConfig({
       for (const each of record.scenarios) expect(each).toMatchObject({ group: "cafe", share: 0.5 });
     });
   });
+
+  describe("the duration ceiling on a load that counts iterations (PF36)", () => {
+    const feature = `Feature: The café under load
+
+  @perf
+  Scenario: Read the menu
+    When I read the menu
+`;
+    const stoppedLine =
+      "The load reached its duration limit, 1s (environments.load.perf.limits.duration), so not every iteration ran.";
+    const counted = `{ kind: "closed", vus: 2, iterations: 100000, pacing: "20ms" }`;
+
+    for (const [shape, perfBlock, workers] of [
+      ["with one model, in one process", `model: ${counted}`, 1],
+      ["in a group, over two workers", `groups: { cafe: { select: "@perf", model: ${counted} } }`, 2],
+    ] as const) {
+      it(`stops it at the limit, ${shape}, and records why`, { timeout: 120_000 }, async () => {
+        project(feature, `{ targets: [process.env.PERF_TEST_CAFE as string], limits: { duration: "1s" }, ${perfBlock} }`);
+        const { exitCode } = await perf({ workers, formats: ["json:reports/load.json"] });
+        // It did not run its course, and no threshold failed: as for a lost worker.
+        expect(exitCode).toBe(1);
+        expect(lines).toContain(stoppedLine);
+        expect(lines).toContain("The load was stopped before it ran its course: these figures cover what ran.");
+        const record = JSON.parse(readFileSync(join(dir, "reports/load.json"), "utf8")) as LoadSummaryRecord;
+        expect(validateRecord(LOAD_SUMMARY_SCHEMA, record)).toEqual([]);
+        expect(record.stoppedBy).toEqual({ limit: "duration", durationMs: 1000 });
+        expect(record.stopped).toBe(true);
+        expect(record.iterations).toBeGreaterThan(0);
+        expect(record.iterations).toBeLessThan(200);
+        expect(record.wallMs).toBeLessThan(10_000);
+      });
+    }
+  });
 });

@@ -162,6 +162,8 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
   // The one model of a load without groups; a load with them never reads it.
   const model = models[0] as LoadModel;
   const warmUpMs = single?.warmUpMs ?? 0;
+  // PF36: what the model asks was checked above; a load with no length of its own is stopped there as it runs.
+  const limitMs = (plan ?? (single as NonNullable<typeof single>)).limits.durationMs;
   const users = models.reduce((sum, each) => sum + mostWorkers(each), 0);
   const seed = options.seed ?? DEFAULT_SEED;
   const workers = options.workers ?? perf.workers ?? 1;
@@ -336,6 +338,7 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
       mix,
       ...(groups ? { groups } : { model, warmUpMs }),
       seed,
+      limitMs,
       signal: stop.signal,
       definitionOf: stepDefinitionsOf(registered.plans),
       ...(watch ? { watch } : {}),
@@ -357,6 +360,7 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
                   ...(registered.bundle ? { bundle: registered.bundle } : {}),
                   mix: mix.map(({ scenario, weight }) => ({ scenario: loadScenarioId(scenario), weight })),
                   warmUpMs,
+                  limitMs,
                 },
                 ...(groups
                   ? {
@@ -408,11 +412,24 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
       write("");
       write(`A threshold stopped the load: ${describeResult(stoppedBy.result)}, failing for ${formatDuration(stoppedBy.failingMs)}.`);
     }
+    // Named only when nothing else stopped the load first.
+    const limited = outcome.cutAtLimit === true && lostWorker === undefined && stoppedBy === undefined;
+    if (limited) {
+      write("");
+      write(
+        `The load reached its duration limit, ${formatDuration(limitMs)} (environments.${environment}.perf.limits.duration), ` +
+          "so not every iteration ran."
+      );
+    }
     const results = evaluateThresholds(perf.thresholds, outcome);
     write("");
     for (const line of thresholdLines(results)) write(line);
     const passed =
-      stoppedBy === undefined && lostWorker === undefined && !interrupt.signal.aborted && results.every((result) => result.passed);
+      stoppedBy === undefined &&
+      lostWorker === undefined &&
+      !limited &&
+      !interrupt.signal.aborted &&
+      results.every((result) => result.passed);
     if (outputs.json.length > 0 || stream) {
       const record = loadSummaryOf({
         environment,
@@ -433,6 +450,8 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
           ? { stoppedBy: { worker: lostWorker.worker, error: redact(lostWorker.error.message) } }
           : stoppedBy
           ? { stoppedBy }
+          : limited
+          ? { stoppedBy: { limit: "duration" as const, durationMs: limitMs } }
           : {}),
       });
       // Redacted at write time, as every record is: a step's text or an error message may carry a secret.
@@ -451,8 +470,9 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
       return { exitCode: INTERRUPTED_EXIT_CODE };
     }
     const thresholdsHeld = results.every((result) => result.passed);
-    if (lostWorker !== undefined) {
-      // A lost worker fails the load; a threshold that failed as well says more, and gives its own code.
+    if (lostWorker !== undefined || limited) {
+      // A load that did not run its course, for a lost worker or a ceiling, fails; a threshold that failed as well
+      // says more, and gives its own code.
       return { exitCode: thresholdsHeld ? LOAD_FAILED_EXIT_CODE : THRESHOLDS_FAILED_EXIT_CODE };
     }
     return { exitCode: stoppedBy === undefined && thresholdsHeld ? 0 : THRESHOLDS_FAILED_EXIT_CODE };

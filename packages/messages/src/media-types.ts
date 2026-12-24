@@ -323,7 +323,9 @@ export type LoadStop =
   /** A `stopOnFail` threshold, and how long it had been failing. */
   | (Omit<LoadThresholdOutcome, "measured" | "passed" | "stopOnFail"> & { readonly failingMs: number })
   /** A worker process that ended before its share was done (AM3608), and what it said, redacted. */
-  | { readonly worker: number; readonly error: string };
+  | { readonly worker: number; readonly error: string }
+  /** The environment's ceiling on a load's length (`perf.limits.duration`), in ms, reached before every iteration ran. */
+  | { readonly limit: "duration"; readonly durationMs: number };
 
 /**
  * A group of a load: scenarios with a model of their own, run beside the other groups. A load declared with one
@@ -449,7 +451,7 @@ export interface LoadSummaryRecord {
     readonly overloaded: boolean;
     readonly cpuMs: number;
   };
-  /** What stopped the load: a `stopOnFail` threshold, or a worker that ended early. */
+  /** What stopped the load: a `stopOnFail` threshold, a worker that ended early, or the duration limit. */
   readonly stoppedBy?: LoadStop;
 }
 

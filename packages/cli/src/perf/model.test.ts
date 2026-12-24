@@ -113,4 +113,12 @@ describe("the load's model", () => {
       })
     ).toBe("open: 0 → 40/s over 30s, 40/s for 1m, on up to 50 virtual users");
   });
+
+  it("refuses a warm-up longer than the limit, whatever the model's length (PF36)", () => {
+    const counted = { kind: "closed", vus: 1, iterations: 5 } as const;
+    expect(() => resolveLoadModel({ model: counted, warmUp: "2m", limits: { duration: "1m" } })).toThrow(
+      /2m of warm-up, above its limit of 1m/u
+    );
+    expect(() => resolveLoadModel({ model: counted, warmUp: "30s", limits: { duration: "1m" } })).not.toThrow();
+  });
 });

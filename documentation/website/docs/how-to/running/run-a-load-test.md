@@ -69,6 +69,12 @@ A stage moves the rate from the target before it (0 for the first) to its own, s
 
 The load must keep within its `limits`: 100 virtual users, 200 arrivals a second and 15 minutes unless the environment raises them. A load above a limit does not start ([AM3602](../../reference/technical/error-codes.md#am3602)).
 
+A closed model that counts `iterations`, with no `duration`, has no length to check before it runs. It is stopped at the duration limit instead: no iteration starts after it, those running finish, and the figures so far are printed and recorded with a line that says so. Since it did not run its course, the command exits with `1`, or `8` when a threshold failed. Raise the limit, or ask for fewer iterations.
+
+```text
+The load reached its duration limit, 15m (environments.load.perf.limits.duration), so not every iteration ran.
+```
+
 To run several models side by side, each on its own scenarios, declare [groups](#give-groups-of-scenarios-a-model-each) in place of `model`.
 
 All the keys are in the [configuration reference](../../reference/technical/configuration.md#perf).
@@ -379,7 +385,7 @@ Dry run: nothing was sent.
 - **Each scenario of the load is in one group.** A scenario that two groups select, one that no group selects, and a group that selects none are refused before anything is sent ([AM3610](../../reference/technical/error-codes.md#am3610)). Narrowing the load with `-t` or a path can leave a group with nothing to run, which is refused too.
 - **A weight is a share of its group.** `@perf:weight=3` makes a scenario three times as likely as another of its group. It moves nothing between groups.
 - **The clock is the load's.** It starts after the untimed smoke run. A group waits until its `startAt`, runs its `warmUp` (or `perf.warmUp`) of its model unmeasured, then starts its measured schedule: the feed above puts load on the target from 0:45 and is measured from 1:00. The load ends when its last group ends.
-- **The limits are of all of them at once.** The users and arrivals of the groups running at the same moment are added, warm-ups included, and a load whose peak is above a limit names the moment it would get there. Duration is up to the end of the last group.
+- **The limits are of all of them at once.** The users and arrivals of the groups running at the same moment are added, warm-ups included, and a load whose peak is above a limit names the moment it would get there. Duration is up to the end of the last group, and a group that only counts iterations is stopped there.
 - **The mix of a group does not move with the others.** Each picks its own sequence from the seed and its name, so changing one group leaves another's sequence as it was.
 - **`--vus`, `--rate`, `--duration` and `--iterations` are refused**, since they set one model. Change the group's model in the config.
 
@@ -447,7 +453,7 @@ A load cannot have more workers than virtual users, those of every group togethe
 | Code | When |
 | --- | --- |
 | 0 | The load ran its course and met its thresholds. |
-| 1 | A scenario failed its untimed run, or a feature could not be loaded: the load did not start. |
+| 1 | A scenario failed its untimed run, or a feature could not be loaded: the load did not start. Or the load did not run its course, and no threshold failed: a worker ended early, or the duration limit stopped it. |
 | 2 | The command could not run as asked: no `perf` in the environment ([AM3603](../../reference/technical/error-codes.md#am3603)), nothing tagged ([AM3605](../../reference/technical/error-codes.md#am3605)), a limit ([AM3602](../../reference/technical/error-codes.md#am3602)), a threshold on something the load has not ([AM3606](../../reference/technical/error-codes.md#am3606)), a scenario no group or two groups select ([AM3610](../../reference/technical/error-codes.md#am3610)), or a request outside the targets ([AM3601](../../reference/technical/error-codes.md#am3601)). |
 | 8 | A threshold failed. |
 | 130 | Stopped with Ctrl-C. The figures so far are printed. |

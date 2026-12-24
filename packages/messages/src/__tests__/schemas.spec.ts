@@ -231,6 +231,13 @@ describe("record schemas", () => {
     );
   });
 
+  it("accepts a load the duration limit stopped", () => {
+    const schema = RECORD_SCHEMAS[LOAD_SUMMARY_MEDIA_TYPE]!;
+    const record: LoadSummaryRecord = { ...LOAD_SUMMARY, stopped: true, stoppedBy: { limit: "duration", durationMs: 900_000 } };
+    expect(validateRecord(schema, JSON.parse(loadSummaryAttachment(record).body))).toEqual([]);
+    expect(validateRecord(schema, { ...record, stoppedBy: { limit: "rate", durationMs: 1 } })).not.toEqual([]);
+  });
+
   it("requires the groups of a load, one at least, and each scenario's", () => {
     const schema = RECORD_SCHEMAS[LOAD_SUMMARY_MEDIA_TYPE]!;
     const { groups: _groups, ...without } = LOAD_SUMMARY;

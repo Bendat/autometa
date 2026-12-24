@@ -398,6 +398,11 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
           required: ["worker", "error"],
           properties: { worker: { type: "integer", minimum: 1 }, error: { type: "string" } },
         },
+        {
+          type: "object",
+          required: ["limit", "durationMs"],
+          properties: { limit: { const: "duration" }, durationMs: { type: "number", minimum: 0 } },
+        },
       ],
     },
   },

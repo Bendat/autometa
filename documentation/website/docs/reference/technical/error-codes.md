@@ -4512,7 +4512,7 @@ AM3601: A request went to https://payments.example.test, which the "load" enviro
 
 **Status:** emitted. **Severity:** error. **Exit code:** 2.
 
-**Meaning.** The load asks for more virtual users, a higher rate or a longer run than its limits allow, so it does not start. The limits are the environment's `perf.limits`, or 100 virtual users, 200 arrivals a second and 15 minutes when it sets none. The check is on the model as it will run, after `--vus`, `--rate`, `--duration` and `--iterations`.
+**Meaning.** The load asks for more virtual users, a higher rate or a longer run than its limits allow, so it does not start. The limits are the environment's `perf.limits`, or 100 virtual users, 200 arrivals a second and 15 minutes when it sets none. The check is on the model as it will run, after `--vus`, `--rate`, `--duration` and `--iterations`. A closed model that only counts iterations has no length to check, beyond its warm-up: it starts, and is stopped at the duration limit, which is not this error.
 
 **Emitted by.** `@autometa/cli` (`packages/cli/src/perf/model.ts`).
 

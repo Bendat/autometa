@@ -123,6 +123,12 @@ describe("the load-summary record", () => {
     expect(lost.workers).toBe(2);
     expect(lost.stoppedBy).toEqual({ worker: 2, error: "out of memory" });
   });
+
+  it("says the duration limit stopped it", () => {
+    const limited = loadSummaryOf({ ...input, stoppedBy: { limit: "duration", durationMs: 900_000 } });
+    expect(limited.stoppedBy).toEqual({ limit: "duration", durationMs: 900_000 });
+    expect(validateRecord(LOAD_SUMMARY_SCHEMA, JSON.parse(JSON.stringify(limited)))).toEqual([]);
+  });
 });
 
 describe("a step in the record (D-216, D-217)", () => {

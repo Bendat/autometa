@@ -54,6 +54,11 @@ export interface RunLoadOptions {
    * from its own start, picking from its own stream (the seed and its name). A worker's share may hold none.
    */
   readonly groups?: readonly RunGroup[];
+  /**
+   * The ceiling on the load's length (PF36), from its start, warm-ups included. A model that says its length was
+   * checked against it before the load; a closed one that only counts iterations has none, so it is stopped here.
+   */
+  readonly limitMs?: number;
   readonly seed?: number;
   /** How long the model runs unmeasured after the smoke gate, so pools and caches are warm (PF9, `perf.warmUp`). */
   readonly warmUpMs?: number;
@@ -114,6 +119,8 @@ export type LoadOutcome =
       readonly generator?: GeneratorSummary;
       /** When each group was measured; a load with one model is one group, named `default`. */
       readonly groups: readonly GroupSpan[];
+      /** The duration ceiling kept iterations from starting: the load was stopped there (PF36). */
+      readonly cutAtLimit?: true;
     };
 
 const realClock: DriverClock = {
@@ -209,7 +216,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
     if (options.drive) {
       options.onPhase?.("load");
       const driven = await options.drive();
-      return { kind: "ran", ...driven, seed, stopped: signal?.aborted === true };
+      return { kind: "ran", ...driven, seed, stopped: signal?.aborted === true || driven.cutAtLimit === true };
     }
 
     // The load's clock (PF48): every group's start is counted from here.
@@ -219,6 +226,12 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
     // What has gone to onWindow already.
     let sent = 0;
     let arrivals: OpenModelSummary | undefined;
+    let cutAtLimit = false;
+    /** The ceiling of a plan with no length of its own, for the driver to stop it at. */
+    const ceilingOf = (model: LoadModel): { until?: number; onCut?: () => void } =>
+      options.limitMs !== undefined && model.kind === "closed" && model.durationMs === undefined
+        ? { until: loadStart + options.limitMs, onCut: () => (cutAtLimit = true) }
+        : {};
     let finished = false;
     let wake: () => void = () => undefined;
     const done = new Promise<void>((resolve) => {
@@ -324,7 +337,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
         },
       };
       if (plan.model.kind === "closed") {
-        await runClosed({ ...driver, ...plan.model });
+        await runClosed({ ...driver, ...plan.model, ...ceilingOf(plan.model) });
       } else {
         const ran = await runOpen({ ...driver, ...plan.model });
         arrivals = { arrived: (arrivals?.arrived ?? 0) + ran.arrived, dropped: (arrivals?.dropped ?? 0) + ran.dropped };
@@ -351,7 +364,8 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       iterations: iterations - sent,
       ...(arrivals ? { arrivals } : {}),
       seed,
-      stopped: signal?.aborted === true,
+      stopped: signal?.aborted === true || cutAtLimit,
+      ...(cutAtLimit ? { cutAtLimit: true as const } : {}),
       ...(health ? { generator: health.summary() } : {}),
       groups: plans.map(spanOf),
     };

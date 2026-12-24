@@ -162,3 +162,54 @@ describe("the schedule of a load with groups (PF48)", () => {
     expect(log.filter((each) => each.timed)[0]?.at).toBe(300);
   });
 });
+
+describe("the duration ceiling on a load that counts iterations (PF36)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const mix = [{ scenario: scenario("search"), weight: 1 }];
+  const counted = { kind: "closed", vus: 2, iterations: 1000 } as const;
+
+  it("starts no iteration at or after the limit, and keeps what ran", async () => {
+    const log: Ran[] = [];
+    const outcome = await run({ mix, model: counted, limitMs: 100 }, log);
+    expect(outcome).toMatchObject({ cutAtLimit: true, stopped: true, iterations: 20, wallMs: 100 });
+    expect(iterationsOf(outcome, "search")).toBe(20);
+    expect(Math.max(...log.map((each) => each.at))).toBe(90);
+  });
+
+  it("counts the warm-up toward the limit", async () => {
+    const log: Ran[] = [];
+    const outcome = await run({ mix, model: counted, warmUpMs: 50, limitMs: 100 }, log);
+    expect(outcome).toMatchObject({ cutAtLimit: true, iterations: 10, wallMs: 50 });
+  });
+
+  it("does not wait for a paced slot past the limit", async () => {
+    const log: Ran[] = [];
+    const outcome = await run({ mix, model: { ...counted, pacingMs: 60_000 }, limitMs: 100 }, log);
+    expect(outcome).toMatchObject({ cutAtLimit: true, iterations: 2, wallMs: 10 });
+  });
+
+  it("says nothing of a load that ran its iterations, or that has a length of its own", async () => {
+    const inTime = await run({ mix, model: { kind: "closed", vus: 1, iterations: 3 }, limitMs: 100 }, []);
+    expect(inTime).toMatchObject({ iterations: 3, stopped: false });
+    expect(inTime).not.toHaveProperty("cutAtLimit");
+    // Its own duration ends it at the limit: that is the load running its course.
+    const timed = await run({ mix, model: { kind: "closed", vus: 1, durationMs: 100, iterations: 1000 }, limitMs: 100 }, []);
+    expect(timed).toMatchObject({ iterations: 10, stopped: false });
+    expect(timed).not.toHaveProperty("cutAtLimit");
+  });
+
+  it("stops a group that counts iterations at the limit, and lets the others run their course", async () => {
+    const counting: RunGroup = { ...steady, name: "counting", model: counted, mix: [{ scenario: scenario("feed"), weight: 1 }] };
+    const outcome = await run({ groups: [{ ...steady, model: { kind: "closed", vus: 1, durationMs: 150, pacingMs: 50 } }, counting], limitMs: 200 }, []);
+    expect(outcome).toMatchObject({ cutAtLimit: true, stopped: true });
+    expect([iterationsOf(outcome, "search"), iterationsOf(outcome, "feed")]).toEqual([3, 40]);
+    expect(outcome.groups.map((group) => group.endMs)).toEqual([150, 200]);
+  });
+});

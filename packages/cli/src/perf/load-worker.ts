@@ -111,6 +111,7 @@ export function runLoadWorker(channel: LoadWorkerChannel): void {
         load,
         ...(loadGroups ? { groups: loadGroups } : { mix, ...(init.model ? { model: init.model } : {}), warmUpMs: init.warmUpMs, offsetMs: init.offsetMs }),
         seed: init.seed,
+        ...(init.limitMs !== undefined ? { limitMs: init.limitMs } : {}),
         smoke: false,
         signal: stop.signal,
         definitionOf: stepDefinitionsOf(registered.plans),
@@ -128,7 +129,8 @@ export function runLoadWorker(channel: LoadWorkerChannel): void {
               iterations: outcome.iterations,
               ...(outcome.arrivals ? { arrivals: outcome.arrivals } : {}),
               ...(outcome.generator ? { generator: outcome.generator } : {}),
-              ...(outcome.groups ? { groups: outcome.groups } : {}),
+              groups: outcome.groups,
+              ...(outcome.cutAtLimit ? { cutAtLimit: true } : {}),
             },
           },
           resolve

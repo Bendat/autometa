@@ -31,8 +31,11 @@ export interface LoadSummaryInput {
    * spans are the outcome's. A scenario's share is of its group's weights.
    */
   readonly groups: readonly RecordedGroup[];
-  /** What stopped the load: a `stopOnFail` threshold, or a worker that ended early (its error's message). */
-  readonly stoppedBy?: StoppingThreshold | { readonly worker: number; readonly error: string };
+  /** What stopped the load: a `stopOnFail` threshold, a worker that ended early (its error's message), or a ceiling. */
+  readonly stoppedBy?:
+    | StoppingThreshold
+    | { readonly worker: number; readonly error: string }
+    | { readonly limit: "duration"; readonly durationMs: number };
 }
 
 const modelOf = (model: LoadModel): LoadSummaryModel =>
@@ -273,6 +276,8 @@ export function loadSummaryOf(input: LoadSummaryInput): LoadSummaryRecord {
     ...(outcome.generator ? { generator: { ...outcome.generator } } : {}),
     ...(stoppedBy && "worker" in stoppedBy
       ? { stoppedBy: { worker: stoppedBy.worker, error: stoppedBy.error } }
+      : stoppedBy && "limit" in stoppedBy
+      ? { stoppedBy: { limit: stoppedBy.limit, durationMs: stoppedBy.durationMs } }
       : stoppedBy
       ? {
           stoppedBy: {

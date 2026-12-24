@@ -23,6 +23,7 @@ import {
   groupNamesOf,
   iterationBreakdown,
   leadOf,
+  limitStop,
   loadSummaryOf,
   MEASURES,
   measuredOf,
@@ -366,6 +367,21 @@ function StoppedCard({ record }: { record: LoadSummaryRecord }) {
           Worker {lost.worker} of {record.workers} ended before its share was done, so the others were stopped.
         </p>
         <pre class="err">{lost.error}</pre>
+        <p class="note">
+          Every figure on this page covers what ran: {ran}, {plural(record.iterations, "iteration")}.
+        </p>
+      </section>
+    );
+  }
+  const limit = limitStop(record);
+  if (limit) {
+    return (
+      <section class="sheet ld-lead" aria-label="Stopped at the duration limit">
+        <h2 class="ld-eyebrow t-failed">Stopped at the duration limit</h2>
+        <p>
+          The load reached its limit of {duration(limit.durationMs)} (<code>perf.limits.duration</code>) before every
+          iteration ran, so no more were started.
+        </p>
         <p class="note">
           Every figure on this page covers what ran: {ran}, {plural(record.iterations, "iteration")}.
         </p>
@@ -1210,7 +1226,15 @@ function Details({ record }: { record: LoadSummaryRecord }) {
   const lost = workerStop(record);
   rows.push([
     "Stopped",
-    lost ? `Yes, worker ${lost.worker} ended` : record.stoppedBy ? "Yes, by stopOnFail" : record.stopped ? "Yes, early" : "No",
+    lost
+      ? `Yes, worker ${lost.worker} ended`
+      : limitStop(record)
+      ? "Yes, at the duration limit"
+      : record.stoppedBy
+      ? "Yes, by stopOnFail"
+      : record.stopped
+      ? "Yes, early"
+      : "No",
   ]);
   if (record.workers > 1) rows.push(["Workers", String(record.workers)]);
   if (record.generator) {

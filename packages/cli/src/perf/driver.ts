@@ -48,6 +48,13 @@ export interface ClosedModelOptions<T, R> extends DriverOptions<T, R> {
   readonly durationMs?: number;
   /** A virtual user's iteration n is due at `n × pacingMs`. Without it, an iteration is due when the one before ends. */
   readonly pacingMs?: number;
+  /**
+   * A ceiling, as a time of the driver's clock: no iteration starts at or after it, and no virtual user waits for a
+   * slot that would. For a model with no length of its own.
+   */
+  readonly until?: number;
+  /** Called when `until` kept an iteration from starting. */
+  readonly onCut?: () => void;
 }
 
 export interface OpenModelOptions<T, R> extends DriverOptions<T, R> {
@@ -106,6 +113,11 @@ export async function runClosed<T, R>(options: ClosedModelOptions<T, R>): Promis
   const user = async (vu: number): Promise<void> => {
     for (let n = 0; options.iterations === undefined || n < options.iterations; n += 1) {
       const paced = options.pacingMs === undefined ? undefined : n * options.pacingMs;
+      // The ceiling is looked at before a paced wait, so none outlasts it.
+      if (options.until !== undefined && !options.signal?.aborted && Math.max(clock.now(), origin + (paced ?? 0)) >= options.until) {
+        options.onCut?.();
+        return;
+      }
       if (paced !== undefined && paced > elapsed()) {
         // eslint-disable-next-line no-await-in-loop -- a VU waits for its next slot
         await clock.sleep(paced - elapsed());

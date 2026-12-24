@@ -568,7 +568,7 @@ export default defineConfig({
 | `perf.limits` | Ceilings on what the load may ask for; asking for more is a usage error until the ceiling is raised here, so a typo cannot become a flood. |
 | `perf.limits.vus` | The most virtual users. Default 100. |
 | `perf.limits.rate` | The highest arrival rate a second. Default 200. |
-| `perf.limits.duration` | The longest load. Default `"15m"`. |
+| `perf.limits.duration` | The longest load, warm-up included. Default `"15m"`. A load whose length is known to be longer does not start; a closed model that only counts `iterations` is stopped when it gets there. |
 | `perf.thresholds` | What the load must meet, grouped by what it bounds, then by metric. A failed threshold fails the run. With none declared, `run.errorRate < 1%` applies. Unset by default. |
 | `perf.thresholds.run` | Bounds on the whole run, by metric: `perf.thresholds.run.<metric>`. Unset by default. |
 | `perf.thresholds.scenarios` | Bounds on scenarios, by name, then by metric. Unset by default. |

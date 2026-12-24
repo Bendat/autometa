@@ -26,7 +26,11 @@ const groups: readonly PoolGroup[] = [
 ];
 
 /** A worker that says it is ready, and on "start" reports the spans `spansOf` gives it and ends. */
-const standIns = (spansOf: (init: LoadWorkerInit) => readonly { name: string; startMs: number; endMs: number }[], runsForMs = 0) => {
+const standIns = (
+  spansOf: (init: LoadWorkerInit) => readonly { name: string; startMs: number; endMs: number }[],
+  runsForMs = 0,
+  cut: (init: LoadWorkerInit) => boolean = () => false
+) => {
   const inits: LoadWorkerInit[] = [];
   const start = (): ChildProcess => {
     let own: LoadWorkerInit | undefined;
@@ -44,7 +48,8 @@ const standIns = (spansOf: (init: LoadWorkerInit) => readonly { name: string; st
           setTimeout(() => {
             const figures = { scenarios: [], steps: [], operations: [], errors: {}, unattributed: 0 };
             const spans = spansOf(own as LoadWorkerInit).map((span) => ({ ...span, scenarios: [] }));
-            child.emit("message", { type: "done", done: { figures, iterations: 1, groups: spans } });
+            const limited = cut(own as LoadWorkerInit) ? { cutAtLimit: true as const } : {};
+            child.emit("message", { type: "done", done: { figures, iterations: 1, groups: spans, ...limited } });
             child.exitCode = 0;
             child.emit("exit", 0);
           }, runsForMs);
@@ -130,5 +135,15 @@ describe("a load with groups over workers (PF49)", () => {
     expect(outcome.groups).toEqual([{ name: "default", scenarios: ["Search the menu"], startMs: 1002, endMs: 6002 }]);
     // Not the second the warm-up took: a rate is of what was measured, and the report's "of 5s" holds.
     expect(outcome.wallMs).toBe(5000);
+  });
+
+  it("hands every worker the duration limit, and says when one of them was stopped by it", async () => {
+    const workers = standIns(() => [], 0, (own) => own.number === 2);
+    const model = { kind: "closed" as const, vus: 2, iterations: 1000 };
+    const outcome = await runPooledLoad({ workers: 2, init: { ...init, limitMs: 1000 }, model, seed: 1, start: workers.start });
+    expect(workers.inits.map((each) => each.limitMs)).toEqual([1000, 1000]);
+    expect(outcome.cutAtLimit).toBe(true);
+    const whole = standIns(() => []);
+    expect(await runPooledLoad({ workers: 1, init, model, seed: 1, start: whole.start })).not.toHaveProperty("cutAtLimit");
   });
 });

@@ -155,8 +155,10 @@ export function resolveLoadModel(perf: PerfModelSource, overrides: ModelOverride
   // The warm-up loads the target too, so it counts toward the length.
   const warmUpMs = perf.warmUp !== undefined ? msOf(perf.warmUp) : 0;
   const length = lengthOf(model);
-  if (length !== undefined && length + warmUpMs > limits.durationMs) {
-    const asked = warmUpMs > 0 ? `${formatDuration(length + warmUpMs)} with its warm-up` : formatDuration(length);
+  // With no length of its own, a load is stopped at the limit as it runs; its warm-up alone may not pass it.
+  if ((length ?? 0) + warmUpMs > limits.durationMs) {
+    const long = formatDuration((length ?? 0) + warmUpMs);
+    const asked = warmUpMs === 0 ? long : `${long} ${length === undefined ? "of warm-up" : "with its warm-up"}`;
     refuse(asked, formatDuration(limits.durationMs), "duration");
   }
   return { model, warmUpMs, limits };
