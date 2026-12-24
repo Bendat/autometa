@@ -4,7 +4,8 @@ import { EnsureError } from "../assertion-error";
 import { EQUALITY_TESTERS, MATCHER_CALL } from "../core/constants";
 import { type MatcherContext, shouldFail } from "../core/context";
 import { capped, indent, plural, showExpected, showReceived } from "../core/describe";
-import { buildFailureMessage } from "../core/messages";
+import { buildFailureBody, buildFailureMessage } from "../core/messages";
+import { type AssertionCheckVerdict, attempt, refuse, settle } from "../core/verdict";
 import { withoutCollection } from "../soft/scope";
 import { EnsureAggregateError } from "../soft/failures";
 import { isMatcherValue } from "./asymmetric";
@@ -27,15 +28,19 @@ export type CollectionMatcherName =
   | "toHaveUniqueItems"
   | "toBeEmpty";
 
-function requireArray<T>(ctx: MatcherContext<T>, matcher: CollectionMatcherName): readonly unknown[] {
-  if (!Array.isArray(ctx.value)) {
-    ctx.fail(matcher, {
-      message: buildFailureMessage(matcher, "Expected value to be an array", { actual: ctx.value }),
-      actual: ctx.value,
+function arrayValue(matcher: CollectionMatcherName, value: unknown): readonly unknown[] {
+  if (!Array.isArray(value)) {
+    refuse(matcher, {
+      message: buildFailureMessage(matcher, "Expected value to be an array", { actual: value }),
+      actual: value,
       expected: "array",
     });
   }
-  return denseCopy(ctx.value);
+  return denseCopy(value as readonly unknown[]);
+}
+
+function requireArray<T>(ctx: MatcherContext<T>, matcher: CollectionMatcherName): readonly unknown[] {
+  return attempt(ctx, () => arrayValue(matcher, ctx.value));
 }
 
 /**
@@ -47,13 +52,9 @@ function denseCopy(array: readonly unknown[]): readonly unknown[] {
   return Array.from(array);
 }
 
-function requireArrayArgument<T>(
-  ctx: MatcherContext<T>,
-  matcher: CollectionMatcherName,
-  expected: unknown
-): readonly unknown[] {
+function arrayArgument(matcher: CollectionMatcherName, expected: unknown): readonly unknown[] {
   if (!Array.isArray(expected)) {
-    ctx.fail(matcher, {
+    refuse(matcher, {
       message: buildFailureMessage(matcher, "Expected the argument to be an array of items", {
         actual: expected,
       }),
@@ -295,67 +296,62 @@ function pairItems(
 }
 
 /** `toContainExactly(items)`: the same items, in any order, with the same duplicates. */
-export function assertToContainExactly<T>(ctx: MatcherContext<T>, expected: readonly unknown[]): void {
-  const received = requireArray(ctx, "toContainExactly");
-  expected = requireArrayArgument(ctx, "toContainExactly", expected);
+export function checkToContainExactly(actual: unknown, expectedItems: readonly unknown[]): AssertionCheckVerdict {
+  const received = arrayValue("toContainExactly", actual);
+  const expected = arrayArgument("toContainExactly", expectedItems);
   const { missing, unexpected } = pairItems(received, expected);
 
-  const pass = missing.length === 0 && unexpected.length === 0;
-  if (!shouldFail(pass, ctx.negated)) {
-    return;
-  }
-
-  if (ctx.negated) {
-    ctx.fail("toContainExactly", {
-      message: buildFailureMessage(
-        "toContainExactly",
-        "Expected the array not to contain exactly these items (in any order), but it does.",
-        { expected, actual: received }
-      ),
-      expected,
-      actual: received,
-    });
-  }
-
-  const sections: string[] = [];
-  if (missing.length > 0) {
-    const { shown, more } = capped(missing);
-    sections.push(
-      [
-        "Missing from received (expected, but not found):",
-        ...shown.map((e) => `  - ${showExpected(expected[e])}`),
-        ...(more ? [`  ${more}`] : []),
-      ].join("\n")
-    );
-  }
-  if (unexpected.length > 0) {
-    const { shown, more } = capped(unexpected);
-    sections.push(
-      [
-        "Unexpected in received (found, but not expected):",
-        ...shown.map((r) => `  + [${r}] ${showReceived(received[r])}`),
-        ...(more ? [`  ${more}`] : []),
-      ].join("\n")
-    );
-  }
-  ctx.fail("toContainExactly", {
-    message: buildFailureMessage(
-      "toContainExactly",
-      `The array does not contain exactly the expected items (order ignored): expected ${plural(expected.length, "item")}, received ${plural(received.length, "item")}.`,
-      { expected, actual: received, extra: sections }
-    ),
+  return {
+    pass: missing.length === 0 && unexpected.length === 0,
+    message: (negated) => {
+      if (negated) {
+        return buildFailureBody(
+          "Expected the array not to contain exactly these items (in any order), but it does.",
+          { expected, actual: received }
+        );
+      }
+      const sections: string[] = [];
+      if (missing.length > 0) {
+        const { shown, more } = capped(missing);
+        sections.push(
+          [
+            "Missing from received (expected, but not found):",
+            ...shown.map((e) => `  - ${showExpected(expected[e])}`),
+            ...(more ? [`  ${more}`] : []),
+          ].join("\n")
+        );
+      }
+      if (unexpected.length > 0) {
+        const { shown, more } = capped(unexpected);
+        sections.push(
+          [
+            "Unexpected in received (found, but not expected):",
+            ...shown.map((r) => `  + [${r}] ${showReceived(received[r])}`),
+            ...(more ? [`  ${more}`] : []),
+          ].join("\n")
+        );
+      }
+      return buildFailureBody(
+        `The array does not contain exactly the expected items (order ignored): expected ${plural(expected.length, "item")}, received ${plural(received.length, "item")}.`,
+        { expected, actual: received, extra: sections }
+      );
+    },
     expected,
     actual: received,
-  });
+  };
+}
+
+export function assertToContainExactly<T>(ctx: MatcherContext<T>, expected: readonly unknown[]): void {
+  settle(ctx, "toContainExactly", () => checkToContainExactly(ctx.value, expected));
 }
 
 /**
  * `toContainInOrder(items)`: the items appear in this order, not necessarily next to each other
  * (the expected items are a subsequence of the array). Other items may sit between them.
  */
-export function assertToContainInOrder<T>(ctx: MatcherContext<T>, expected: readonly unknown[]): void {
-  const received = requireArray(ctx, "toContainInOrder");
-  expected = requireArrayArgument(ctx, "toContainInOrder", expected);
+export function checkToContainInOrder(actual: unknown, expectedItems: readonly unknown[]): AssertionCheckVerdict {
+  const received = arrayValue("toContainInOrder", actual);
+  const expected = arrayArgument("toContainInOrder", expectedItems);
 
   const found: number[] = [];
   let from = 0;
@@ -376,46 +372,38 @@ export function assertToContainInOrder<T>(ctx: MatcherContext<T>, expected: read
     from = at + 1;
   }
 
-  const pass = stuck === -1;
-  if (!shouldFail(pass, ctx.negated)) {
-    return;
-  }
-
-  if (ctx.negated) {
-    ctx.fail("toContainInOrder", {
-      message: buildFailureMessage(
-        "toContainInOrder",
-        "Expected the array not to contain these items in this order, but it does.",
-        {
-          expected,
-          actual: received,
-          extra: [`They are at indexes ${found.join(", ")}.`],
-        }
-      ),
-      expected,
-      actual: received,
-    });
-  }
-
-  const item = expected[stuck];
-  const after = stuck === 0 ? undefined : (found[stuck - 1] as number);
-  const anywhere = received.findIndex((entry) => equals(entry, item, EQUALITY_TESTERS));
-  const earlier = stuck === 1 ? `Item 0 was found, at index ${found[0]}.` : `Items 0 to ${stuck - 1} were found, at indexes ${found.join(", ")}.`;
-  const where =
-    after === undefined
+  const whereStuck = (): string => {
+    const item = expected[stuck];
+    const after = stuck === 0 ? undefined : (found[stuck - 1] as number);
+    const anywhere = received.findIndex((entry) => equals(entry, item, EQUALITY_TESTERS));
+    const earlier = stuck === 1 ? `Item 0 was found, at index ${found[0]}.` : `Items 0 to ${stuck - 1} were found, at indexes ${found.join(", ")}.`;
+    return after === undefined
       ? `Expected item ${stuck} ${showExpected(item)} is not in the array.`
       : anywhere === -1
         ? `Expected item ${stuck} ${showExpected(item)} is not in the array. ${earlier}`
         : `Expected item ${stuck} ${showExpected(item)} comes after item ${stuck - 1} (at index ${after}), but it is only at index ${anywhere}, before it.`;
-  ctx.fail("toContainInOrder", {
-    message: buildFailureMessage(
-      "toContainInOrder",
-      `The array does not contain the expected items in order. ${where}`,
-      { expected, actual: received }
-    ),
+  };
+
+  return {
+    pass: stuck === -1,
+    message: (negated) =>
+      negated
+        ? buildFailureBody("Expected the array not to contain these items in this order, but it does.", {
+            expected,
+            actual: received,
+            extra: [`They are at indexes ${found.join(", ")}.`],
+          })
+        : buildFailureBody(`The array does not contain the expected items in order. ${whereStuck()}`, {
+            expected,
+            actual: received,
+          }),
     expected,
     actual: received,
-  });
+  };
+}
+
+export function assertToContainInOrder<T>(ctx: MatcherContext<T>, expected: readonly unknown[]): void {
+  settle(ctx, "toContainInOrder", () => checkToContainInOrder(ctx.value, expected));
 }
 
 // ---------------------------------------------------------------------------------------------

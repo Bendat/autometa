@@ -127,7 +127,7 @@ Feature: A regular's bill, added up wrongly
         > 30 |   ensure(state.order.data.total).toBe(total);
              |                                  ^
           31 | });
-        6 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
+        7 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
     ✓ After
         failed: "A regular is charged twice over"
 Environment: default | Total: 1 | Failed: 1 | Duration: 300 ms

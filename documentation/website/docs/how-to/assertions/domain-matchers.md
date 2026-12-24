@@ -1,0 +1,172 @@
+---
+title: "Compose a domain matcher"
+sidebar_label: "Compose a domain matcher"
+description: "Build your own matchers from assertionChecks and httpChecks, and keep the built-in messages and diffs."
+slug: /how-to/assertions/domain-matchers
+---
+
+# Compose a domain matcher
+
+A [matcher](./assertion-plugins.md#write-a-matcher) returns a verdict from its `check`. A domain matcher rarely needs to compare anything itself: the built-in matchers' comparisons are pure functions that return that same verdict, so a `check` can return one and fail with the built-in's message and diff.
+
+- `assertionChecks`, from `@autometa/autometa`: one check for each built-in matcher that compares values.
+- `httpChecks`, from `@autometa/autometa`: the checks behind `toHaveStatus`, `toHaveHeader`, `toBeCacheable` and `toHaveCorrelationId`.
+
+## A verdict
+
+| Member | What it is |
+| --- | --- |
+| `pass` | whether the value passes, before any `.not` |
+| `message(negated)` | what the failure says, with its `Expected:`, `Received:` and diff |
+| `actual` | what was received; `undefined` when the message says it all, as a table diff does |
+| `expected` | what was expected, when there is something to report |
+
+`return` a verdict as it is. To combine several, return the first that does not pass, and the last one otherwise. The matcher then passes when every part does, and `.not` passes when any part does not. When a `.not` check fails, the message is the last verdict's.
+
+## A refusal: an HTTP status and a body
+
+```ts title="src/matchers/refusal.ts" file=packages/autometa/src/__tests__/domain-matchers/refusal.ts
+import { assertionChecks, defineMatcher, httpChecks, type HttpResponseLike } from "@autometa/autometa";
+
+/** What the café answers when it refuses an order. */
+export type Refusal = HttpResponseLike & { data: { code: string } };
+
+/** `ensure(reply).toBeRefusedWith(409, "out_of_stock")`: the status, then the code in the body. */
+export const toBeRefusedWith = defineMatcher({
+  check: (actual: Refusal, status: number, code: string) => {
+    const refused = httpChecks.toHaveStatus(actual, status);
+    if (!refused.pass) return refused;
+    return assertionChecks.toBe(actual.data.code, code);
+  },
+});
+```
+
+A reply with the wrong status fails as `toHaveStatus` does, and the body is not looked at:
+
+```text
+expect(received).toBeRefusedWith(409, 'out_of_stock')
+Expected response status to be 409
+
+Expected: '409'
+Received: 201
+```
+
+With the right status and another code:
+
+```text
+expect(received).toBeRefusedWith(409, 'out_of_stock')
+Expected values to be strictly equal
+
+Expected: "out_of_stock"
+Received: "closed"
+```
+
+Under `.not`, when both parts pass:
+
+```text
+expect(received).not.toBeRefusedWith(409, 'closed')
+Expected values not to be strictly equal
+
+Expected: "closed"
+Received: "closed"
+```
+
+## A paid order: a record and a table
+
+`assertionChecks.toMatchTable` compares the order's lines with the step's table, and fails with the same table diff as `ensure(lines).toMatchTable(table)`:
+
+```ts title="src/matchers/paid-order.ts" file=packages/autometa/src/__tests__/domain-matchers/paid-order.ts
+import { assertionChecks, defineMatcher, type ExpectedTable } from "@autometa/autometa";
+
+export interface OrderLine {
+  readonly drink: string;
+  readonly quantity: number;
+}
+
+export interface Order {
+  readonly id: string;
+  readonly status: string;
+  readonly lines: readonly OrderLine[];
+}
+
+/** `ensure(order).toBePaidFor(table)`: the order is paid, and its lines are the table's. */
+export const toBePaidFor = defineMatcher({
+  check: (actual: Order, lines: ExpectedTable<OrderLine>) => {
+    const paid = assertionChecks.toMatchObject(actual, { status: "paid" });
+    if (!paid.pass) return paid;
+    return assertionChecks.toMatchTable(actual.lines, lines, { label: "lines" });
+  },
+});
+```
+
+An order that is not paid stops at the first part:
+
+```text
+expect(received).toBePaidFor([ { drink: 'Latte', quantity: 2 } ])
+Object does not match the provided subset
+
+Expected: {"status": "paid"}
+Received: {"id": "o-1", "lines": [{"drink": "Latte", "quantity": 1}], "status": "open"}
+
+- Expected
++ Received
+
+  Object {
+-   "status": "paid",
++   "id": "o-1",
++   "lines": Array [
++     Object {
++       "drink": "Latte",
++       "quantity": 1,
++     },
++   ],
++   "status": "open",
+  }
+```
+
+A paid order with the wrong lines:
+
+```text
+expect(received).toBePaidFor([ { drink: 'Latte', quantity: 2 } ])
+
+The rows do not match the table (in order).
+
+Subject: lines (1 row). Compared: drink, quantity.
+
+      | drink | quantity |
+    - | Latte | 2        |      expected[0]
+    + | Latte | 1        |      lines[0]
+
+  lines[0].quantity: expected 2, received 1
+```
+
+## Declare them
+
+```ts title="src/suite.ts" file=packages/autometa/src/__tests__/domain-matchers/suite.ts region=suite
+import { defineSuite } from "@autometa/autometa";
+
+import { toBePaidFor } from "./paid-order";
+import { toBeRefusedWith } from "./refusal";
+
+export const root = defineSuite({
+  assertions: { matchers: { toBePaidFor, toBeRefusedWith } },
+});
+```
+
+The steps of the node, and of the nodes below it, then read:
+
+```ts title="src/steps/orders.steps.ts" file=none reason="the calls a step makes; the matchers above are what the page checks"
+Then("the order is refused as out of stock", ({ state, ensure }) => {
+  ensure(state.reply).toBeRefusedWith(409, "out_of_stock");
+});
+
+Then("the order is paid for", (table, { state, ensure }) => {
+  ensure(state.order).toBePaidFor(table);
+});
+```
+
+## A call a check cannot judge
+
+Some calls have no answer either way: `toMatchTable` on something that is not an array, a column no row has, a date that is not a date. There the check throws the `EnsureError` the built-in matcher throws, so the matcher fails with and without `.not`, and the failure names the built-in (`ensure(received).toMatchTable(expected)`). `httpChecks.toHaveStatus` does the same for an expectation that is not a status.
+
+The [assertions reference](../../reference/api/assertions.md#assertionchecks-the-comparisons-on-their-own) lists the checks.

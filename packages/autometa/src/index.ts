@@ -2,6 +2,7 @@
 
 // Assertions
 export {
+  assertionChecks,
   ensure,
   is,
   EnsureError,
@@ -13,6 +14,7 @@ export {
   runtimeAssertionsPlugin,
 } from "@autometa/assertions";
 export type {
+  AssertionCheckVerdict,
   ContainOptions,
   DateLike,
   DateTolerance,
@@ -23,6 +25,7 @@ export type {
   EnsureStatics,
   EventuallyChain,
   EventuallyOptions,
+  ExpectedTable,
   LengthRange,
   LineExpectation,
   Matcher,
@@ -31,6 +34,8 @@ export type {
   SatisfyCheck,
   SoftChain,
   SoftFailure,
+  TableCheckOptions,
+  TextTable,
   EnsurePluginFacets,
   AssertionPlugin,
   AssertionPluginContext,

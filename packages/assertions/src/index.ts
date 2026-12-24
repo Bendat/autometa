@@ -1,4 +1,5 @@
 export { EnsureError } from "./assertion-error";
+export { assertionChecks, type AssertionCheckVerdict, type TableCheckOptions } from "./checks";
 export {
   ensure,
   extendEnsure,
