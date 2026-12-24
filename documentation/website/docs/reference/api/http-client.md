@@ -1372,7 +1372,22 @@ The `signal` of the client, `abortSignal` and a per-call `signal` still abort a 
 
 ### Transports
 
-The Fetch transport is the default, and the only one that ships: `HTTP.create()` uses it. A transport is an object with a `send` method (`HTTPTransport`, exported from `@autometa/http`), so a client can take another one.
+The Fetch transport is the default: `HTTP.create()` uses it. A transport is an object with a `send` method (`HTTPTransport`, exported from `@autometa/http`), so a client can take another one.
+
+The undici transport is the other one that ships. It sends with undici's `request()` on keep-alive connections, about half the CPU a request that `fetch` takes, which matters when many requests run at once. It is the fetch transport with undici underneath: redirects, masking, the exchange ledger and timeouts behave the same, and a request that fails rejects as `fetch` does, so an [`HTTPTransportError`](#when-no-response-arrives-httptransporterror) reads the same on either. Install `undici` (an optional peer dependency) to use it, and close it when you are done with it:
+
+```ts title="src/world.ts"
+import { HTTP } from "@autometa/autometa";
+import { createUndiciTransport } from "@autometa/autometa/http/undici";
+
+const transport = createUndiciTransport({ connections: 20 });
+export const cafe = HTTP.create({ transport }).url("http://127.0.0.1:4000");
+
+// When the suite is done:
+await transport.close();
+```
+
+`connections` is how many connections it keeps open to each origin (default: no limit). Give it a `dispatcher` of your own (an undici `Agent` or `Pool`) instead, and `close()` leaves that one open.
 
 The `signal` in a transport's options is always one of the attempt's own, never the one you gave. It aborts with the same reason when the timeout passes or a `signal`, `abortSignal` or lifetime `signal` aborts, so hand it to whatever sends the request. The client unlinks it from those signals when the attempt ends (a streamed body: when it has been read, cancelled or has failed), so a signal that lives as long as a worker collects no listeners, however many calls hang off it.
 

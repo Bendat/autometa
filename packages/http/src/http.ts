@@ -1,4 +1,5 @@
 import { pollUntil } from "@autometa/assertions";
+import { guardRequest, isRefusedRequest } from "./request-guard";
 import { AutomationError } from "@autometa/errors";
 import { HTTPBuilderError } from "./builder-errors";
 import {
@@ -11,6 +12,7 @@ import {
 } from "./errors";
 import type { Envelope, Message } from "./envelopes/types";
 import { isRawBody } from "./envelopes/payload";
+import { installedTransport } from "./default-transport";
 import { createFetchTransport } from "./fetch-transport";
 import { clientMaskLayers, needsOperation, requestMaskLayers, type MaskOption } from "./masking";
 import { matchOperation } from "./operation";
@@ -317,7 +319,7 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   static create(options: HTTPCreateOptions = {}) {
     const { transport, plugins, ...config } = options;
     const client = new HTTP(
-      transport ?? createFetchTransport(),
+      transport ?? installedTransport() ?? createFetchTransport(),
       HTTPRequestBuilder.create(),
       new MetaConfigBuilder(),
       [...HTTP.sharedPlugins, ...(plugins ?? [])],
@@ -1884,10 +1886,13 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
             callHeaders: sendable["headers"],
           });
         }
+        // Last, after every plugin and hook may have changed where it goes: a load refuses an origin it does not list.
+        guardRequest(() => request.fullUrl, method);
         const raw = await this.transport
           .send(request, attemptOptions)
           .catch((cause) => {
-            throw new HTTPTransportError(request, cause);
+            // A redirect the request guard refused is the guard's error, as a refused first request is.
+            throw isRefusedRequest(cause) ? cause : new HTTPTransportError(request, cause);
           });
 
         received = raw.data;
