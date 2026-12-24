@@ -829,10 +829,14 @@ export default defineConfig({
       "search alone": { from: "0s", to: "1s", baseline: true },
       "under the feed": { from: "1s", to: "${to}" },
     }`;
-    const perfBlock = (to = "3s") => `{
+    const paced = `{ kind: "closed", vus: 2, duration: "3s", pacing: "100ms" }`;
+    // Every slot of a model counted in iterations runs, however late, in the period it was due in: with a duration, a
+    // user slowed past it drops the rest, and slow answers leave the second period with no search at all.
+    const everySlot = `{ kind: "closed", vus: 2, iterations: 6, pacing: "500ms" }`;
+    const perfBlock = (to = "3s", search = paced) => `{
       targets: [process.env.PERF_TEST_CAFE as string],
       groups: {
-        search: { select: "@search", model: { kind: "closed", vus: 2, duration: "3s", pacing: "100ms" } },
+        search: { select: "@search", model: ${search} },
         feed: { select: "@feed", startAt: "1s", model: { kind: "open", rate: 10, duration: "1s", maxVus: 2 } },
       },
       periods: ${periods(to)},
@@ -848,19 +852,19 @@ export default defineConfig({
     }`;
 
     it("says its periods, keeps each one's figures over two workers, and judges a period's thresholds on them", { timeout: 120_000 }, async () => {
-      project(feature, perfBlock());
+      project(feature, perfBlock("3s", everySlot));
       const { exitCode } = await perf({ workers: 2, formats: ["json:reports/load.json"] });
       expect(exitCode).toBe(8);
       expect(lines).toContain("Periods: search alone 0:00-0:01 (baseline) · under the feed 0:01-0:03");
       expect(lines.some((line) => /^ {2}✓ scenario ".*Search the menu" p95 < 30s in under the feed {2}\(.+\)$/u.test(line))).toBe(true);
-      expect(lines.some((line) => /^ {2}✗ operation "When I read the menu › GET" p95 < 0\.001ms in under the feed {2}\([\d.]+ ms\)$/u.test(line))).toBe(true);
+      expect(lines.some((line) => /^ {2}✗ operation "When I read the menu › GET" p95 < 0\.001ms in under the feed {2}\([\d.]+ (?:µs|ms|s)\)$/u.test(line))).toBe(true);
       // The summary's groups, then its periods, before its scenarios.
       const blocks = lines.slice(lines.indexOf("Groups"), lines.indexOf("Scenarios (latency from when each iteration was due)"));
       const time = "[\\d.]+ (?:µs|ms|s)";
       const change = `p95 ${time} → ${time} \\(×[\\d.]+\\) · search alone → under the feed$`;
       expect(blocks).toEqual([
         "Groups",
-        expect.stringMatching(/^ {2}search · closed, 2 users, 100 ms pacing · starts 0:00 · for 3 s · \d+ iterations$/u),
+        expect.stringMatching(/^ {2}search · closed, 2 users, 500 ms pacing · starts 0:00 · 6 iterations each · \d+ iterations$/u),
         expect.stringMatching(/^ {2}feed · open, 10 a second · starts 0:01 · for 1 s · \d+ iterations$/u),
         "",
         "Periods",
@@ -879,6 +883,8 @@ export default defineConfig({
         ["search alone", 0, 1000, true],
         ["under the feed", 1000, 3000, undefined],
       ]);
+      // Six slots for each of the two users, all run.
+      expect(record.groups?.[0]).toMatchObject({ name: "search", iterations: 12 });
       const [alone, under] = record.periods ?? [];
       const idOf = (name: string) => {
         const found = record.scenarios.find((each) => each.scenario.endsWith(name));
