@@ -855,7 +855,7 @@ export type PerfBoundInput =
        */
       below: string;
       /**
-       * Stop the load once the bound has been crossed for a whole window. Default: `false`.
+       * Stop the load when the bound fails: it is checked once a second on the figures so far, once `delay` has passed, and the first failure stops it (exit code 8). Default: `false`.
        *
        * @example
        * environments: {

@@ -588,7 +588,7 @@ is crossed:
 | Key | Meaning |
 | --- | --- |
 | `perf.thresholds.run.<metric>.below` | **Required** in this form. The figure the metric must stay below: `"1s"`, `"5%"`. The same key is written under every target: `perf.thresholds.scenarios.<scenario>.<metric>.below`, `perf.thresholds.steps.<expression>.<metric>.below`, `perf.thresholds.operations.<operation>.<metric>.below`. |
-| `perf.thresholds.run.<metric>.abortOnFail` | Stop the load once the bound has been crossed for a whole window. Default `false`. Also `perf.thresholds.scenarios.<scenario>.<metric>.abortOnFail`, `perf.thresholds.steps.<expression>.<metric>.abortOnFail`, `perf.thresholds.operations.<operation>.<metric>.abortOnFail`. |
+| `perf.thresholds.run.<metric>.abortOnFail` | Stop the load when the bound fails: it is checked once a second on the figures so far, once `delay` has passed, and the first failure stops it (exit code 8). Default `false`. Also `perf.thresholds.scenarios.<scenario>.<metric>.abortOnFail`, `perf.thresholds.steps.<expression>.<metric>.abortOnFail`, `perf.thresholds.operations.<operation>.<metric>.abortOnFail`. |
 | `perf.thresholds.run.<metric>.delay` | How long into the load `abortOnFail` waits before it may stop it. Default `"30s"`. Also `perf.thresholds.scenarios.<scenario>.<metric>.delay`, `perf.thresholds.steps.<expression>.<metric>.delay`, `perf.thresholds.operations.<operation>.<metric>.delay`. |
 
 ## Multiple runner targets

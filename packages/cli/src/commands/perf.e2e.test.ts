@@ -40,6 +40,11 @@ const { When, Then } = root;
 When("I read the menu", async ({ http, ensure }) => {
   ensure((await http.route("menu").get()).status).toBe(200);
 });
+let tills = 0;
+When("I use a flaky till", ({ ensure }) => {
+  tills += 1;
+  ensure(tills === 1 || tills % 2 === 1).toBe(true);
+});
 When("I pay elsewhere", async ({ ensure }) => {
   ensure((await fetch(process.env.PERF_TEST_ELSEWHERE + "/pay")).status).toBe(200);
 });
@@ -145,6 +150,23 @@ export default defineConfig({
     expect(lines).toContain("  ✓ run errorRate < 1%  (0.0%)");
     expect(lines.some((line) => line.startsWith("  ✗ run rate >= 100000  ("))).toBe(true);
     expect(lines).toContain("1 of 3 thresholds failed.");
+  });
+
+  it("stops the load once a bound with abortOnFail fails, past its delay, and exits 8", { timeout: 60_000 }, async () => {
+    project(
+      `Feature: The café under load
+
+  @perf
+  Scenario: Use the till
+    When I use a flaky till
+`,
+      `{ targets: [process.env.PERF_TEST_CAFE as string], model: { kind: "closed", vus: 1, duration: "20s", pacing: "10ms" }, thresholds: { run: { errorRate: { below: "5%", abortOnFail: true, delay: "0s" } } } }`
+    );
+    const started = Date.now();
+    expect((await perf()).exitCode).toBe(8);
+    expect(Date.now() - started).toBeLessThan(10_000);
+    expect(lines.some((line) => line.startsWith("A threshold stopped the load: run errorRate < 5%  ("))).toBe(true);
+    expect(lines).toContain("The load was stopped before it ran its course: these figures cover what ran.");
   });
 
   it("refuses a threshold on a step the load has not, before it sends anything (AM3606)", { timeout: 60_000 }, async () => {

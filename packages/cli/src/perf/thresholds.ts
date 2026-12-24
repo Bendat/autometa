@@ -204,14 +204,32 @@ const formatFigure = (metric: string, figure: number | undefined): string => {
 
 const subjectOf = (result: ThresholdResult): string => (result.target === "run" ? "run" : `${result.target} "${result.name ?? ""}"`);
 
+/** One threshold and what was measured: `run errorRate < 1%  (0.4%)`. */
+export const describeResult = (result: ThresholdResult): string =>
+  `${subjectOf(result)} ${result.bound.metric} ${result.bound.text}  (${formatFigure(result.bound.metric, result.measured)})`;
+
+/** Whether any bound says `abortOnFail`: whether the load needs watching while it runs. */
+export const abortsOnFail = (thresholds: Thresholds | undefined): boolean =>
+  [thresholds?.run ?? {}, ...Object.values(thresholds?.scenarios ?? {}), ...Object.values(thresholds?.steps ?? {}), ...Object.values(thresholds?.operations ?? {})].some(
+    (bounds) => Object.values(bounds).some((bound) => typeof bound === "object" && bound.abortOnFail === true)
+  );
+
+/**
+ * The first `abortOnFail` bound the figures so far fail, once its `delay` has passed: the load stops on it. A bound with
+ * nothing measured yet does not stop it.
+ */
+export function abortingThreshold(thresholds: Thresholds | undefined, soFar: Extract<LoadOutcome, { kind: "ran" }>): ThresholdResult | undefined {
+  return evaluateThresholds(thresholds, soFar).find(
+    (result) => result.bound.abortOnFail && soFar.wallMs >= result.bound.delayMs && result.measured !== undefined && !result.passed
+  );
+}
+
 /** The thresholds as the summary prints them: one line each, then how many failed when any did. */
 export function thresholdLines(results: readonly ThresholdResult[]): string[] {
   if (results.length === 0) return [];
   const lines = ["Thresholds"];
   for (const result of results) {
-    lines.push(
-      `  ${result.passed ? "✓" : "✗"} ${subjectOf(result)} ${result.bound.metric} ${result.bound.text}  (${formatFigure(result.bound.metric, result.measured)})`
-    );
+    lines.push(`  ${result.passed ? "✓" : "✗"} ${describeResult(result)}`);
   }
   const failed = results.filter((result) => !result.passed).length;
   if (failed > 0) lines.push(`${failed} of ${results.length} thresholds failed.`);

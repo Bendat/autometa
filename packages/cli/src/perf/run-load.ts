@@ -25,9 +25,14 @@ export interface RunLoadOptions {
   readonly definitionOf?: LoadMeasurementsOptions["definitionOf"];
   /** Once aborted, no iteration starts: a refused target or Ctrl-C. The figures so far are kept. */
   readonly signal?: AbortSignal;
+  /** Called every `everyMs` while the load runs, with the figures so far: how a threshold stops a load that fails it. */
+  readonly watch?: { readonly everyMs: number; readonly check: (soFar: RanLoad) => void };
   /** For tests: the dispatcher to listen on. Default: the shared event bus. */
   readonly dispatcher?: EventDispatcher;
 }
+
+/** A load that ran, as the summary and the thresholds read it. */
+export type RanLoad = Extract<LoadOutcome, { kind: "ran" }>;
 
 /** A scenario whose warm-up iteration failed: the load did not start. */
 export interface SmokeFailure {
@@ -96,6 +101,22 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
     };
     const started = clock.now();
     let arrivals: OpenModelSummary | undefined;
+    let finished = false;
+    let wake: () => void = () => undefined;
+    const done = new Promise<void>((resolve) => {
+      wake = resolve;
+    });
+    const { watch } = options;
+    const watching = watch
+      ? (async () => {
+          while (!finished) {
+            // eslint-disable-next-line no-await-in-loop -- one check at a time, on a steady beat
+            await Promise.race([clock.sleep(watch.everyMs), done]);
+            if (finished) return;
+            watch.check({ kind: "ran", figures: measurements.figures(), wallMs: clock.now() - started, iterations, seed, stopped: false });
+          }
+        })()
+      : Promise.resolve();
     try {
       if (options.model.kind === "closed") {
         await runClosed({ ...driver, ...options.model });
@@ -103,6 +124,9 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
         arrivals = await runOpen({ ...driver, ...options.model });
       }
     } finally {
+      finished = true;
+      wake();
+      await watching;
       stop();
     }
     return {

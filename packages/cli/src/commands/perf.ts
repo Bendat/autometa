@@ -22,7 +22,16 @@ import { selectLoad } from "../perf/selection";
 import { stepDefinitionsOf, stepExpressionsOf } from "../perf/step-definitions";
 import { summaryLines } from "../perf/summary";
 import { installTargetGuard, type TargetRefusal } from "../perf/targets";
-import { THRESHOLDS_FAILED_EXIT_CODE, checkThresholdNames, evaluateThresholds, thresholdLines } from "../perf/thresholds";
+import {
+  THRESHOLDS_FAILED_EXIT_CODE,
+  abortingThreshold,
+  abortsOnFail,
+  checkThresholdNames,
+  describeResult,
+  evaluateThresholds,
+  thresholdLines,
+  type ThresholdResult,
+} from "../perf/thresholds";
 import { registerFeatures } from "../runtime/standalone-features";
 import { resolveFeatureFiles } from "../runtime/standalone-run";
 import { reportCommandError } from "../utils/report-command-error";
@@ -32,6 +41,9 @@ import { INTERRUPTED_EXIT_CODE, UsageError } from "./run";
 export const AM3603 = "AM3603";
 /** No scenario is tagged for the load. Exit code 2. */
 export const AM3605 = "AM3605";
+
+/** How often a bound with `abortOnFail` is checked while the load runs. */
+const THRESHOLD_CHECK_MS = 1000;
 
 /** The exit code of a load whose smoke gate failed: like a run's failures. */
 const SMOKE_FAILED_EXIT_CODE = 1;
@@ -183,6 +195,20 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
       stop.abort();
     },
   });
+  // A bound with abortOnFail is checked once a second, on the figures so far, once its delay has passed.
+  let stoppedBy: ThresholdResult | undefined;
+  const watch = abortsOnFail(perf.thresholds)
+    ? {
+        everyMs: THRESHOLD_CHECK_MS,
+        check: (soFar: Parameters<typeof abortingThreshold>[1]) => {
+          const failed = stop.signal.aborted ? undefined : abortingThreshold(perf.thresholds, soFar);
+          if (failed !== undefined) {
+            stoppedBy = failed;
+            stop.abort();
+          }
+        },
+      }
+    : undefined;
   const interrupt = options.interrupt === undefined ? sigint() : { signal: options.interrupt, dispose: () => undefined };
   const onInterrupt = () => stop.abort();
   interrupt.signal.addEventListener("abort", onInterrupt, { once: true });
@@ -194,6 +220,7 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
       seed,
       signal: stop.signal,
       definitionOf: stepDefinitionsOf(registered.plans),
+      ...(watch ? { watch } : {}),
     });
     if (refusal !== undefined) {
       throw refusal.error;
@@ -206,13 +233,17 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
       return { exitCode: SMOKE_FAILED_EXIT_CODE };
     }
     for (const line of summaryLines(outcome)) write(line);
+    if (stoppedBy !== undefined) {
+      write("");
+      write(`A threshold stopped the load: ${describeResult(stoppedBy)}.`);
+    }
     const results = evaluateThresholds(perf.thresholds, outcome);
     write("");
     for (const line of thresholdLines(results)) write(line);
     if (interrupt.signal.aborted) {
       return { exitCode: INTERRUPTED_EXIT_CODE };
     }
-    return { exitCode: results.every((result) => result.passed) ? 0 : THRESHOLDS_FAILED_EXIT_CODE };
+    return { exitCode: stoppedBy === undefined && results.every((result) => result.passed) ? 0 : THRESHOLDS_FAILED_EXIT_CODE };
   } finally {
     interrupt.signal.removeEventListener("abort", onInterrupt);
     interrupt.dispose();

@@ -206,7 +206,15 @@ Thresholds
 1 of 5 thresholds failed.
 ```
 
-A failed threshold makes the command exit with `8`, so a CI job fails on it. A scenario or step that the load does not have is refused before the load starts ([AM3606](../../reference/technical/error-codes.md#am3606)). The metrics and their units are in the [configuration reference](../../reference/technical/configuration.md#perf).
+A failed threshold makes the command exit with `8`, so a CI job fails on it. To stop a load that is already failing instead of running it to the end, write the bound as an object with `abortOnFail`:
+
+```ts
+thresholds: {
+  run: { errorRate: { below: "5%", abortOnFail: true, delay: "1m" } },
+},
+```
+
+The bound is checked once a second on the figures so far, from a minute in, and the first time it fails the load stops: no new iteration starts, the figures so far are printed with the line `A threshold stopped the load`, and the command exits with `8`. A scenario or step that the load does not have is refused before the load starts ([AM3606](../../reference/technical/error-codes.md#am3606)). The metrics and their units are in the [configuration reference](../../reference/technical/configuration.md#perf).
 
 ## Exit codes
 
