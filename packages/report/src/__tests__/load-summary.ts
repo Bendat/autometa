@@ -31,6 +31,23 @@ export function histogramOf(values: readonly number[]): LoadHistogram {
 export const spread = (n: number, low: number, high: number): number[] =>
   Array.from({ length: n }, (_, at) => low + ((high - low) * at) / Math.max(1, n - 1));
 
+type Group = LoadSummaryRecord["groups"][number];
+
+/** A group of the café load, by default the one group a load with one model is. */
+export function groupOf(model: Group["model"], overrides: Partial<Group> = {}): Group {
+  return {
+    name: "default",
+    model,
+    startAtMs: 0,
+    warmUpMs: 0,
+    startMs: 0,
+    endMs: 60_000,
+    scenarios: ["Order a coffee", "Read the menu"],
+    iterations: 200,
+    ...overrides,
+  };
+}
+
 /**
  * A load of the café: "Order a coffee" orders (createOrder, payOrder) then polls until the order is ready (getOrder,
  * mostly waiting), "Read the menu" reads it. The step threshold on the poll fails; the operation thresholds pass.
@@ -44,8 +61,7 @@ export function cafeLoad(overrides: Partial<LoadSummaryRecord> = {}): LoadSummar
     targets: ["http://127.0.0.1:4000"],
     seed: 1,
     workers: 1,
-    model: { kind: "closed", vus: 5, iterations: 200 },
-    warmUpMs: 0,
+    groups: [groupOf({ kind: "closed", vus: 5, iterations: 200 })],
     wallMs: 60_000,
     iterations: 200,
     stopped: false,
@@ -53,6 +69,7 @@ export function cafeLoad(overrides: Partial<LoadSummaryRecord> = {}): LoadSummar
     scenarios: [
       {
         scenario: "Order a coffee",
+        group: "default",
         share: 0.5,
         latency: histogramOf(order.map((value, at) => value + (poll[at] as number) + 5)),
         service: histogramOf(order.map((value, at) => value + (poll[at] as number))),
@@ -61,6 +78,7 @@ export function cafeLoad(overrides: Partial<LoadSummaryRecord> = {}): LoadSummar
       },
       {
         scenario: "Read the menu",
+        group: "default",
         share: 0.5,
         latency: histogramOf(spread(100, 40, 120)),
         service: histogramOf(spread(100, 38, 118)),

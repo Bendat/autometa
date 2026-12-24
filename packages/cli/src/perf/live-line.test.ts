@@ -16,6 +16,7 @@ const soFar = (wallMs: number, iterations: number, errors: number, latencies: nu
   iterations,
   seed: 1,
   stopped: false,
+  groups: [],
   figures: {
     scenarios: [{ scenario: "Café › Order a coffee", latency: histogram(...latencies), service: histogram(1), errors, late: 0 }],
     steps: [],

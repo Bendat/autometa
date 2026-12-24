@@ -7,12 +7,19 @@ import { loadScenarioId } from "./load-runtime";
 import type { LoadModel, LoadOutcome } from "./run-load";
 import type { StoppingThreshold, ThresholdResult } from "./thresholds";
 
+/** A group as the load ran it: what it was declared to do, and its scenarios by identity (`loadScenarioId`). */
+export interface RecordedGroup {
+  readonly name: string;
+  readonly model: LoadModel;
+  readonly startAtMs: number;
+  readonly warmUpMs: number;
+  readonly scenarios: readonly string[];
+}
+
 /** What a load's summary record is made from, beside what it measured. */
 export interface LoadSummaryInput {
   readonly environment: string;
   readonly targets: readonly string[];
-  readonly model: LoadModel;
-  readonly warmUpMs: number;
   readonly outcome: Extract<LoadOutcome, { kind: "ran" }>;
   /** Each scenario's weight in the mix, by its identity (`loadScenarioId`). */
   readonly weights: ReadonlyMap<string, number>;
@@ -20,10 +27,10 @@ export interface LoadSummaryInput {
   /** How many processes carried the load. Default: 1. */
   readonly workers?: number;
   /**
-   * The load's groups (PF52), when `perf.groups` declares them: each with its model and its scenarios by identity. Their
-   * spans are the outcome's. `weights` then share a scenario within its group.
+   * The load's groups (PF52), in the order config declares them: a load with one model is one, named `default`. Their
+   * spans are the outcome's. A scenario's share is of its group's weights.
    */
-  readonly groups?: readonly { readonly name: string; readonly model: LoadModel; readonly scenarios: readonly string[] }[];
+  readonly groups: readonly RecordedGroup[];
   /** What stopped the load: a `stopOnFail` threshold, or a worker that ended early (its error's message). */
   readonly stoppedBy?: StoppingThreshold | { readonly worker: number; readonly error: string };
 }
@@ -212,25 +219,24 @@ export function recordStep(
 export function loadSummaryOf(input: LoadSummaryInput): LoadSummaryRecord {
   const { outcome } = input;
   const totalOf = (ids: readonly string[]): number => ids.reduce((sum, id) => sum + (input.weights.get(id) ?? 0), 0);
-  const whole = totalOf([...input.weights.keys()]);
-  // A scenario's share is of its group's mix (D-220 b), else of the whole load's.
-  const placeOf = (figures: { readonly scenario: string; readonly uri?: string }): { share?: number; group?: string } => {
+  // A scenario's share is of its group's mix (D-220 b). What ran is in a group: the mix is the groups'.
+  const placeOf = (figures: { readonly scenario: string; readonly uri?: string }): { share?: number; group: string } => {
     const id = loadScenarioId({ uri: figures.uri, fullName: figures.scenario });
-    const group = input.groups?.find((each) => each.scenarios.includes(id));
+    const group = input.groups.find((each) => each.scenarios.includes(id)) ?? (input.groups[0] as RecordedGroup);
     const weight = input.weights.get(id);
-    const total = group ? totalOf(group.scenarios) : whole;
-    return {
-      ...(weight === undefined || total === 0 ? {} : { share: weight / total }),
-      ...(group ? { group: group.name } : {}),
-    };
+    const total = totalOf(group.scenarios);
+    return { ...(weight === undefined || total === 0 ? {} : { share: weight / total }), group: group.name };
   };
-  const groups = input.groups?.map((group) => {
-    const span = outcome.groups?.find((each) => each.name === group.name);
+  const groups = input.groups.map((group) => {
+    const span = outcome.groups.find((each) => each.name === group.name);
+    const due = group.startAtMs + group.warmUpMs;
     return {
       name: group.name,
       model: modelOf(group.model),
-      startMs: hundredths(span?.startMs ?? 0),
-      endMs: hundredths(span?.endMs ?? 0),
+      startAtMs: group.startAtMs,
+      warmUpMs: group.warmUpMs,
+      startMs: hundredths(span?.startMs ?? due),
+      endMs: hundredths(span?.endMs ?? due),
       scenarios: [...group.scenarios],
       iterations: outcome.figures.scenarios
         .filter((each) => group.scenarios.includes(loadScenarioId({ uri: each.uri, fullName: each.scenario })))
@@ -247,9 +253,7 @@ export function loadSummaryOf(input: LoadSummaryInput): LoadSummaryRecord {
     targets: [...input.targets],
     seed: outcome.seed,
     workers: input.workers ?? 1,
-    model: modelOf(input.model),
-    ...(groups ? { groups } : {}),
-    warmUpMs: input.warmUpMs,
+    groups,
     wallMs: outcome.wallMs,
     iterations: outcome.iterations,
     stopped: outcome.stopped,

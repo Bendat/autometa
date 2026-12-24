@@ -5,6 +5,7 @@ import { LOAD_SUMMARY_MEDIA_TYPE as MESSAGES_LOAD_SUMMARY, type LoadSummaryRecor
 import {
   SCALE,
   cafeLoad,
+  groupOf,
   histogramOf,
   spread,
   stepFiguresOf,
@@ -441,5 +442,47 @@ describe("chips (D-218 L2)", () => {
     const { shown, more } = chipsForRow(facts);
     expect(shown.map(chipText)).toEqual(["Failed · step p95 1.55 s", "Failed · request p95 240 ms"]);
     expect(more).toEqual({ count: 2, label: "2 more: late starts · 31, errors · 9" });
+  });
+});
+
+describe("the verdict's context and planned end, by groups (D-220)", () => {
+  const feed = groupOf(
+    { kind: "open", maxVus: 50, stages: [{ durationMs: 300_000, from: 200, to: 200 }] },
+    { name: "feed", startAtMs: 60_000, warmUpMs: 15_000 }
+  );
+  const search = groupOf({ kind: "closed", vus: 20, durationMs: 360_000 }, { name: "search" });
+  const worker = { worker: 2, error: "Error: gone" };
+  const headline = (record: Parameters<typeof cafeLoad>[0]): string => verdictOf(cafeLoad(record)).headline;
+
+  it("reads a load with one group as it always has", () => {
+    expect(verdictOf(cafeLoad()).line).toBe(
+      "200 iterations of 2 scenarios in 1m · closed model, 5 VUs, 200 iterations each · load · http://127.0.0.1:4000"
+    );
+  });
+
+  it("lists two groups or more in a few words each", () => {
+    expect(verdictOf(cafeLoad({ groups: [feed, search] })).line).toBe(
+      "200 iterations of 2 scenarios in 1m · 2 groups: feed open 200/s from 1:00, search closed 20 users · load · " +
+        "http://127.0.0.1:4000"
+    );
+    const ramp = groupOf({ kind: "open", maxVus: 1, stages: [{ durationMs: 1000, from: 0, to: 5 }] }, { name: "ramp" });
+    const one = groupOf({ kind: "closed", vus: 1, iterations: 3 }, { name: "one" });
+    expect(verdictOf(cafeLoad({ groups: [ramp, one] })).line).toContain("2 groups: ramp open up to 5/s, one closed 1 user · ");
+  });
+
+  it("plans to the latest group's end, and says no planned end when a group has none", () => {
+    const stopped = { stopped: true, stoppedBy: worker, wallMs: 330_000 };
+    // The feed is measured from 1:15 to 6:15, the search from 0:00 to 6:00: 6m 15s measured in all.
+    expect(headline({ ...stopped, groups: [feed, search] })).toBe(
+      "Worker 2 ended before its share was done, which stopped the load at 5m 30s of 6m 15s."
+    );
+    const counted = groupOf({ kind: "closed", vus: 1, iterations: 3 }, { name: "counted" });
+    expect(headline({ ...stopped, groups: [feed, counted] })).toBe(
+      "Worker 2 ended before its share was done, which stopped the load at 5m 30s."
+    );
+    // What was still running when a schedule ended finishes after it: the load is never said to be past its plan.
+    expect(headline({ ...stopped, wallMs: 361_000, groups: [search] })).toBe(
+      "Worker 2 ended before its share was done, which stopped the load at 6m of 6m."
+    );
   });
 });

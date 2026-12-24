@@ -190,12 +190,14 @@ export default defineConfig({
     expect(record).toMatchObject({
       environment: "load",
       targets: [cafe.url],
-      model: { kind: "closed", vus: 2, iterations: 5 },
+      groups: [{ name: "default", model: { kind: "closed", vus: 2, iterations: 5 }, startAtMs: 0, warmUpMs: 0, iterations: 10 }],
       iterations: 10,
       stopped: false,
       thresholds: [{ target: "run", metric: "errorRate", bound: "< 1%", measured: 0, passed: true }],
     });
-    expect(record.scenarios).toEqual([expect.objectContaining({ scenario: "The café under load › Read the menu", share: 1 })]);
+    expect(record.scenarios).toEqual([
+      expect.objectContaining({ scenario: "The café under load › Read the menu", group: "default", share: 1 }),
+    ]);
     expect(lines).toContain("Wrote the load summary to reports/load.json");
   });
 

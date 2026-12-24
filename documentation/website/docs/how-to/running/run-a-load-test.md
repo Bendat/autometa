@@ -188,7 +188,7 @@ pnpm exec autometa perf -e load --format json:reports/load.json
 pnpm exec autometa perf -e load --format messages:reports/load.ndjson
 ```
 
-The stream reads as a small functional run: each scenario's warm-up iteration is a test case with its steps, so a scenario that failed there shows like any failed scenario, and the load summary is attached at the end. The iterations of the load are not test cases. The JSON file holds one record: the model as run, the seed, a latency histogram for each scenario, step and HTTP operation, the error groups and each threshold's outcome. Its shape is fixed by a JSON Schema, `LOAD_SUMMARY_SCHEMA` in `@autometa/messages`.
+The stream reads as a small functional run: each scenario's warm-up iteration is a test case with its steps, so a scenario that failed there shows like any failed scenario, and the load summary is attached at the end. The iterations of the load are not test cases. The JSON file holds one record: the load's `groups`, each with its model as run (a load with one `model` is one group, named `default`), the seed, a latency histogram for each scenario, step and HTTP operation, the error groups and each threshold's outcome. Its shape is fixed by a JSON Schema, `LOAD_SUMMARY_SCHEMA` in `@autometa/messages`.
 
 While the load runs, a terminal shows one line, rewritten every second: the virtual users, the iterations a second over the last second, the p95 and error rate so far, and how far the load has got:
 
@@ -356,7 +356,7 @@ Feature: Menu updates
     When the price of an espresso changes
 ```
 
-`model` and `groups` are one or the other. A config with `model` behaves as a single group of every tagged scenario, and prints and records what it always has.
+`model` and `groups` are one or the other. A config with `model` behaves as a single group of every tagged scenario, named `default`: its header and report read as for one model, and its record has that one group.
 
 A dry run says what each group will do:
 
@@ -389,7 +389,7 @@ While it runs, the live line has a part for each group, the arrivals a second of
 feed 198/s · search 20 users p95 212 ms · errors 0.1% · 2:14 of 6:00
 ```
 
-The record lists the groups, each with its model, when it was measured (`startMs` and `endMs`, on the load's clock), its scenarios and its iterations, and each scenario says its `group`, with its `share` of that group. A threshold on a scenario is judged over its group's measured time, so a `rate` bound on the feed is of the feed's five minutes, not the load's six. In the report, **Scenarios** has a switch, `All · feed · search`, that narrows the list to a group, and a threshold on a scenario says which group it is in: `Scenario in search · from when the iteration was due`.
+The record lists the groups, each with its model, its `startAtMs` and `warmUpMs` as declared, when it was measured (`startMs` and `endMs`, on the load's clock), its scenarios and its iterations, and each scenario says its `group`, with its `share` of that group. A threshold on a scenario is judged over its group's measured time, so a `rate` bound on the feed is of the feed's five minutes, not the load's six. In the report, the line under the verdict says each group in a few words (`2 groups: feed open 200/s from 0:45, search closed 20 users`), **Run details** has a row for each (`feed · open, 200 a second · starts 0:45 · warmed 15 s · for 5m`) and the arrival stages of each open one, **Scenarios** has a switch, `All · feed · search`, that narrows the list to a group, and a threshold on a scenario says which group it is in: `Scenario in search · from when the iteration was due`.
 
 ## Carry more users with workers
 

@@ -20,6 +20,7 @@ const outcome: Extract<LoadOutcome, { kind: "ran" }> = {
   wallMs: 2000,
   seed: 1,
   stopped: false,
+  groups: [],
   arrivals: { arrived: 11, dropped: 1 },
   figures: {
     scenarios: [

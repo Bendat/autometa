@@ -120,4 +120,15 @@ describe("a load with groups over workers (PF49)", () => {
     expect(ends.length).toBeGreaterThan(0);
     expect(ends.at(-1)).toBe(20);
   });
+
+  it("measures a load with one model from the end of its warm-up, as one group", async () => {
+    const workers = standIns((own) => [{ name: "default", startMs: own.number === 1 ? 1002 : 1010, endMs: own.number === 1 ? 6000 : 6002 }]);
+    const model = { kind: "closed" as const, vus: 2, durationMs: 5000 };
+    const mix = [{ scenario: "Search the menu", weight: 1 }];
+    const outcome = await runPooledLoad({ workers: 2, init: { ...init, mix, warmUpMs: 1000 }, model, seed: 1, start: workers.start });
+    expect(workers.inits.map((each) => each.loadGroups)).toEqual([undefined, undefined]);
+    expect(outcome.groups).toEqual([{ name: "default", scenarios: ["Search the menu"], startMs: 1002, endMs: 6002 }]);
+    // Not the second the warm-up took: a rate is of what was measured, and the report's "of 5s" holds.
+    expect(outcome.wallMs).toBe(5000);
+  });
 });

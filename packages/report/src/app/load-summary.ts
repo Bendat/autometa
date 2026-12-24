@@ -451,8 +451,58 @@ export function duration(ms: number): string {
   return whole % 60 === 0 ? `${minutes}m` : `${minutes}m ${whole % 60}s`;
 }
 
+export type LoadGroup = LoadSummaryRecord["groups"][number];
+type Model = LoadGroup["model"];
+
+/** An open model's highest arrival rate, and whether it holds that rate throughout. */
+const rateOf = (model: Extract<Model, { kind: "open" }>): { top: number; steady: boolean } => {
+  const top = Math.max(0, ...model.stages.map((stage) => Math.max(stage.from, stage.to)));
+  return { top, steady: model.stages.every((stage) => stage.from === top && stage.to === top) };
+};
+
+/** A moment of the load's clock as `m:ss`: `1:05`. */
+const moment = (ms: number): string => {
+  const seconds = Math.floor(ms / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+};
+
+/** A group in a few words, for a list of several: `feed open 200/s from 1:00`. */
+function briefly({ name, model, startAtMs }: LoadGroup): string {
+  const from = startAtMs > 0 ? ` from ${moment(startAtMs)}` : "";
+  if (model.kind === "closed") return `${name} closed ${plural(model.vus, "user")}${from}`;
+  const { top, steady } = rateOf(model);
+  return `${name} open ${steady ? "" : "up to "}${top}/s${from}`;
+}
+
+/** What the load ran, in a few words: its model, or for a load of several groups each of them. */
+export function describeLoad({ groups }: LoadSummaryRecord): string {
+  const [first] = groups;
+  return groups.length === 1 && first ? describeModel(first.model) : `${groups.length} groups: ${groups.map(briefly).join(", ")}`;
+}
+
+/** A group's row in Run details: `feed · open, 200 a second · starts 1:00 · warmed 15 s · for 5m`. */
+export function describeGroup({ name, model, startAtMs, warmUpMs }: LoadGroup): string {
+  let shape: string;
+  if (model.kind === "open") {
+    const { top, steady } = rateOf(model);
+    shape = `open, ${steady ? "" : "up to "}${top} a second`;
+  } else {
+    const pacing = model.pacingMs === undefined ? "" : `, ${duration(model.pacingMs)} pacing`;
+    shape = `closed, ${plural(model.vus, "user")}${pacing}`;
+  }
+  const length = lengthOf(model);
+  return [
+    name,
+    shape,
+    `starts ${moment(startAtMs)}`,
+    ...(warmUpMs > 0 ? [`warmed ${duration(warmUpMs)}`] : []),
+    ...(model.kind === "closed" && model.iterations !== undefined ? [`${count(model.iterations)} iterations each`] : []),
+    ...(length !== undefined ? [`for ${duration(length)}`] : []),
+  ].join(" · ");
+}
+
 /** The model in a few words. */
-export function describeModel(model: LoadSummaryRecord["model"]): string {
+export function describeModel(model: Model): string {
   if (model.kind === "open") {
     const top = Math.max(0, ...model.stages.map((stage) => Math.max(stage.from, stage.to)));
     return `open model, up to ${top} arrivals/s, max ${model.maxVus} VUs`;
@@ -464,12 +514,39 @@ export function describeModel(model: LoadSummaryRecord["model"]): string {
   return parts.join(", ");
 }
 
-/** How long the model was to run, when it says: a closed model that counts iterations does not. */
-export function plannedMs(model: LoadSummaryRecord["model"]): number | undefined {
+/** How long a model was to run, when it says: a closed model that counts iterations does not. */
+function lengthOf(model: Model): number | undefined {
   if (model.kind === "open") {
     return model.stages.reduce((sum, stage) => sum + stage.durationMs, 0);
   }
   return model.durationMs;
+}
+
+/**
+ * How long the measured load was to take, as `wallMs` counts it: from the first group to be measured to the latest
+ * planned end of any. Unknown when a group has no planned length.
+ */
+export function plannedMs({ groups }: LoadSummaryRecord): number | undefined {
+  const from: number[] = [];
+  const to: number[] = [];
+  for (const group of groups) {
+    const length = lengthOf(group.model);
+    if (length === undefined) return undefined;
+    from.push(group.startAtMs + group.warmUpMs);
+    to.push(group.startAtMs + group.warmUpMs + length);
+  }
+  return from.length === 0 ? undefined : Math.max(...to) - Math.min(...from);
+}
+
+/**
+ * How far a stopped load got on its plan: `2m 18s of 5m`, or the time alone with no plan. Iterations still running when
+ * a schedule ends finish after it, so the time is never said to be past the plan.
+ */
+export function reachedOfPlanned(record: LoadSummaryRecord): { reached: string; planned?: string } {
+  const planned = plannedMs(record);
+  return planned === undefined
+    ? { reached: duration(record.wallMs) }
+    : { reached: duration(Math.min(record.wallMs, planned)), planned: duration(planned) };
 }
 
 /**
@@ -478,7 +555,7 @@ export function plannedMs(model: LoadSummaryRecord["model"]): number | undefined
  */
 export function stopTimeline(record: LoadSummaryRecord) {
   const by = thresholdStop(record);
-  const planned = plannedMs(record.model);
+  const planned = plannedMs(record);
   if (!by || !planned) return undefined;
   const stoppedAt = Math.min(record.wallMs, planned);
   const failingFrom = Math.max(0, stoppedAt - by.failingMs);
@@ -550,7 +627,7 @@ export function verdictOf(record: LoadSummaryRecord): Verdict {
   const flagged = flaggedScenarios(record).length;
   const line = [
     `${plural(record.iterations, "iteration")} of ${plural(record.scenarios.length, "scenario")} in ${duration(record.wallMs)}`,
-    describeModel(record.model),
+    describeLoad(record),
     ...(record.arrivals ? [`${plural(record.arrivals.dropped, "arrival")} dropped`] : []),
     record.environment,
     record.targets.join(", "),
@@ -563,17 +640,15 @@ export function verdictOf(record: LoadSummaryRecord): Verdict {
     flagged,
     line,
   });
+  const { reached, planned } = reachedOfPlanned(record);
+  const at = planned === undefined ? reached : `${reached} of ${planned}`;
   const lost = workerStop(record);
   if (lost) {
-    const planned = plannedMs(record.model);
-    const at = `${duration(record.wallMs)}${planned === undefined ? "" : ` of ${duration(planned)}`}`;
     return verdict("fail", "Stopped early", `Worker ${lost.worker} ended before its share was done, which stopped the load at ${at}.`);
   }
   const by = thresholdStop(record);
   if (by) {
     const outcome = record.thresholds.find((each) => stoppedTheLoad(record, each));
-    const planned = plannedMs(record.model);
-    const at = `${duration(record.wallMs)}${planned === undefined ? "" : ` of ${duration(planned)}`}`;
     const what = outcome ? whoseMetric(outcome) : whoseMetric({ ...by, passed: false } as LoadThresholdOutcome);
     return verdict("fail", "Stopped early", `stopOnFail stopped the load at ${at}: ${what}.`);
   }
@@ -655,7 +730,7 @@ function placeOf(record: LoadSummaryRecord, outcome: LoadThresholdOutcome): Plac
 
 /** The groups of a load with two or more (D-220), by name: what the scenarios narrow to and a threshold's path names. */
 export const groupNamesOf = (record: LoadSummaryRecord): string[] =>
-  record.groups && record.groups.length > 1 ? record.groups.map((group) => group.name) : [];
+  record.groups.length > 1 ? record.groups.map((group) => group.name) : [];
 
 /** What a threshold bounds, in a path: `Scenario in search` for a scenario of a load with groups. */
 function levelOf(record: LoadSummaryRecord, outcome: LoadThresholdOutcome): string {

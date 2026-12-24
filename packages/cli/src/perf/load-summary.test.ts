@@ -24,6 +24,7 @@ const outcome: Extract<LoadOutcome, { kind: "ran" }> = {
   seed: 7,
   stopped: true,
   arrivals: { arrived: 10, dropped: 0 },
+  groups: [{ name: "default", scenarios: [ORDER, MENU], startMs: 5000, endMs: 17_000 }],
   figures: {
     scenarios: [
       { scenario: ORDER, latency: histogram(100, 100, 400), service: histogram(1), errors: 6, late: 1 },
@@ -44,8 +45,15 @@ describe("the load-summary record", () => {
   const input = {
     environment: "load",
     targets: ["http://127.0.0.1:4000"],
-    model: { kind: "open" as const, maxVus: 10, stages: [{ durationMs: 12_000, from: 0, to: 5 }] },
-    warmUpMs: 5000,
+    groups: [
+      {
+        name: "default",
+        model: { kind: "open" as const, maxVus: 10, stages: [{ durationMs: 12_000, from: 0, to: 5 }] },
+        startAtMs: 0,
+        warmUpMs: 5000,
+        scenarios: [ORDER, MENU],
+      },
+    ],
     outcome,
     weights: new Map([
       [ORDER, 3],
@@ -59,20 +67,34 @@ describe("the load-summary record", () => {
     expect(validateRecord(LOAD_SUMMARY_SCHEMA, JSON.parse(JSON.stringify(record)))).toEqual([]);
   });
 
-  it("holds the load as run: environment, targets, seed, model, warm-up, wall time and how it ended", () => {
+  it("holds the load as run: environment, targets, seed, its one group, wall time and how it ended", () => {
     expect(record).toMatchObject({
       version: 1,
       environment: "load",
       targets: ["http://127.0.0.1:4000"],
       seed: 7,
-      model: { kind: "open", maxVus: 10, stages: [{ durationMs: 12_000, from: 0, to: 5 }] },
-      warmUpMs: 5000,
+      groups: [
+        {
+          name: "default",
+          model: { kind: "open", maxVus: 10, stages: [{ durationMs: 12_000, from: 0, to: 5 }] },
+          startAtMs: 0,
+          warmUpMs: 5000,
+          startMs: 5000,
+          endMs: 17_000,
+          scenarios: [ORDER, MENU],
+          iterations: 4,
+        },
+      ],
       wallMs: 12_000,
       iterations: 10,
       stopped: true,
       arrivals: { arrived: 10, dropped: 0 },
       histogram: HISTOGRAM_SCALE,
     });
+    // The group holds the model and its warm-up: there is one shape for a load of any number of groups.
+    expect(record).not.toHaveProperty("model");
+    expect(record).not.toHaveProperty("warmUpMs");
+    expect(record.scenarios.map((each) => each.group)).toEqual(["default", "default"]);
   });
 
   it("gives each scenario its share of the mix, and keeps the histograms, steps, operations and errors", () => {
@@ -169,8 +191,7 @@ describe("a step in the record (D-216, D-217)", () => {
     const record = loadSummaryOf({
       environment: "load",
       targets: [],
-      model: { kind: "closed", vus: 1, iterations: 12 },
-      warmUpMs: 0,
+      groups: [{ name: "default", model: { kind: "closed", vus: 1, iterations: 12 }, startAtMs: 0, warmUpMs: 0, scenarios: [] }],
       outcome: { ...outcome, figures: { ...outcome.figures, steps: [step] } },
       weights: new Map(),
       thresholds: [],
@@ -195,8 +216,6 @@ describe("the record of a load with groups (PF52)", () => {
   const input = {
     environment: "load",
     targets: ["http://127.0.0.1:4000"],
-    model: feedModel,
-    warmUpMs: 0,
     outcome: grouped,
     weights: new Map([
       [ORDER, 3],
@@ -207,15 +226,15 @@ describe("the record of a load with groups (PF52)", () => {
   const record = loadSummaryOf({
     ...input,
     groups: [
-      { name: "feed", model: feedModel, scenarios: [ORDER] },
-      { name: "menu", model: menuModel, scenarios: [MENU] },
+      { name: "feed", model: feedModel, startAtMs: 3000, warmUpMs: 1000, scenarios: [ORDER] },
+      { name: "menu", model: menuModel, startAtMs: 0, warmUpMs: 0, scenarios: [MENU] },
     ],
   });
 
-  it("says each group's model, span, scenarios and iterations, valid against the schema", () => {
+  it("says each group's model, start, warm-up, span, scenarios and iterations, valid against the schema", () => {
     expect(record.groups).toEqual([
-      { name: "feed", model: feedModel, startMs: 4000.01, endMs: 7000, scenarios: [ORDER], iterations: 3 },
-      { name: "menu", model: menuModel, startMs: 0, endMs: 12_000, scenarios: [MENU], iterations: 1 },
+      { name: "feed", model: feedModel, startAtMs: 3000, warmUpMs: 1000, startMs: 4000.01, endMs: 7000, scenarios: [ORDER], iterations: 3 },
+      { name: "menu", model: menuModel, startAtMs: 0, warmUpMs: 0, startMs: 0, endMs: 12_000, scenarios: [MENU], iterations: 1 },
     ]);
     expect(validateRecord(LOAD_SUMMARY_SCHEMA, JSON.parse(JSON.stringify(record)))).toEqual([]);
   });
@@ -225,13 +244,6 @@ describe("the record of a load with groups (PF52)", () => {
       { scenario: ORDER, group: "feed", share: 1 },
       { scenario: MENU, group: "menu", share: 1 },
     ]);
-  });
-
-  it("writes neither for a load with one model", () => {
-    const whole = loadSummaryOf({ ...input, outcome });
-    expect(whole).not.toHaveProperty("groups");
-    expect(whole.scenarios.map((each) => each.group)).toEqual([undefined, undefined]);
-    expect(whole.scenarios.map((each) => each.share)).toEqual([0.75, 0.25]);
   });
 
   it("judges a scenario's rate over its group's measured time, not the whole load's", () => {

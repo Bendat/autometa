@@ -35,7 +35,7 @@ import { startLoadStream, type LoadStream } from "../perf/load-stream";
 import { loadSummaryOf } from "../perf/load-summary";
 import { describeModel, formatDuration, resolveLoadModel, type ModelOverrides } from "../perf/model";
 import { liveLine, type LiveGroup } from "../perf/live-line";
-import { DEFAULT_SEED, runLoad, type LoadModel, type RanLoad } from "../perf/run-load";
+import { DEFAULT_GROUP, DEFAULT_SEED, runLoad, type LoadModel, type RanLoad } from "../perf/run-load";
 import { registerLoadSecrets } from "../perf/secrets";
 import { runPooledLoad } from "../perf/pool";
 import { selectLoad, type WeightedScenario } from "../perf/selection";
@@ -159,9 +159,9 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
   const plan = perf.groups ? resolveLoadGroups(perf, options) : undefined;
   const single = plan ? undefined : resolveLoadModel(perf, options);
   const models = plan ? plan.groups.map((group) => group.model) : [(single as NonNullable<typeof single>).model];
-  // With groups, the record's `model` is the first group's and its warm-up the longest; each group's model is its own.
+  // The one model of a load without groups; a load with them never reads it.
   const model = models[0] as LoadModel;
-  const warmUpMs = plan ? Math.max(0, ...plan.groups.map((group) => group.warmUpMs)) : (single?.warmUpMs ?? 0);
+  const warmUpMs = single?.warmUpMs ?? 0;
   const users = models.reduce((sum, each) => sum + mostWorkers(each), 0);
   const seed = options.seed ?? DEFAULT_SEED;
   const workers = options.workers ?? perf.workers ?? 1;
@@ -417,19 +417,16 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
       const record = loadSummaryOf({
         environment,
         targets: perf.targets,
-        model,
-        warmUpMs,
         outcome,
         weights: new Map(mix.map(({ scenario, weight }) => [loadScenarioId(scenario), weight])),
-        ...(groups
-          ? {
-              groups: groups.map((group) => ({
-                name: group.name,
-                model: group.model,
-                scenarios: group.mix.map(({ scenario }) => loadScenarioId(scenario)),
-              })),
-            }
-          : {}),
+        // A load with one model is recorded as one group of the whole mix.
+        groups: (groups ?? [{ name: DEFAULT_GROUP, model, startAtMs: 0, warmUpMs, mix }]).map((group) => ({
+          name: group.name,
+          model: group.model,
+          startAtMs: group.startAtMs,
+          warmUpMs: group.warmUpMs,
+          scenarios: group.mix.map(({ scenario }) => loadScenarioId(scenario)),
+        })),
         thresholds: results,
         workers,
         ...(lostWorker

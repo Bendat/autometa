@@ -148,4 +148,17 @@ describe("the schedule of a load with groups (PF48)", () => {
     const expected = createPicker(mix.map((each) => ({ item: each.scenario.name, weight: 1 })), groupSeed(7, "picker"));
     expect(beside).toEqual(Array.from({ length: 12 }, expected));
   });
+
+  it("measures a load with one model as one group, named default, from the end of its warm-up", async () => {
+    const log: Ran[] = [];
+    const mix = [{ scenario: scenario("search"), weight: 1 }];
+    const model = { kind: "closed", vus: 1, durationMs: 1000, pacingMs: 100 } as const;
+    const outcome = await run({ mix, model, warmUpMs: 300 }, log);
+    expect(outcome.groups).toEqual([{ name: "default", scenarios: ["search"], startMs: expect.any(Number), endMs: expect.any(Number) }]);
+    const [span] = outcome.groups;
+    expect(span?.startMs).toBe(300);
+    expect((span?.endMs ?? 0) - (span?.startMs ?? 0)).toBe(outcome.wallMs);
+    // The picks are those of the plain seed, as a load with one model has always made them.
+    expect(log.filter((each) => each.timed)[0]?.at).toBe(300);
+  });
 });

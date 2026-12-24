@@ -161,7 +161,7 @@ const countsSchema = { type: "object", additionalProperties: { type: "integer", 
 
 const thresholdTargetSchema = { enum: ["run", "scenario", "step", "operation"] } as const;
 
-/** A load model, of the whole load or of one of its groups. */
+/** The load model of a group. */
 const loadModelSchema = {
   oneOf: [
     {
@@ -206,8 +206,7 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
     "targets",
     "seed",
     "workers",
-    "model",
-    "warmUpMs",
+    "groups",
     "wallMs",
     "iterations",
     "stopped",
@@ -225,8 +224,6 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
     targets: { type: "array", items: { type: "string" } },
     seed: { type: "number" },
     workers: { type: "integer", minimum: 1 },
-    model: loadModelSchema,
-    warmUpMs: { type: "number", minimum: 0 },
     wallMs: { type: "number", minimum: 0 },
     iterations: { type: "integer", minimum: 0 },
     stopped: { type: "boolean" },
@@ -248,7 +245,7 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
       type: "array",
       items: {
         type: "object",
-        required: ["scenario", "latency", "service", "errors", "late"],
+        required: ["scenario", "group", "latency", "service", "errors", "late"],
         properties: {
           scenario: { type: "string" },
           uri: { type: "string" },
@@ -263,12 +260,15 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
     },
     groups: {
       type: "array",
+      minItems: 1,
       items: {
         type: "object",
-        required: ["name", "model", "startMs", "endMs", "scenarios", "iterations"],
+        required: ["name", "model", "startAtMs", "warmUpMs", "startMs", "endMs", "scenarios", "iterations"],
         properties: {
           name: { type: "string" },
           model: loadModelSchema,
+          startAtMs: { type: "number", minimum: 0 },
+          warmUpMs: { type: "number", minimum: 0 },
           startMs: { type: "number", minimum: 0 },
           endMs: { type: "number", minimum: 0 },
           scenarios: { type: "array", items: { type: "string" } },

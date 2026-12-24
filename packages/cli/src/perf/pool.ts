@@ -25,7 +25,7 @@ import {
   type LoadWorkerMessage,
 } from "./pool-protocol";
 import { lengthOf } from "./model";
-import type { GroupSpan, LoadModel, RanLoad } from "./run-load";
+import { DEFAULT_GROUP, type GroupSpan, type LoadModel, type RanLoad } from "./run-load";
 import { splitGroup, splitModel } from "./split";
 
 /** The code of a load's worker that ended before its share was done. */
@@ -123,9 +123,12 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
   let lost = false;
   let began = 0;
   const now = () => performance.now();
-  const groups = options.groups;
-  // With groups, the load is measured from the first group's measured schedule, as in one process.
-  const measuredFrom = groups && groups.length > 0 ? Math.min(...groups.map(dueFrom)) : 0;
+  // A load with one model is one group of the whole mix, warming up as `init` says.
+  const groups: readonly PoolGroup[] = options.groups ?? [
+    { name: DEFAULT_GROUP, model: options.model as LoadModel, startAtMs: 0, warmUpMs: options.init.warmUpMs, mix: options.init.mix },
+  ];
+  // The load is measured from the first group's measured schedule, as in one process.
+  const measuredFrom = groups.length > 0 ? Math.min(...groups.map(dueFrom)) : 0;
   const elapsed = () => (began === 0 ? 0 : now() - began);
   const soFar = (): RanLoad => ({
     kind: "ran",
@@ -134,17 +137,13 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
     iterations,
     seed: options.seed,
     stopped: false,
-    ...(groups
-      ? {
-          groups: groups.map((group) => ({
-            name: group.name,
-            scenarios: group.mix.map(({ scenario }) => scenario),
-            startMs: dueFrom(group),
-            // Until its schedule is over: a finished group's rate is not of the time the others go on for.
-            endMs: Math.min(Math.max(dueFrom(group), elapsed()), dueFrom(group) + (lengthOf(group.model) ?? Infinity)),
-          })),
-        }
-      : {}),
+    groups: groups.map((group) => ({
+      name: group.name,
+      scenarios: group.mix.map(({ scenario }) => scenario),
+      startMs: dueFrom(group),
+      // Until its schedule is over: a finished group's rate is not of the time the others go on for.
+      endMs: Math.min(Math.max(dueFrom(group), elapsed()), dueFrom(group) + (lengthOf(group.model) ?? Infinity)),
+    })),
   });
 
   const onStop = () => send({ type: "stop" });
@@ -235,16 +234,16 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
   );
   const generator = combineGenerators(done.flatMap((each) => (each.generator ? [each.generator] : [])));
   const reported = done.flatMap((each) => each.groups ?? []);
-  const spans = groups?.map((group) => spanOf(group, reported, lost ? elapsed() : undefined));
-  const measured = spans?.filter((span) => span.endMs > span.startMs) ?? [];
-  const groupedWallMs =
+  const spans = groups.map((group) => spanOf(group, reported, lost ? elapsed() : undefined));
+  const measured = spans.filter((span) => span.endMs > span.startMs);
+  const wallMs =
     measured.length > 0 ? Math.max(...measured.map((span) => span.endMs)) - Math.min(...measured.map((span) => span.startMs)) : 0;
   return {
     figures,
-    wallMs: spans ? groupedWallMs : elapsed(),
+    wallMs,
     iterations,
     ...(arrivals ? { arrivals } : {}),
     ...(generator ? { generator } : {}),
-    ...(spans ? { groups: spans } : {}),
+    groups: spans,
   };
 }

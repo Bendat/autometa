@@ -10,6 +10,7 @@ import {
   chartOf,
   chartScaleOf,
   count,
+  describeGroup,
   describeModel,
   duration,
   errorGroupsOf,
@@ -26,7 +27,7 @@ import {
   MEASURES,
   measuredOf,
   overText,
-  plannedMs,
+  reachedOfPlanned,
   plural,
   roundedBreakdown,
   scenarioEntryOf,
@@ -354,9 +355,10 @@ function FailCard({
 }
 
 function StoppedCard({ record }: { record: LoadSummaryRecord }) {
+  const { reached, planned } = reachedOfPlanned(record);
+  const ran = `${reached}${planned === undefined ? "" : ` of the ${planned} planned`}`;
   const lost = workerStop(record);
   if (lost) {
-    const planned = plannedMs(record.model);
     return (
       <section class="sheet ld-lead" aria-label="Stopped: a worker ended">
         <h2 class="ld-eyebrow t-failed">Stopped: worker {lost.worker} ended</h2>
@@ -365,9 +367,7 @@ function StoppedCard({ record }: { record: LoadSummaryRecord }) {
         </p>
         <pre class="err">{lost.error}</pre>
         <p class="note">
-          Every figure on this page covers what ran: {duration(record.wallMs)}
-          {planned === undefined ? "" : ` of the ${duration(planned)} planned`},{" "}
-          {plural(record.iterations, "iteration")}.
+          Every figure on this page covers what ran: {ran}, {plural(record.iterations, "iteration")}.
         </p>
       </section>
     );
@@ -377,7 +377,6 @@ function StoppedCard({ record }: { record: LoadSummaryRecord }) {
     return null;
   }
   const outcome = record.thresholds.find((each) => stoppedTheLoad(record, each));
-  const planned = plannedMs(record.model);
   const line = stopTimeline(record);
   return (
     <section class="sheet ld-lead" aria-label="Stopped by stopOnFail">
@@ -392,9 +391,7 @@ function StoppedCard({ record }: { record: LoadSummaryRecord }) {
         </p>
       )}
       <p class="note">
-        Every figure on this page covers what ran: {duration(record.wallMs)}
-        {planned === undefined ? "" : ` of the ${duration(planned)} planned`},{" "}
-        {plural(record.iterations, "iteration")}.
+        Every figure on this page covers what ran: {ran}, {plural(record.iterations, "iteration")}.
       </p>
       {line && (
         <div>
@@ -1188,13 +1185,22 @@ function Errors({ record }: { record: LoadSummaryRecord }) {
 }
 
 function Details({ record }: { record: LoadSummaryRecord }) {
-  const { model } = record;
+  const [first] = record.groups;
+  const several = record.groups.length > 1;
+  // One group reads as the load's model and warm-up; several get a row each.
+  const shape: [string, string][] =
+    several || !first
+      ? record.groups.map((group) => ["Group", describeGroup(group)])
+      : [
+          ["Model", describeModel(first.model)],
+          ["Warm-up", first.warmUpMs ? `${duration(first.warmUpMs)}, not measured` : "None"],
+        ];
+  const kind = several ? `${record.groups.length} groups` : `${first?.model.kind === "open" ? "Open" : "Closed"} model`;
   const rows: [string, string][] = [
     ["Environment", record.environment],
     ["Targets", record.targets.join(", ")],
     ["Seed", String(record.seed)],
-    ["Model", describeModel(model)],
-    ["Warm-up", record.warmUpMs ? `${duration(record.warmUpMs)}, not measured` : "None"],
+    ...shape,
     ["Measured", duration(record.wallMs)],
     ["Iterations", count(record.iterations)],
   ];
@@ -1215,13 +1221,10 @@ function Details({ record }: { record: LoadSummaryRecord }) {
   }
   return (
     <section class="sheet ld-sec" aria-label="Run details">
-      <Disclosure
-        title="Run details"
-        summary={`${model.kind === "open" ? "Open" : "Closed"} model · ${record.environment} · seed ${record.seed}`}
-      >
+      <Disclosure title="Run details" summary={`${kind} · ${record.environment} · seed ${record.seed}`}>
         <dl class="ld-stats ld-details">
-          {rows.map(([name, value]) => (
-            <div key={name}>
+          {rows.map(([name, value], at) => (
+            <div key={at}>
               <dt class="note">{name}</dt>
               <dd>{value}</dd>
             </div>
@@ -1232,26 +1235,30 @@ function Details({ record }: { record: LoadSummaryRecord }) {
             <ThresholdTable record={record} />
           </Disclosure>
         )}
-        {model.kind === "open" && (
-          <table class="t">
-            <caption class="note">Arrival stages</caption>
-            <thead>
-              <tr>
-                <th scope="col">Stage</th>
-                <th scope="col">Arrivals a second</th>
-                <th scope="col">Duration</th>
-              </tr>
-            </thead>
-            <tbody>
-              {model.stages.map((stage, at) => (
-                <tr key={at}>
-                  <th scope="row">{at + 1}</th>
-                  <td>{stage.from === stage.to ? `hold ${stage.to}` : `ramp ${stage.from} → ${stage.to}`}</td>
-                  <td>{duration(stage.durationMs)}</td>
+        {record.groups.map(({ name, model }) =>
+          model.kind === "open" ? (
+            <table class="t" key={name}>
+              <caption class="note">
+                {several ? `Arrival stages: ${name}, up to ${plural(model.maxVus, "user")}` : "Arrival stages"}
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Stage</th>
+                  <th scope="col">Arrivals a second</th>
+                  <th scope="col">Duration</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {model.stages.map((stage, at) => (
+                  <tr key={at}>
+                    <th scope="row">{at + 1}</th>
+                    <td>{stage.from === stage.to ? `hold ${stage.to}` : `ramp ${stage.from} → ${stage.to}`}</td>
+                    <td>{duration(stage.durationMs)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : null
         )}
       </Disclosure>
     </section>

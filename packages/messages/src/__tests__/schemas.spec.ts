@@ -50,20 +50,33 @@ const ASSERTION: AssertionRecord = {
 
 const HISTOGRAM = { count: 2, sum: 30.5, min: 10.1, max: 20.4, offset: 461, counts: [1, ...new Array<number>(34).fill(0), 1] };
 
+const CLOSED = { kind: "closed", vus: 2, iterations: 3 } as const;
+
+/** A load with one model: one group, named `default`. */
+const GROUP = {
+  name: "default",
+  model: { kind: "open", maxVus: 10, stages: [{ durationMs: 60_000, from: 0, to: 20 }] },
+  startAtMs: 0,
+  warmUpMs: 15_000,
+  startMs: 15_000,
+  endMs: 75_012,
+  scenarios: ["features/cafe.feature#The café under load › Order a coffee"],
+  iterations: 2,
+} as const;
+
 const LOAD_SUMMARY: LoadSummaryRecord = {
   version: 1,
   environment: "load",
   targets: ["http://127.0.0.1:4000"],
   seed: 1,
   workers: 1,
-  model: { kind: "open", maxVus: 10, stages: [{ durationMs: 60_000, from: 0, to: 20 }] },
-  warmUpMs: 15_000,
+  groups: [GROUP],
   wallMs: 60_012,
   iterations: 2,
   stopped: false,
   arrivals: { arrived: 2, dropped: 0 },
   histogram: { floorMs: 0.001, growth: 1.0201, bucketsPerBar: 12 },
-  scenarios: [{ scenario: "The café under load › Order a coffee", uri: "features/cafe.feature", share: 1, latency: HISTOGRAM, service: HISTOGRAM, errors: 0, late: 0 }],
+  scenarios: [{ scenario: "The café under load › Order a coffee", uri: "features/cafe.feature", group: "default", share: 1, latency: HISTOGRAM, service: HISTOGRAM, errors: 0, late: 0 }],
   steps: [
     {
       scenario: "The café under load › Order a coffee",
@@ -123,12 +136,12 @@ describe("record schemas", () => {
       LOAD_SUMMARY_MEDIA_TYPE,
       {
         ...LOAD_SUMMARY,
-        model: { kind: "closed", vus: 2, durationMs: 1000, pacingMs: 10 },
+        groups: [{ ...GROUP, model: { kind: "closed", vus: 2, durationMs: 1000, pacingMs: 10 } }],
         stopped: true,
         generator: { windows: 12, loopDelayP99Ms: 61.5, overloadedWindows: 6, overloaded: true, cpuMs: 8400 },
         stoppedBy: { target: "operation", name: "createOrder", metric: "p99", bound: "< 1s", comparison: "<", figure: 1000, failingMs: 10_000 },
       },
-      loadSummaryAttachment({ ...LOAD_SUMMARY, model: { kind: "closed", vus: 2, iterations: 3 } }),
+      loadSummaryAttachment({ ...LOAD_SUMMARY, groups: [{ ...GROUP, model: CLOSED }] }),
     ],
     [
       LOAD_SUMMARY_MEDIA_TYPE,
@@ -165,7 +178,7 @@ describe("record schemas", () => {
     expect(
       validateRecord(schema, {
         ...LOAD_SUMMARY,
-        model: { kind: "ramp" },
+        groups: [{ ...GROUP, model: { kind: "ramp" } }],
         scenarios: [{ ...LOAD_SUMMARY.scenarios[0], latency: { count: 1 } }],
         steps: [
           { ...LOAD_SUMMARY.steps[0], operations: [{ key: "createOrder" }] },
@@ -179,7 +192,7 @@ describe("record schemas", () => {
       expect.arrayContaining([
         expect.stringContaining("/workers"),
         expect.stringContaining("/stoppedBy"),
-        expect.stringContaining("/model"),
+        expect.stringContaining("/groups/0/model"),
         expect.stringContaining("/scenarios/0/latency"),
         expect.stringContaining("/steps/0/operations/0"),
         expect.stringContaining("/steps/1/parts"),
@@ -190,15 +203,13 @@ describe("record schemas", () => {
     expect(validateRecord(schema, { version: 1 })).toContain("(record): must have required property 'environment' (environment)");
   });
 
-  it("accepts a load with groups: each group's model, span, scenarios and iterations, and each scenario's group (D-220)", () => {
+  it("accepts a load's groups: each one's model, start, warm-up, span, scenarios and iterations (D-220)", () => {
     const schema = RECORD_SCHEMAS[LOAD_SUMMARY_MEDIA_TYPE]!;
-    const id = "features/cafe.feature#The café under load › Order a coffee";
     const record: LoadSummaryRecord = {
       ...LOAD_SUMMARY,
-      scenarios: [{ ...LOAD_SUMMARY.scenarios[0]!, group: "feed" }],
       groups: [
-        { name: "feed", model: LOAD_SUMMARY.model, startMs: 60_000, endMs: 360_000, scenarios: [id], iterations: 2 },
-        { name: "search", model: { kind: "closed", vus: 20, durationMs: 1000 }, startMs: 0, endMs: 1000, scenarios: [], iterations: 0 },
+        { ...GROUP, name: "feed", startAtMs: 45_000, startMs: 60_000, endMs: 360_000 },
+        { name: "search", model: CLOSED, startAtMs: 0, warmUpMs: 0, startMs: 0, endMs: 1000, scenarios: [], iterations: 0 },
       ],
     };
     expect(validateRecord(schema, JSON.parse(loadSummaryAttachment(record).body))).toEqual([]);
@@ -206,17 +217,27 @@ describe("record schemas", () => {
       validateRecord(schema, {
         ...record,
         scenarios: [{ ...record.scenarios[0], group: 1 }],
-        groups: [{ name: "feed", model: { kind: "ramp" }, startMs: -1, endMs: 1, scenarios: [1] }],
+        groups: [{ name: "feed", model: GROUP.model, startMs: -1, endMs: 1, scenarios: [1] }],
       })
     ).toEqual(
       expect.arrayContaining([
         expect.stringContaining("/scenarios/0/group"),
-        expect.stringContaining("/groups/0/model"),
         expect.stringContaining("/groups/0/startMs"),
         expect.stringContaining("/groups/0/scenarios/0"),
+        expect.stringContaining("startAtMs"),
+        expect.stringContaining("warmUpMs"),
         expect.stringContaining("iterations"),
       ])
     );
+  });
+
+  it("requires the groups of a load, one at least, and each scenario's", () => {
+    const schema = RECORD_SCHEMAS[LOAD_SUMMARY_MEDIA_TYPE]!;
+    const { groups: _groups, ...without } = LOAD_SUMMARY;
+    expect(validateRecord(schema, without)).toContain("(record): must have required property 'groups' (groups)");
+    expect(validateRecord(schema, { ...LOAD_SUMMARY, groups: [] })).toEqual([expect.stringContaining("/groups")]);
+    const { group: _group, ...ungrouped } = LOAD_SUMMARY.scenarios[0]!;
+    expect(validateRecord(schema, { ...LOAD_SUMMARY, scenarios: [ungrouped] })).toEqual([expect.stringContaining("group")]);
   });
 
   it("lets a reader ignore fields it does not know", () => {

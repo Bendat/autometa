@@ -325,11 +325,18 @@ export type LoadStop =
   /** A worker process that ended before its share was done (AM3608), and what it said, redacted. */
   | { readonly worker: number; readonly error: string };
 
-/** A group of a load: scenarios with a model of their own, run beside the other groups. */
+/**
+ * A group of a load: scenarios with a model of their own, run beside the other groups. A load declared with one
+ * `perf.model` is one group, named `default`.
+ */
 export interface LoadSummaryGroup {
   readonly name: string;
   readonly model: LoadSummaryModel;
-  /** When its measured schedule began, in ms on the load's clock, which starts before any group's warm-up. */
+  /** When it was declared to start, in ms on the load's clock, which starts before any group's warm-up. */
+  readonly startAtMs: number;
+  /** How long its model ran unmeasured from its start; 0 for none. */
+  readonly warmUpMs: number;
+  /** When its measured schedule began, on the same clock. */
   readonly startMs: number;
   /** When its last iteration ended, on the same clock; `startMs` for a group the load was stopped before. */
   readonly endMs: number;
@@ -349,17 +356,10 @@ export interface LoadSummaryRecord {
   readonly seed: number;
   /** How many processes carried the load (D-214): 1 when it ran in the command's own. */
   readonly workers: number;
-  /** The load's model. In a load with `groups`, the first group's: read each group's from `groups`. */
-  readonly model: LoadSummaryModel;
-  /** How long the model ran unmeasured first; 0 for none. In a load with `groups`, the longest warm-up of any group. */
-  readonly warmUpMs: number;
-  /** How long the measured load took: with `groups`, from the first group to be measured to the end of the last. */
+  /** The load's groups, in the order config declares them (D-220): one at least. */
+  readonly groups: readonly LoadSummaryGroup[];
+  /** How long the measured load took: from the first group to be measured to the end of the last. */
   readonly wallMs: number;
-  /**
-   * The load's groups, in the order config declares them (D-220): present when `perf.groups` declares them, absent
-   * for a load with one model.
-   */
-  readonly groups?: readonly LoadSummaryGroup[];
   readonly iterations: number;
   /** The load was stopped before it ran its course: by an interrupt, or by `stoppedBy`. */
   readonly stopped: boolean;
@@ -381,10 +381,10 @@ export interface LoadSummaryRecord {
      * in two features are two entries. Absent when the executor named no file.
      */
     readonly uri?: string;
-    /** Its share of the mix, 0 to 1; in a load with `groups`, of its group's mix. */
+    /** Its share of its group's mix, 0 to 1. */
     readonly share?: number;
-    /** The group it ran in, in a load with `groups`. */
-    readonly group?: string;
+    /** The group it ran in. */
+    readonly group: string;
     readonly latency: LoadHistogram;
     readonly service: LoadHistogram;
     readonly errors: number;

@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { fixtureEnvelopes } from "./__tests__/helpers.js";
 import {
   cafeLoad,
+  groupOf,
   loadOnlyEnvelopes,
   spread,
   stepFiguresOf,
@@ -590,7 +591,7 @@ describe("a large mix, and a stopped load", () => {
     } = must(base.thresholds[2]);
     const document = await open(
       cafeLoad({
-        model: { kind: "closed", vus: 5, durationMs: 300_000 },
+        groups: [groupOf({ kind: "closed", vus: 5, durationMs: 300_000 })],
         wallMs: 138_000,
         stopped: true,
         stoppedBy: { ...bound, failingMs: 30_000 },
@@ -842,14 +843,13 @@ describe("a load with groups (PF52)", () => {
     const feed = { kind: "open" as const, maxVus: 50, stages: [{ durationMs: 60_000, from: 20, to: 20 }] };
     return {
       ...base,
-      model: feed,
       scenarios: [
         { ...must(order), group: "feed", share: 1 },
         { ...must(menu), group: "search", share: 1 },
       ],
       groups: [
-        { name: "feed", model: feed, startMs: 0, endMs: 60_000, scenarios: ["Order a coffee"], iterations: 100 },
-        { name: "search", model: { kind: "closed", vus: 5, durationMs: 60_000 }, startMs: 0, endMs: 60_000, scenarios: ["Read the menu"], iterations: 100 },
+        groupOf(feed, { name: "feed", scenarios: ["Order a coffee"], iterations: 100 }),
+        groupOf({ kind: "closed", vus: 5, durationMs: 60_000 }, { name: "search", scenarios: ["Read the menu"], iterations: 100 }),
       ],
     };
   };
@@ -911,5 +911,102 @@ describe("a load with groups (PF52)", () => {
       await press(document, /^Scenarios/);
       expect(groupButtons(document)).toEqual([]);
     }
+  });
+});
+
+describe("a load's run details and planned end, by its groups (D-220)", () => {
+  /** The "Run details" rows, as name and value. */
+  const details = async (record: LoadSummaryRecord): Promise<{ document: ReportDocument; rows: [string, string][] }> => {
+    const document = await open(record);
+    await press(document, "Run details");
+    const rows = all(document, ".ld-details > div").map(
+      (row): [string, string] => [row.querySelector("dt")?.textContent ?? "", row.querySelector("dd")?.textContent ?? ""]
+    );
+    return { document, rows };
+  };
+  const captions = (document: ReportDocument): string[] => all(document, "caption").map((caption) => caption.textContent ?? "");
+  const ramp = {
+    kind: "open" as const,
+    maxVus: 50,
+    stages: [
+      { durationMs: 60_000, from: 0, to: 200 },
+      { durationMs: 240_000, from: 200, to: 200 },
+    ],
+  };
+  const two = (): LoadSummaryRecord => {
+    const base = cafeLoad();
+    const [order, menu] = base.scenarios;
+    return {
+      ...base,
+      wallMs: 360_000,
+      scenarios: [
+        { ...must(order), group: "feed", share: 1 },
+        { ...must(menu), group: "search", share: 1 },
+      ],
+      groups: [
+        groupOf(ramp, { name: "feed", startAtMs: 60_000, warmUpMs: 15_000, startMs: 75_000, endMs: 375_000 }),
+        groupOf({ kind: "closed", vus: 20, durationMs: 360_000 }, { name: "search", endMs: 360_000 }),
+      ],
+    };
+  };
+
+  it("reads a load with one group as it always has", async () => {
+    const { rows } = await details(cafeLoad());
+    expect(rows.slice(0, 7)).toEqual([
+      ["Environment", "load"],
+      ["Targets", "http://127.0.0.1:4000"],
+      ["Seed", "1"],
+      ["Model", "closed model, 5 VUs, 200 iterations each"],
+      ["Warm-up", "None"],
+      ["Measured", "1m"],
+      ["Iterations", "200"],
+    ]);
+    const warmed = await details(cafeLoad({ groups: [groupOf({ kind: "closed", vus: 5, iterations: 200 }, { warmUpMs: 15_000 })] }));
+    expect(warmed.rows).toContainEqual(["Warm-up", "15 s, not measured"]);
+  });
+
+  it("gives a row a group, and each open group's arrival stages", async () => {
+    const { document, rows } = await details(two());
+    expect(rows.filter(([name]) => name === "Group" || name === "Model" || name === "Warm-up")).toEqual([
+      ["Group", "feed · open, up to 200 a second · starts 1:00 · warmed 15 s · for 5m"],
+      ["Group", "search · closed, 20 users · starts 0:00 · for 6m"],
+    ]);
+    expect(captions(document)).toEqual(["Arrival stages: feed, up to 50 users"]);
+    expect(section(document, "Run details")?.textContent).toContain("2 groups · load · seed 1");
+  });
+
+  it("says a steady rate, iterations and pacing in a group's row", async () => {
+    const record = two();
+    const { rows } = await details({
+      ...record,
+      groups: [
+        groupOf({ kind: "open", maxVus: 1, stages: [{ durationMs: 90_000, from: 200, to: 200 }] }, { name: "feed" }),
+        groupOf({ kind: "closed", vus: 1, iterations: 50, pacingMs: 2000 }, { name: "search", startAtMs: 30_000 }),
+      ],
+    });
+    expect(rows.filter(([name]) => name === "Group").map(([, value]) => value)).toEqual([
+      "feed · open, 200 a second · starts 0:00 · for 1m 30s",
+      "search · closed, 1 user, 2 s pacing · starts 0:30 · 50 iterations each",
+    ]);
+  });
+
+  it("draws a stop on the load's planned end, the latest group's, never past it", async () => {
+    const base = cafeLoad();
+    const { passed: _passed, measured: _measured, ...bound } = must(base.thresholds[2]);
+    const document = await open({
+      ...two(),
+      groups: [
+        groupOf(ramp, { name: "feed" }),
+        groupOf({ kind: "closed", vus: 20, durationMs: 360_000 }, { name: "search" }),
+      ],
+      wallMs: 330_000,
+      stopped: true,
+      stoppedBy: { ...bound, failingMs: 30_000 },
+    });
+    const card = section(document, "Stopped by stopOnFail")?.textContent ?? "";
+    expect(card).toContain("5m 30s of the 6m planned");
+    expect(card).toContain("planned 6m");
+    expect(text(document)).toContain("at 5m 30s of 6m");
+    expect(text(document)).not.toContain("of 5m");
   });
 });

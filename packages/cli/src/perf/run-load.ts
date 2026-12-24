@@ -112,8 +112,8 @@ export type LoadOutcome =
       readonly stopped: boolean;
       /** What the generator measured of itself over the load (PF25). */
       readonly generator?: GeneratorSummary;
-      /** For a load with groups: when each was measured. */
-      readonly groups?: readonly GroupSpan[];
+      /** When each group was measured; a load with one model is one group, named `default`. */
+      readonly groups: readonly GroupSpan[];
     };
 
 const realClock: DriverClock = {
@@ -126,6 +126,9 @@ export const DEFAULT_SEED = 1;
 
 /** How long one window of the generator's health is. */
 const HEALTH_WINDOW_MS = 1000;
+
+/** The one group a load with one model is, in its spans and its record. */
+export const DEFAULT_GROUP = "default";
 
 /** How often a group waiting for its start looks whether the load has been stopped. */
 const WAIT_SLICE_MS = 100;
@@ -182,7 +185,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
   if (options.groups) {
     plans = options.groups.map((group) => ({ ...group, offsetMs: group.offsetMs ?? 0, seed: groupSeed(seed, group.name) }));
   } else if (options.model) {
-    const whole = { name: "default", model: options.model, mix, seed, startAtMs: 0 };
+    const whole = { name: DEFAULT_GROUP, model: options.model, mix, seed, startAtMs: 0 };
     plans = [{ ...whole, warmUpMs: options.warmUpMs ?? 0, offsetMs: options.offsetMs ?? 0 }];
   } else {
     throw new RangeError("A load needs a model or groups");
@@ -242,7 +245,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       iterations,
       seed,
       stopped: false,
-      ...(grouped ? { groups: plans.map(spanOf) } : {}),
+      groups: plans.map(spanOf),
     });
     let health: GeneratorHealth | undefined;
     let stopListening: () => void = () => undefined;
@@ -350,7 +353,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       seed,
       stopped: signal?.aborted === true,
       ...(health ? { generator: health.summary() } : {}),
-      ...(grouped ? { groups: plans.map(spanOf) } : {}),
+      groups: plans.map(spanOf),
     };
   } finally {
     options.onPhase?.("tear-down");

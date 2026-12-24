@@ -25,6 +25,7 @@ describe("the load summary", () => {
       wallMs: 1000,
       seed: 1,
       stopped: false,
+      groups: [],
       arrivals: { arrived: 3, dropped: 0 },
       figures: {
         scenarios: [{ scenario: "Ordering › Order a drink", latency: histogram(10, 20, 30), service: histogram(10, 20, 30), errors: 1, late: 0 }],
@@ -50,6 +51,7 @@ describe("the load summary", () => {
       iterations: 100,
       seed: 1,
       stopped: false,
+      groups: [],
       figures: { scenarios: [], steps: [], operations: [], errors: {}, unattributed: 0 },
     };
     expect(summaryLines({ ...ran, generator }).some((line) => line.startsWith("The load generator may be the bottleneck"))).toBe(true);
