@@ -173,7 +173,7 @@ function StepRow({ step, notRun }: { step: StepRes; notRun: boolean }) {
                 {step.error.stack && (
                   <Disclosure cls="mini" title="Stack trace">
                     <pre class="mono err stack">
-                      {stepMessage(step.error.stack, rows)}
+                      {stepMessage(step.error.stack, rows, step.error.message)}
                     </pre>
                   </Disclosure>
                 )}

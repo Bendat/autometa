@@ -483,6 +483,46 @@ describe("a scenario's steps", () => {
     expect(shownDiffs(document)).toHaveLength(diffs);
   });
 
+  /** What the step's error and its opened stack trace read. */
+  const openedStack = async (document: ReportDocument): Promise<string> => {
+    [...document.querySelectorAll<HTMLElement>(".disc-btn")].find((each) => each.textContent?.includes("Stack trace"))?.click();
+    await scheduler.flush();
+    return document.querySelector("pre.stack")?.textContent ?? "";
+  };
+  const comparison = (head: string, expected: number, actual: number): string =>
+    `${head}\n\nExpected: ${expected}\nReceived: ${actual}`;
+  const caught = (message: string): AssertionRow => mismatch({ matcher: "toBe", failure: { message, expected: 1, actual: 2 } });
+
+  it.each([
+    ["another library's assertion", "expect(received).toBe(expected)"],
+    ["another ensure the step did not record", "ensure(received).toBe(expected)"],
+  ])("keeps the values of %s, thrown after a caught ensure", async (_, head) => {
+    const record = caught(comparison("ensure(received).toBe(expected)", 1, 2));
+    const thrown = comparison(head, 200, 500);
+    const document = await open(failingWith(withRecords([{ position: FAILED, records: [record] }]), thrown, ours));
+
+    expect(errorText(document)).toBe(thrown);
+    expect(await openedStack(document)).toContain("Expected: 200\nReceived: 500");
+    // The caught one still shows in its own row.
+    expect(shownDiffs(document)).toHaveLength(1);
+  });
+
+  const MAPPED = "mapped in src/pack.ts:4 → response 'the order' header \"etag\" mismatch";
+  const soft = comparison("ensure(received).toBe(expected)", 1, 2);
+
+  it.each([
+    ["is the error's own", soft, soft],
+    ["starts the error", soft, `${soft}\n\nthe till was open`],
+    ["was cut in the record", `${soft.slice(0, -3)}…`, soft],
+    ["follows a mapped check's first line", soft, `${MAPPED}\n${soft}\n\n'the order'\n  ← 200 OK`],
+    ["is listed in a soft summary", soft, `1 assertion failed\n\n1) toBe\n${soft.replace(/^(?=.)/gmu, "   ")}`],
+  ])("removes the values from the error when the record's message %s", async (_, message, thrown) => {
+    const document = await open(failingWith(withRecords([{ position: FAILED, records: [caught(message)] }]), thrown, ours));
+
+    expect(errorText(document)).not.toContain("Expected:");
+    expect(errorText(document)).not.toContain("Received:");
+  });
+
   it("shows a hook's assertions the same way", async () => {
     const document = await open(withRecords([{ position: 0, records: [row({ label: "till", expected: "'open'" })] }]));
     [...document.querySelectorAll<HTMLElement>(".disc-btn")].find((each) => each.textContent?.includes("Before hooks"))?.click();

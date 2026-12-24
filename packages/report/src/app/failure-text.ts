@@ -149,12 +149,38 @@ function framesApart(text: string): [string, string] {
     : [lines.slice(0, first).join("\n"), lines.slice(first).join("\n")];
 }
 
-/** What a step or hook failed with (its message, or its stack), beside the records of what it asserted. */
-export function stepMessage(text: string, rows: readonly AssertionRow[]): string {
+/** The first line of a soft summary, and of a mapped HTTP check's failure. */
+const SOFT_SUMMARY = /^\d+ assertions? failed\n/;
+const MAPPED_CHECK = /^(?:mapped in .* → )?response '.*\n/;
+
+/**
+ * Whether a row's failure is one `error` reports: its message is the error's, or starts it; follows the first line of a
+ * mapped HTTP check; or is listed in a soft summary. A failure that was caught, before the step failed with something
+ * else, is none of these.
+ */
+function describes(row: AssertionRow, error: string): boolean {
+  // A record cuts a long message and marks the cut.
+  const message = (row.failure?.message ?? "").replace(COLOURS, "").replace(/…$/, "");
+  const said = error.replace(COLOURS, "");
+  if (!message) {
+    return false;
+  }
+  return (
+    said.startsWith(message) ||
+    said.replace(MAPPED_CHECK, "").startsWith(message) ||
+    (SOFT_SUMMARY.test(said) && isSaid(message, said))
+  );
+}
+
+/**
+ * What a step or hook failed with, beside the records of what it asserted. `text` is what is shown: the error's message
+ * or its stack. Only a record that describes the `error` takes anything out of it.
+ */
+export function stepMessage(text: string, rows: readonly AssertionRow[], error: string = text): string {
   const [message, frames] = framesApart(text);
-  const failed = rows.filter((row) => !row.passed && !row.omitted);
+  const failed = rows.filter((row) => !row.passed && !row.omitted && describes(row, error));
   const only = failed.length === 1 ? failed[0] : undefined;
-  const said = withMatcherNamed(withoutRepeats(message, rows.filter(diffSaysAll).length), only?.matcher);
+  const said = withMatcherNamed(withoutRepeats(message, failed.filter(diffSaysAll).length), only?.matcher);
   return frames ? `${said}\n${frames}` : said;
 }
 
