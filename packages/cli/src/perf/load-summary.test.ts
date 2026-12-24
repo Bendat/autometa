@@ -180,3 +180,64 @@ describe("a step in the record (D-216, D-217)", () => {
     expect(validateRecord(LOAD_SUMMARY_SCHEMA, JSON.parse(JSON.stringify(record)))).toEqual([]);
   });
 });
+
+describe("the record of a load with groups (PF52)", () => {
+  const grouped: Extract<LoadOutcome, { kind: "ran" }> = {
+    ...outcome,
+    stopped: false,
+    groups: [
+      { name: "feed", scenarios: [ORDER], startMs: 4000.005, endMs: 7000 },
+      { name: "menu", scenarios: [MENU], startMs: 0, endMs: 12_000 },
+    ],
+  };
+  const feedModel = { kind: "open" as const, maxVus: 10, stages: [{ durationMs: 3000, from: 5, to: 5 }] };
+  const menuModel = { kind: "closed" as const, vus: 2, durationMs: 12_000 };
+  const input = {
+    environment: "load",
+    targets: ["http://127.0.0.1:4000"],
+    model: feedModel,
+    warmUpMs: 0,
+    outcome: grouped,
+    weights: new Map([
+      [ORDER, 3],
+      [MENU, 1],
+    ]),
+    thresholds: [],
+  };
+  const record = loadSummaryOf({
+    ...input,
+    groups: [
+      { name: "feed", model: feedModel, scenarios: [ORDER] },
+      { name: "menu", model: menuModel, scenarios: [MENU] },
+    ],
+  });
+
+  it("says each group's model, span, scenarios and iterations, valid against the schema", () => {
+    expect(record.groups).toEqual([
+      { name: "feed", model: feedModel, startMs: 4000.01, endMs: 7000, scenarios: [ORDER], iterations: 3 },
+      { name: "menu", model: menuModel, startMs: 0, endMs: 12_000, scenarios: [MENU], iterations: 1 },
+    ]);
+    expect(validateRecord(LOAD_SUMMARY_SCHEMA, JSON.parse(JSON.stringify(record)))).toEqual([]);
+  });
+
+  it("gives each scenario its group, and its share within it", () => {
+    expect(record.scenarios.map(({ scenario, group, share }) => ({ scenario, group, share }))).toEqual([
+      { scenario: ORDER, group: "feed", share: 1 },
+      { scenario: MENU, group: "menu", share: 1 },
+    ]);
+  });
+
+  it("writes neither for a load with one model", () => {
+    const whole = loadSummaryOf({ ...input, outcome });
+    expect(whole).not.toHaveProperty("groups");
+    expect(whole.scenarios.map((each) => each.group)).toEqual([undefined, undefined]);
+    expect(whole.scenarios.map((each) => each.share)).toEqual([0.75, 0.25]);
+  });
+
+  it("judges a scenario's rate over its group's measured time, not the whole load's", () => {
+    const results = evaluateThresholds({ scenarios: { [ORDER]: { rate: ">= 1" }, [MENU]: { rate: ">= 1" } } }, grouped);
+    // Three orders in the feed's 3 s; one read of the menu in its 12 s.
+    expect(results.map((result) => Math.round((result.measured as number) * 1000) / 1000)).toEqual([1, 0.083]);
+    expect(results.map((result) => result.passed)).toEqual([true, false]);
+  });
+});

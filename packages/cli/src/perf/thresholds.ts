@@ -8,6 +8,7 @@ import { keepsWithin, perfMetricKind, readPerfBound, type PerfBound, type PerfCo
 import { DiagnosticError } from "@autometa/errors";
 
 import { LatencyHistogram, type LatencyHistogramJSON } from "./histogram";
+import { loadScenarioId } from "./load-runtime";
 import type { LoadOutcome } from "./run-load";
 import { formatMs } from "./summary";
 
@@ -84,6 +85,12 @@ export function evaluateThresholds(
   const declared = thresholds ?? DEFAULT_THRESHOLDS;
   const { figures } = outcome;
   const seconds = outcome.wallMs / 1000;
+  // A scenario's rate is over the time it was run: in a load with groups, its group's measured time.
+  const secondsOf = (scenario: { readonly scenario: string; readonly uri?: string }): number => {
+    const id = loadScenarioId({ uri: scenario.uri, fullName: scenario.scenario });
+    const group = outcome.groups?.find((each) => each.scenarios.includes(id));
+    return group ? (group.endMs - group.startMs) / 1000 : seconds;
+  };
   const results: ThresholdResult[] = [];
   const judge = (
     target: ThresholdTarget,
@@ -129,7 +136,7 @@ export function evaluateThresholds(
         latency: LatencyHistogram.fromJSON(scenario.latency),
         count: scenario.latency.count,
         errors: scenario.errors,
-        rate: seconds > 0 ? scenario.latency.count / seconds : 0,
+        rate: secondsOf(scenario) > 0 ? scenario.latency.count / secondsOf(scenario) : 0,
       },
       named?.uri
     );

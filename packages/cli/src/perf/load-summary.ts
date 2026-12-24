@@ -19,6 +19,11 @@ export interface LoadSummaryInput {
   readonly thresholds: readonly ThresholdResult[];
   /** How many processes carried the load. Default: 1. */
   readonly workers?: number;
+  /**
+   * The load's groups (PF52), when `perf.groups` declares them: each with its model and its scenarios by identity. Their
+   * spans are the outcome's. `weights` then share a scenario within its group.
+   */
+  readonly groups?: readonly { readonly name: string; readonly model: LoadModel; readonly scenarios: readonly string[] }[];
   /** What stopped the load: a `stopOnFail` threshold, or a worker that ended early (its error's message). */
   readonly stoppedBy?: StoppingThreshold | { readonly worker: number; readonly error: string };
 }
@@ -206,11 +211,32 @@ export function recordStep(
 /** The load-summary record (PF30): one per load, what the report and `--format json` read. */
 export function loadSummaryOf(input: LoadSummaryInput): LoadSummaryRecord {
   const { outcome } = input;
-  const total = [...input.weights.values()].reduce((sum, weight) => sum + weight, 0);
-  const shareOf = (figures: { readonly scenario: string; readonly uri?: string }): { share?: number } => {
-    const weight = input.weights.get(loadScenarioId({ uri: figures.uri, fullName: figures.scenario }));
-    return weight === undefined || total === 0 ? {} : { share: weight / total };
+  const totalOf = (ids: readonly string[]): number => ids.reduce((sum, id) => sum + (input.weights.get(id) ?? 0), 0);
+  const whole = totalOf([...input.weights.keys()]);
+  // A scenario's share is of its group's mix (D-220 b), else of the whole load's.
+  const placeOf = (figures: { readonly scenario: string; readonly uri?: string }): { share?: number; group?: string } => {
+    const id = loadScenarioId({ uri: figures.uri, fullName: figures.scenario });
+    const group = input.groups?.find((each) => each.scenarios.includes(id));
+    const weight = input.weights.get(id);
+    const total = group ? totalOf(group.scenarios) : whole;
+    return {
+      ...(weight === undefined || total === 0 ? {} : { share: weight / total }),
+      ...(group ? { group: group.name } : {}),
+    };
   };
+  const groups = input.groups?.map((group) => {
+    const span = outcome.groups?.find((each) => each.name === group.name);
+    return {
+      name: group.name,
+      model: modelOf(group.model),
+      startMs: hundredths(span?.startMs ?? 0),
+      endMs: hundredths(span?.endMs ?? 0),
+      scenarios: [...group.scenarios],
+      iterations: outcome.figures.scenarios
+        .filter((each) => group.scenarios.includes(loadScenarioId({ uri: each.uri, fullName: each.scenario })))
+        .reduce((sum, each) => sum + each.latency.count, 0),
+    };
+  });
   const stoppedBy = input.stoppedBy;
   const namedOperations = new Set(
     input.thresholds.flatMap((result) => (result.target === "operation" && result.name !== undefined ? [result.name] : []))
@@ -222,6 +248,7 @@ export function loadSummaryOf(input: LoadSummaryInput): LoadSummaryRecord {
     seed: outcome.seed,
     workers: input.workers ?? 1,
     model: modelOf(input.model),
+    ...(groups ? { groups } : {}),
     warmUpMs: input.warmUpMs,
     wallMs: outcome.wallMs,
     iterations: outcome.iterations,
@@ -232,7 +259,7 @@ export function loadSummaryOf(input: LoadSummaryInput): LoadSummaryRecord {
       ...figures,
       latency: compactHistogram(figures.latency),
       service: compactHistogram(figures.service),
-      ...shareOf(figures),
+      ...placeOf(figures),
     })),
     steps: outcome.figures.steps.map((figures) => recordStep(figures, namedOperations, input.thresholds)),
     operations: outcome.figures.operations.map((figures) => ({ ...figures, latency: compactHistogram(figures.latency) })),
