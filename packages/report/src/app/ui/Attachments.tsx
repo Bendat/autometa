@@ -10,7 +10,7 @@ import {
 import "react-json-view-lite/dist/index.css";
 
 import { diffText } from "../failure-text.js";
-import { logLabel } from "../format.js";
+import { isLogType, logLabel, plural } from "../format.js";
 import { hopTarget, redirectCount, textOf, type RedirectHop } from "../text.js";
 
 import {
@@ -393,6 +393,74 @@ export function AttachmentView({
   );
 }
 
+/** The longest single line a log shows beside its name, with nothing to open. */
+const INLINE_LIMIT = 100;
+
+const isLogEntry = (attachment: Attachment | undefined): boolean =>
+  attachment !== undefined && !attachment.fileName && isLogType(attachment.mediaType);
+
+/**
+ * Entries of a log that were written one after another, as one row. A single short line is shown beside the name;
+ * anything longer is folded under a count of its lines. Each entry keeps its media type (its level and source) on
+ * hover.
+ */
+function LogRow({ entries, open }: { entries: readonly Attachment[]; open: boolean }) {
+  const read = entries.map((entry) => {
+    const text = textOf(entry).replace(/\n+$/, "");
+    return {
+      id: entry.id,
+      mediaType: entry.mediaType,
+      console: logLabel(entry.mediaType) === "Console",
+      text,
+      shown: maskDeep(pretty(text)) as string,
+    };
+  });
+  const allConsole = read.every((entry) => entry.console);
+  const name = allConsole ? "Console" : "Log";
+  const [only] = read;
+  if (read.length === 1 && only && !only.text.includes("\n") && only.text.length < INLINE_LIMIT) {
+    return (
+      <div class="logline">
+        <span class="chev" aria-hidden="true" />
+        <span>
+          {name} <span aria-hidden="true">·</span>{" "}
+          <span class="logtext" title={only.mediaType}>
+            {maskDeep(only.text) as string}
+          </span>
+        </span>
+      </div>
+    );
+  }
+  const lines = plural(
+    read.reduce((total, entry) => total + entry.shown.split("\n").length, 0),
+    "line"
+  );
+  return (
+    <details class="att logs" open={open}>
+      <summary aria-label={`${name}, ${lines}`}>
+        <span class="chev">
+          <Icon name="chevron" size={12} />
+        </span>
+        <span>
+          {name} <span aria-hidden="true">·</span> {lines}
+        </span>
+      </summary>
+      <div class="body">
+        <ul class="loglines">
+          {read.map((entry) => (
+            <li key={entry.id}>
+              {entry.console && !allConsole && <span class="logsrc">console</span>}
+              <pre class="mono plain" title={entry.mediaType}>
+                {entry.shown}
+              </pre>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </details>
+  );
+}
+
 /** Whether an attachment is the text of the HTTP exchange that the record just before it describes. */
 const isTranscriptOf = (
   record: Attachment,
@@ -422,8 +490,8 @@ const assertionOf = (attachment: Attachment | undefined): AssertionRow | undefin
 
 /**
  * A step's or hook's evidence: a row for each assertion, directly under their count, then one quiet line for each other
- * attachment, in the order it was made. The rows are closed unless the step or hook went wrong. An exchange's text is
- * shown inside its record.
+ * attachment, in the order it was made, where log entries that follow one another share a line. The assertion rows and
+ * the logs are closed unless the step or hook went wrong. An exchange's text is shown inside its record.
  */
 export function Attachments({
   ids,
@@ -444,13 +512,29 @@ export function Attachments({
     .filter((attachment): attachment is Attachment => attachment !== undefined);
   const assertions: { id: string; row: AssertionRow }[] = [];
   const shown: ComponentChildren[] = [];
+  // Assertions are listed above, so one made between two log entries does not part them.
+  let run: Attachment[] = [];
+  const endRun = (): void => {
+    const [first] = run;
+    if (first) {
+      shown.push(<LogRow key={first.id} entries={run} open={broke} />);
+      run = [];
+    }
+  };
   for (let at = 0; at < items.length; at += 1) {
     const attachment = items[at] as Attachment;
     const next = items[at + 1];
     const row = assertionOf(attachment);
     if (row) {
       assertions.push({ id: attachment.id, row });
-    } else if (isTranscriptOf(attachment, next)) {
+      continue;
+    }
+    if (isLogEntry(attachment)) {
+      run.push(attachment);
+      continue;
+    }
+    endRun();
+    if (isTranscriptOf(attachment, next)) {
       shown.push(
         <AttachmentView
           key={attachment.id}
@@ -465,6 +549,7 @@ export function Attachments({
       );
     }
   }
+  endRun();
   return (
     <>
       {assertions.length > 0 && (

@@ -358,7 +358,6 @@ describe("a scenario's steps", () => {
     envelopes.splice(
       at + 1,
       0,
-      extra("text/x.cucumber.log+plain"),
       extra("text/x.cucumber.log+plain;level=warn;source=console"),
       extra("text/plain", "till.txt")
     );
@@ -366,11 +365,10 @@ describe("a scenario's steps", () => {
     const step = document.querySelector(".asserts, .as-count")?.closest(".step") ?? document.body;
 
     const names = [...step.querySelectorAll(".att summary [title]")].map((each) => [each.textContent, each.getAttribute("title")]);
-    expect(names).toEqual([
-      ["Log", "text/x.cucumber.log+plain"],
-      ["Console", "text/x.cucumber.log+plain;level=warn;source=console"],
-      ["Text", "text/plain"],
-    ]);
+    expect(names).toEqual([["Text", "text/plain"]]);
+    const console = step.querySelector(".logline");
+    expect(console?.textContent).toBe("Console · drawer opened");
+    expect(console?.querySelector("[title]")?.getAttribute("title")).toBe("text/x.cucumber.log+plain;level=warn;source=console");
     expect(step.textContent).not.toContain("x.cucumber");
     expect(step.textContent).toContain("till.txt");
   });
