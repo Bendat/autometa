@@ -181,6 +181,28 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  examples/asyncapi-coverage-spike:
+    dependencies:
+      '@autometa/errors':
+        specifier: workspace:*
+        version: link:../../packages/errors
+      '@autometa/http':
+        specifier: workspace:*
+        version: link:../../packages/http
+      ajv:
+        specifier: 8.12.0
+        version: 8.12.0
+    devDependencies:
+      '@types/node':
+        specifier: 18.19.24
+        version: 18.19.24
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: 4.1.12
+        version: 4.1.12(@types/node@18.19.24)(@vitest/coverage-istanbul@4.1.12)(@vitest/coverage-v8@4.1.12)(vite@7.3.8(@types/node@18.19.24)(jiti@1.21.7)(terser@5.51.4)(tsx@4.20.6)(yaml@2.9.1))
+
   examples/cafe-guide:
     dependencies:
       '@autometa/autometa':

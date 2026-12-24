@@ -1,0 +1,319 @@
+{
+  "version": 1,
+  "kind": "asyncapi",
+  "spec": {
+    "name": "cafe-orders",
+    "hash": "sha256:16399a5220a4e1de3fde6e91790a55d7459575f154459a38d315d2a150ff643f",
+    "declaredVersion": "3.0.0",
+    "title": "Cafe orders",
+    "version": "1.4.0"
+  },
+  "perspective": "application",
+  "inputs": {
+    "records": 7,
+    "scenarios": 3,
+    "sent": 3,
+    "received": 4
+  },
+  "measures": {
+    "channels": {
+      "covered": 4,
+      "total": 6,
+      "percent": 66.7
+    },
+    "operations": {
+      "covered": 3,
+      "total": 6,
+      "percent": 50
+    },
+    "messages": {
+      "covered": 5,
+      "total": 8,
+      "percent": 62.5
+    },
+    "payloads": {
+      "checked": 5,
+      "valid": 4,
+      "notChecked": 0
+    }
+  },
+  "channels": [
+    {
+      "id": "orderRequests",
+      "address": "cafe.{cafeId}.orders.requested",
+      "protocols": [
+        "kafka"
+      ],
+      "tags": [
+        "orders"
+      ],
+      "used": true,
+      "operations": [
+        {
+          "id": "receiveOrder",
+          "action": "receive",
+          "state": "full",
+          "messages": [
+            {
+              "id": "placeOrder",
+              "name": "PlaceOrder",
+              "seen": 1,
+              "checked": 1,
+              "invalid": 0,
+              "scenarios": [
+                {
+                  "name": "A customer orders and is told it is ready",
+                  "uri": "features/orders/order.feature"
+                }
+              ]
+            }
+          ],
+          "reply": {
+            "channelId": "orderPlaced",
+            "messages": [
+              {
+                "id": "orderPlaced",
+                "name": "OrderPlaced",
+                "seen": 1,
+                "checked": 1,
+                "invalid": 0,
+                "scenarios": [
+                  {
+                    "name": "A customer orders and is told it is ready",
+                    "uri": "features/orders/order.feature"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "orderPlaced",
+      "address": "cafe.{cafeId}.orders.placed",
+      "protocols": [
+        "kafka"
+      ],
+      "tags": [
+        "orders"
+      ],
+      "used": true,
+      "operations": [
+        {
+          "id": "announceOrder",
+          "action": "send",
+          "state": "not-exercised",
+          "messages": [
+            {
+              "id": "orderPlaced",
+              "name": "OrderPlaced",
+              "seen": 0,
+              "checked": 0,
+              "invalid": 0,
+              "scenarios": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "orderStatus",
+      "address": "cafe.{cafeId}.orders.{orderId}.status",
+      "protocols": [
+        "kafka"
+      ],
+      "tags": [
+        "orders"
+      ],
+      "used": true,
+      "operations": [
+        {
+          "id": "sendStatus",
+          "action": "send",
+          "state": "full",
+          "messages": [
+            {
+              "id": "orderReady",
+              "name": "OrderReady",
+              "seen": 1,
+              "checked": 1,
+              "invalid": 1,
+              "scenarios": [
+                {
+                  "name": "A customer orders and is told it is ready",
+                  "uri": "features/orders/order.feature"
+                }
+              ]
+            },
+            {
+              "id": "orderCancelled",
+              "name": "OrderCancelled",
+              "seen": 1,
+              "checked": 1,
+              "invalid": 0,
+              "scenarios": [
+                {
+                  "name": "An order is cancelled when the oat milk runs out",
+                  "uri": "features/orders/cancel.feature"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "refunds",
+      "address": "cafe.{cafeId}.refunds",
+      "protocols": [
+        "kafka"
+      ],
+      "tags": [
+        "payments"
+      ],
+      "used": false,
+      "operations": [
+        {
+          "id": "receiveRefund",
+          "action": "receive",
+          "state": "not-exercised",
+          "messages": [
+            {
+              "id": "refundRequested",
+              "name": "RefundRequested",
+              "seen": 0,
+              "checked": 0,
+              "invalid": 0,
+              "scenarios": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "kitchenTickets",
+      "address": "kitchen.tickets",
+      "protocols": [
+        "amqp"
+      ],
+      "tags": [
+        "kitchen"
+      ],
+      "used": true,
+      "operations": [
+        {
+          "id": "sendTicket",
+          "action": "send",
+          "state": "full",
+          "messages": [
+            {
+              "id": "kitchenTicket",
+              "name": "KitchenTicket",
+              "seen": 1,
+              "checked": 1,
+              "invalid": 0,
+              "scenarios": [
+                {
+                  "name": "Kitchen tickets go to the right station",
+                  "uri": "features/kitchen/tickets.feature"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "menuChanges",
+      "address": null,
+      "protocols": [
+        "kafka"
+      ],
+      "tags": [
+        "menu"
+      ],
+      "used": false,
+      "operations": [
+        {
+          "id": "announceMenu",
+          "action": "send",
+          "state": "not-exercised",
+          "messages": [
+            {
+              "id": "menuChanged",
+              "name": "MenuChanged",
+              "seen": 0,
+              "checked": 0,
+              "invalid": 0,
+              "scenarios": []
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "kind": "invalid-payload",
+      "channelId": "orderStatus",
+      "messageId": "orderReady",
+      "issues": [
+        {
+          "path": "/",
+          "keyword": "required",
+          "property": "readyAt",
+          "count": 1
+        }
+      ],
+      "records": 1,
+      "scenarios": [
+        {
+          "name": "A customer orders and is told it is ready",
+          "uri": "features/orders/order.feature"
+        }
+      ],
+      "steps": [
+        "Then the customer is told it is ready"
+      ]
+    },
+    {
+      "kind": "undeclared-direction",
+      "channelId": "orderPlaced",
+      "action": "receive",
+      "records": 1,
+      "scenarios": [
+        {
+          "name": "An order is cancelled when the oat milk runs out",
+          "uri": "features/orders/cancel.feature"
+        }
+      ],
+      "steps": [
+        "Given the cafe runs out of oat milk"
+      ]
+    },
+    {
+      "kind": "undeclared-channel",
+      "direction": "sent",
+      "protocol": "kafka",
+      "destination": "cafe.17.tips",
+      "addressless": [
+        "menuChanges"
+      ],
+      "records": 1,
+      "scenarios": [
+        {
+          "name": "Kitchen tickets go to the right station",
+          "uri": "features/kitchen/tickets.feature"
+        }
+      ],
+      "steps": [
+        "When a tip is shared"
+      ]
+    }
+  ],
+  "skipped": {
+    "otherSpecs": 0,
+    "withoutSpec": 0
+  }
+}

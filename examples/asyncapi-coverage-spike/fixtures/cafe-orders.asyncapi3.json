@@ -1,0 +1,154 @@
+{
+  "asyncapi": "3.0.0",
+  "info": { "title": "Cafe orders", "version": "1.4.0", "description": "Made up for the spike: a cafe's order service, from its own point of view." },
+  "servers": {
+    "events": { "host": "broker.cafe.test:9092", "protocol": "kafka" },
+    "tasks": { "host": "rabbit.cafe.test:5672", "protocol": "amqp" }
+  },
+  "channels": {
+    "orderRequests": {
+      "address": "cafe.{cafeId}.orders.requested",
+      "parameters": { "cafeId": { "description": "The cafe's id." } },
+      "servers": [{ "$ref": "#/servers/events" }],
+      "tags": [{ "name": "orders" }],
+      "messages": { "placeOrder": { "$ref": "#/components/messages/PlaceOrder" } }
+    },
+    "orderPlaced": {
+      "address": "cafe.{cafeId}.orders.placed",
+      "parameters": { "cafeId": {} },
+      "servers": [{ "$ref": "#/servers/events" }],
+      "tags": [{ "name": "orders" }],
+      "messages": { "orderPlaced": { "$ref": "#/components/messages/OrderPlaced" } }
+    },
+    "orderStatus": {
+      "address": "cafe.{cafeId}.orders.{orderId}.status",
+      "parameters": { "cafeId": {}, "orderId": {} },
+      "servers": [{ "$ref": "#/servers/events" }],
+      "tags": [{ "name": "orders" }],
+      "messages": {
+        "orderReady": { "$ref": "#/components/messages/OrderReady" },
+        "orderCancelled": { "$ref": "#/components/messages/OrderCancelled" }
+      }
+    },
+    "refunds": {
+      "address": "cafe.{cafeId}.refunds",
+      "parameters": { "cafeId": {} },
+      "servers": [{ "$ref": "#/servers/events" }],
+      "tags": [{ "name": "payments" }],
+      "messages": { "refundRequested": { "$ref": "#/components/messages/RefundRequested" } }
+    },
+    "kitchenTickets": {
+      "address": "kitchen.tickets",
+      "servers": [{ "$ref": "#/servers/tasks" }],
+      "tags": [{ "name": "kitchen" }],
+      "bindings": { "amqp": { "is": "routingKey", "exchange": { "name": "kitchen", "type": "topic" } } },
+      "messages": { "kitchenTicket": { "$ref": "#/components/messages/KitchenTicket" } }
+    },
+    "menuChanges": {
+      "address": null,
+      "description": "Each cafe names its own topic at start-up: the address is not known here.",
+      "servers": [{ "$ref": "#/servers/events" }],
+      "tags": [{ "name": "menu" }],
+      "messages": { "menuChanged": { "$ref": "#/components/messages/MenuChanged" } }
+    }
+  },
+  "operations": {
+    "receiveOrder": {
+      "action": "receive",
+      "channel": { "$ref": "#/channels/orderRequests" },
+      "messages": [{ "$ref": "#/channels/orderRequests/messages/placeOrder" }],
+      "reply": {
+        "channel": { "$ref": "#/channels/orderPlaced" },
+        "messages": [{ "$ref": "#/channels/orderPlaced/messages/orderPlaced" }]
+      }
+    },
+    "announceOrder": {
+      "action": "send",
+      "channel": { "$ref": "#/channels/orderPlaced" },
+      "messages": [{ "$ref": "#/channels/orderPlaced/messages/orderPlaced" }]
+    },
+    "sendStatus": {
+      "action": "send",
+      "channel": { "$ref": "#/channels/orderStatus" },
+      "messages": [
+        { "$ref": "#/channels/orderStatus/messages/orderReady" },
+        { "$ref": "#/channels/orderStatus/messages/orderCancelled" }
+      ]
+    },
+    "receiveRefund": {
+      "action": "receive",
+      "channel": { "$ref": "#/channels/refunds" },
+      "messages": [{ "$ref": "#/channels/refunds/messages/refundRequested" }]
+    },
+    "sendTicket": {
+      "action": "send",
+      "channel": { "$ref": "#/channels/kitchenTickets" },
+      "messages": [{ "$ref": "#/channels/kitchenTickets/messages/kitchenTicket" }]
+    },
+    "announceMenu": {
+      "action": "send",
+      "channel": { "$ref": "#/channels/menuChanges" },
+      "messages": [{ "$ref": "#/channels/menuChanges/messages/menuChanged" }]
+    }
+  },
+  "components": {
+    "messages": {
+      "PlaceOrder": {
+        "name": "PlaceOrder",
+        "contentType": "application/json",
+        "correlationId": { "location": "$message.header#/correlationId" },
+        "payload": {
+          "type": "object",
+          "required": ["items"],
+          "properties": {
+            "items": { "type": "array", "minItems": 1, "items": { "type": "object", "required": ["sku", "quantity"], "properties": { "sku": { "type": "string" }, "quantity": { "type": "integer", "minimum": 1 } } } },
+            "note": { "type": "string" }
+          }
+        }
+      },
+      "OrderPlaced": {
+        "name": "OrderPlaced",
+        "contentType": "application/json",
+        "correlationId": { "location": "$message.header#/correlationId" },
+        "payload": {
+          "type": "object",
+          "required": ["orderId", "total"],
+          "properties": { "orderId": { "type": "string" }, "total": { "type": "number", "minimum": 0 } }
+        }
+      },
+      "OrderReady": {
+        "name": "OrderReady",
+        "headers": { "type": "object", "required": ["type"], "properties": { "type": { "const": "order.ready" } } },
+        "payload": {
+          "type": "object",
+          "required": ["orderId", "readyAt"],
+          "properties": { "orderId": { "type": "string" }, "readyAt": { "type": "string", "format": "date-time" } }
+        }
+      },
+      "OrderCancelled": {
+        "name": "OrderCancelled",
+        "headers": { "type": "object", "required": ["type"], "properties": { "type": { "const": "order.cancelled" } } },
+        "payload": {
+          "type": "object",
+          "required": ["orderId", "reason"],
+          "properties": { "orderId": { "type": "string" }, "reason": { "enum": ["out-of-stock", "customer", "closing"] } }
+        }
+      },
+      "RefundRequested": {
+        "name": "RefundRequested",
+        "payload": { "type": "object", "required": ["orderId", "amount"], "properties": { "orderId": { "type": "string" }, "amount": { "type": "number" } } }
+      },
+      "KitchenTicket": {
+        "name": "KitchenTicket",
+        "payload": { "type": "object", "required": ["orderId", "station"], "properties": { "orderId": { "type": "string" }, "station": { "enum": ["bar", "grill", "pastry"] } } }
+      },
+      "MenuChanged": {
+        "name": "MenuChanged",
+        "payload": {
+          "schemaFormat": "application/vnd.apache.avro;version=1.9.0",
+          "schema": { "type": "record", "name": "MenuChanged", "fields": [{ "name": "sku", "type": "string" }] }
+        }
+      }
+    }
+  }
+}

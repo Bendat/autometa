@@ -1,0 +1,43 @@
+{
+  "asyncapi": "2.6.0",
+  "info": { "title": "Cafe loyalty", "version": "0.9.0" },
+  "servers": { "hub": { "url": "mqtt://hub.cafe.test:1883", "protocol": "mqtt" } },
+  "channels": {
+    "loyalty/visits": {
+      "publish": {
+        "operationId": "recordVisit",
+        "summary": "Others publish a visit; the loyalty service receives it.",
+        "message": { "$ref": "#/components/messages/VisitRecorded" }
+      }
+    },
+    "loyalty/{memberId}/points": {
+      "parameters": { "memberId": { "schema": { "type": "string" } } },
+      "subscribe": {
+        "operationId": "pointsChanged",
+        "summary": "The loyalty service publishes; others subscribe.",
+        "message": {
+          "oneOf": [
+            { "$ref": "#/components/messages/PointsEarned" },
+            { "$ref": "#/components/messages/PointsSpent" }
+          ]
+        }
+      }
+    }
+  },
+  "components": {
+    "messages": {
+      "VisitRecorded": {
+        "messageId": "visitRecorded",
+        "payload": { "type": "object", "required": ["memberId", "cafeId"], "properties": { "memberId": { "type": "string" }, "cafeId": { "type": "string" } } }
+      },
+      "PointsEarned": {
+        "messageId": "pointsEarned",
+        "payload": { "type": "object", "required": ["kind", "points"], "properties": { "kind": { "const": "earned" }, "points": { "type": "integer", "minimum": 1 } } }
+      },
+      "PointsSpent": {
+        "messageId": "pointsSpent",
+        "payload": { "type": "object", "required": ["kind", "points"], "properties": { "kind": { "const": "spent" }, "points": { "type": "integer", "minimum": 1 } } }
+      }
+    }
+  }
+}

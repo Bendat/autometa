@@ -1,0 +1,21 @@
+{
+  "name": "@autometa/examples-asyncapi-coverage-spike",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "THROWAWAY spike: AsyncAPI coverage from recorded message traffic. Not product code.",
+  "scripts": {
+    "test": "vitest run",
+    "compute": "node --experimental-strip-types tools/compute-demo.ts"
+  },
+  "dependencies": {
+    "@autometa/errors": "workspace:*",
+    "@autometa/http": "workspace:*",
+    "ajv": "8.12.0"
+  },
+  "devDependencies": {
+    "@types/node": "18.19.24",
+    "typescript": "^5.9.3",
+    "vitest": "4.1.12"
+  }
+}
