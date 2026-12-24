@@ -581,6 +581,36 @@ describe("what a passing record compares", () => {
     expect(JSON.stringify(rows)).not.toContain("a long document");
   });
 
+  it("runs no `length` getter of a typed array's own to record it", async () => {
+    let reads = 0;
+    class Counted extends Uint8Array {
+      override get length(): number {
+        reads += 1;
+        return 2;
+      }
+    }
+    const cups = new Counted(2);
+    // What the matcher itself reads, with nothing recorded: the record may add no read to it.
+    reads = 0;
+    unrecorded(() => ensure(cups).toHaveLength(2));
+    const matched = reads;
+    reads = 0;
+    const { rows } = await step(() => {
+      ensure(cups).toHaveLength(2);
+    });
+    expect(rows).toMatchObject([{ matcher: "toHaveLength", passed: true }]);
+    expect(rows[0]?.compared).toBeUndefined();
+    expect(reads).toBe(matched);
+  });
+
+  it("is the length of a typed array and a Buffer, by the language's own accessor", async () => {
+    const { rows } = await step(() => {
+      ensure(new Uint16Array(3)).toHaveLength(3);
+      ensure(Buffer.from("tea")).toHaveLength(3);
+    });
+    expect(rows.map((row) => row.compared)).toEqual([{ actual: "3" }, { actual: "3" }]);
+  });
+
   it("is the property for toHaveProperty, and nothing when there is none", async () => {
     const order = { customer: { name: "Ada" }, note: "a long document", lines: [{ cups: 2 }] };
     const { rows } = await step(() => {

@@ -264,14 +264,19 @@ export function comparedValue(value: unknown): { readonly actual: string; readon
   }
 }
 
+/** The accessor every typed array inherits its `length` from. */
+const TYPED_ARRAY_LENGTH = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype) as object, "length")?.get;
+
 /** The `length` that `toHaveLength` read, or nothing where the value has none. */
 export function comparedLength(value: unknown): { readonly actual: string; readonly truncated?: true } | undefined {
   try {
     if (value === null || value === undefined) {
       return undefined;
     }
-    // A typed array's `length` is an accessor of the language's own, so it is safe to read.
-    const length = ArrayBuffer.isView(value) ? (value as unknown as { readonly length?: unknown }).length : dataOf(Object(value) as object, "length");
+    const found = descriptorOf(Object(value) as object, "length");
+    // A typed array's `length` is an accessor of the language's own, safe to call. Any other accessor is the subject's
+    // code, one that overrides it included: it is not run, and the row says no length.
+    const length: unknown = found?.get !== undefined && found.get === TYPED_ARRAY_LENGTH ? found.get.call(value) : found?.value;
     return typeof length === "number" ? comparedValue(length) : undefined;
   } catch {
     return undefined;
