@@ -16,7 +16,7 @@ const ROW = 14;
 /** A line of a panel's title, above its plot. */
 const TITLE = 20;
 const RATE_HEIGHT = 120;
-const P95_HEIGHT = 150;
+const P95_HEIGHT = 170;
 /** A letter of the chart's 11px text, about. */
 const LETTER = 6.2;
 
@@ -50,7 +50,8 @@ const overlaps = (a: Box, b: Box): boolean => a.left < b.right && b.left < a.rig
 
 /**
  * Where a bound is named: at its left or right end, above or below its line, wherever the fewest of the measured points
- * and of the other bounds' names are in the way. The first of those is above, at the left.
+ * and of the other bounds' names are in the way. The first of those is above, at the left. None is set close to the
+ * time axis under the plot.
  */
 function placeName(
   { from, to, line, wide }: { from: number; to: number; line: number; wide: number },
@@ -66,7 +67,7 @@ function placeName(
   ].map((place) => {
     const left = place.anchor === "start" ? place.x : place.x - wide;
     const box = { left, right: left + wide, top: place.y - 9, bottom: place.y + 3 };
-    const outside = box.top < floor.top - 8 || box.bottom > floor.bottom;
+    const outside = box.top < floor.top - 8 || box.bottom > floor.bottom - 8;
     const inTheWay =
       (outside ? 1e6 : 0) +
       taken.filter((other) => overlaps(box, other)).length * 1e3 +

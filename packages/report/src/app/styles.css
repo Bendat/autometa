@@ -4012,7 +4012,8 @@ button.row-body:hover {
   flex: 1 1 0;
   min-width: 0;
 }
+/* A window can be a pixel wide: its ring stands off it, thin, so it frames the window and does not fill it. */
 .ld-windows span:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
 }
