@@ -44,6 +44,8 @@ await adminUsers.get();
 | `signal` | an `AbortSignal` added to the inherited ones: aborting any of them (and a per-call `abortSignal`, and the timeout) aborts the call. A call made after a signal aborted fails at once |
 | `keepCredentials` | `true` sends the client's credentials to other origins than its base URL's too: [credentials and other origins](#credentials-and-other-origins) |
 | `transport` | the transport of the new client |
+| `redirects` | `"follow"` (the default) or `"manual"`, which returns the 3xx itself as the response: [redirects](#redirects) |
+| `mask` | header names, query parameters and JSON fields to mask where an exchange is recorded: [masking by name](#masking-by-name) |
 
 `withoutHeader(name)` returns a client without a header it inherited, in any casing of its name. `template(pathTemplate)` tags the client's request template (such as `"/orders/{id}"`) for the exchange ledger. Plugins are shared with the client it derives from, so a ledger or a plugin added to the root sees the calls of every derived client. An abort of a `signal` while a call waits out a retry's backoff ends the wait at once: the call rejects and is not retried.
 
@@ -1214,7 +1216,7 @@ In a suite tree you do not add the plugin: [`httpClient`](#the-httpclient-fixtur
 
 ### The `httpClient` fixture
 
-`@autometa/http/runner` exports `httpClient(options | (world) => options, { scope }?)`, the client as a [package fixture](../../guide/suite-tree.md#http) of the suite tree: it puts `http` at the top of the world, one client per scenario by default. A project that uses HTTP lists `@autometa/http` and imports it from here; `@autometa/autometa` does not export it from its root. It is a separate entry point, so `@autometa/http` itself imports nothing from the suite tree; `@autometa/suite-tree` and `@autometa/env` are optional peer dependencies, needed only by `/runner` (install them if you use `@autometa/http` without core). The entry point shares the main entry's classes: a client it builds is an `instanceof HTTP`, its failures are `instanceof HTTPError`, and `HTTP.registerSharedPlugin` reaches it. `@autometa/http` exports `HTTP`, `HTTPError`, `HTTPTransportError`, `HTTPSchemaValidationError` and `HTTPPollTimeoutError` as values, so `rejects.toThrow(HTTPError)` works with an import from that package alone.
+`@autometa/http/runner` exports `httpClient(options | (world) => options, { scope }?)`, the client as a [package fixture](../../guide/suite-tree.md#http) of the suite tree: it puts `http` at the top of the world, one client per scenario by default. `@autometa/autometa` exports it from its root, so a project imports `httpClient` from there; a project that installs `@autometa/http` on its own imports it from `@autometa/http/runner`. It is a separate entry point, so `@autometa/http` itself imports nothing from the suite tree; `@autometa/suite-tree` and `@autometa/env` are optional peer dependencies, needed only by `/runner` (install them if you use `@autometa/http` without core). The entry point shares the main entry's classes: a client it builds is an `instanceof HTTP`, its failures are `instanceof HTTPError`, and `HTTP.registerSharedPlugin` reaches it. `@autometa/http` exports `HTTP`, `HTTPError`, `HTTPTransportError`, `HTTPSchemaValidationError` and `HTTPPollTimeoutError` as values, so `rejects.toThrow(HTTPError)` works with an import from that package alone.
 
 | Option | Meaning |
 | --- | --- |
@@ -1368,7 +1370,7 @@ The axios transport is a recipe, not an export: `@autometa/http` does not depend
 // src/http/axios-transport.ts
 import type { HTTPRequest } from "@autometa/autometa";
 import type { HTTPTransport } from "@autometa/autometa";
-import type { HTTPAdditionalOptions, StatusCode } from "@autometa/autometa";
+import type { HTTPAdditionalOptions, HttpStatusCode } from "@autometa/autometa";
 
 export interface AxiosRequestConfigLike extends Record<string, unknown> {
   url?: string;
@@ -1439,7 +1441,7 @@ export function createAxiosTransport(
       const response = await axios.request(config);
 
       return {
-        status: response.status as StatusCode,
+        status: response.status as HttpStatusCode,
         statusText: response.statusText,
         headers: response.headers ?? {},
         data: response.data as TResponse,
@@ -1514,7 +1516,7 @@ If your runner executes scenarios concurrently, prefer storing logs in a `state`
 
 ```ts
 import { createLoggingPlugin, type HTTPLogEvent, HTTP } from "@autometa/autometa";
-import { registerTestListener } from "@autometa/events";
+import { registerTestListener } from "@autometa/autometa/events";
 
 let activeScenarioId: string | undefined;
 const logsByScenario = new Map<string, HTTPLogEvent[]>();

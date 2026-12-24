@@ -28,6 +28,9 @@ const ALLOWED: ReadonlySet<string> = new Set([
   "@autometa/autometa/env",
   "@autometa/autometa/events",
   "@autometa/autometa/openapi",
+  "@autometa/autometa/openapi/generate",
+  "@autometa/autometa/openapi/runner",
+  "@autometa/autometa/errors",
   "@autometa/autometa/gherkin",
   "@autometa/autometa/http/steps",
   "@autometa/autometa/http/envelopes",
@@ -47,11 +50,8 @@ const UNCHECKED = [/^concepts\/for-tool-authors\//, /^migrating\//];
  * `attach` and `onHostEnd`, the generated-code subpaths of OpenAPI) need a taught entry point first.
  */
 const PENDING: Readonly<Record<string, readonly string[]>> = {
-  "how-to/running/flaky-scenarios": ["@autometa/events"],
-  "how-to/running/repeat-runs": ["@autometa/events"],
   "reference/api/assertions": ["@autometa/assertions", "@autometa/autometa/assert"],
-  "reference/api/http-client": ["@autometa/events", "@autometa/messages/testing"],
-  "reference/api/openapi": ["@autometa/openapi/generate", "@autometa/openapi/runner"],
+  "reference/api/http-client": ["@autometa/messages/testing"],
   "reference/api/suite-tree-api": ["@autometa/autometa/executor"],
   "reference/technical/error-codes": ["@autometa/assertions", "@autometa/errors", "@autometa/project/runtime"],
   "reference/technical/events": ["@autometa/autometa/executor", "@autometa/errors/node", "@autometa/events", "@autometa/injection", "@autometa/messages/view"],
