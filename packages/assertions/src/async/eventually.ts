@@ -64,6 +64,8 @@ export class EventuallyError extends EnsureError {
       // verdict chose for one (its `actual`), never more than the matcher would print.
       (this as { actual?: unknown }).actual = shownOf(details.last);
       if (details.last.failure) {
+        // With the matcher's own `expected`, the failure has the two sides of a diff, as the assertion made once does.
+        (this as { expected?: unknown }).expected = details.last.failure.expected;
         this.lastFailure = details.last.failure;
       }
     } else if (details.last.kind === "error") {

@@ -454,3 +454,25 @@ describe("a poll whose values are withheld", () => {
     expect(JSON.stringify(rows)).not.toContain("bob-secret-token");
   });
 });
+
+describe("a poll that gave up on a comparison", () => {
+  const poll = () => ensure.eventually(() => ({ n: 1 }), { attempts: 1 }).toEqual({ n: 2 });
+
+  it("records the same diff as the assertion made once, with its attempts", async () => {
+    const once = await step(() => ensure({ n: 1 }).toEqual({ n: 2 }));
+    const polled = await step(poll);
+    const failure = polled.rows[0]?.failure;
+    expect(once.rows[0]?.failure).toMatchObject({ expected: { n: 2 }, actual: { n: 1 } });
+    expect(failure?.expected).toEqual(once.rows[0]?.failure?.expected);
+    expect(failure?.actual).toEqual(once.rows[0]?.failure?.actual);
+    expect(failure?.message).toContain("did not pass after 1 attempt");
+    expect(polled.rows[0]?.attempts).toBe(1);
+  });
+
+  it("still records no value where values are withheld", async () => {
+    const { rows } = await step(() => withoutValues(poll));
+    expect(rows[0]).toMatchObject({ passed: false, attempts: 1, withheld: true });
+    expect(Object.keys(rows[0]?.failure ?? {})).toEqual(["message"]);
+    expect(JSON.stringify(rows)).not.toMatch(/"n"|n: \d/);
+  });
+});
