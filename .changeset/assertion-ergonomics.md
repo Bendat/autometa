@@ -5,5 +5,7 @@
 
 Assertion ergonomics:
 
+- A node matcher's failure names its subject in its first line, `ensure(cups).toBeEven()`, when the
+  chain or the matcher names one.
 - A node's domain matchers are typed on the chains `each`, `toSatisfyAll` and `toSatisfyAny` give
   their callbacks, and after `as`, `map`, `pluck` and `prop`.

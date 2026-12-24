@@ -97,6 +97,16 @@ const shownOf = (outcome: unknown): { readonly actual?: unknown; readonly expect
 const show = (value: unknown): string => inspect(value, { depth: 3, breakLength: Infinity, maxArrayLength: 10 });
 const callOf = (name: string, args: readonly unknown[]): string => `${name}(${args.map(show).join(", ")})`;
 
+/**
+ * The subject of a failure's first line: written as a built-in writes its call, around the name the chain or the matcher
+ * gave. `expect(received)` where there is none, or where the name would make the line read as a built-in's own
+ * (`ensure(received)`), which `@autometa/http` takes to hold no argument of a matcher.
+ */
+const subjectOf = (label: string | undefined): string => {
+  const call = `ensure(${label?.replace(/\s+/g, " ").trim() ?? ""})`;
+  return call === "ensure()" || call.startsWith("ensure(received)") ? "expect(received)" : call;
+};
+
 /** The failure of a node's matcher, in the shape of the assertions package's own. */
 const failureOf = (
   name: string,
@@ -109,7 +119,7 @@ const failureOf = (
 ): EnsureError =>
   new EnsureError({
     matcher: name,
-    message: [`expect(received)${negated ? ".not" : ""}.${callOf(name, args)}`, reason ?? `Expected value ${negated ? "not " : ""}to pass ${callOf(name, args)}`].join("\n"),
+    message: [`${subjectOf(label)}${negated ? ".not" : ""}.${callOf(name, args)}`, reason ?? `Expected value ${negated ? "not " : ""}to pass ${callOf(name, args)}`].join("\n"),
     actual: "actual" in shown ? shown.actual : subject,
     ...("expected" in shown ? { expected: shown.expected } : {}),
     ...(label !== undefined ? { receivedLabel: label } : {}),

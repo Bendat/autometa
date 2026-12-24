@@ -71,6 +71,14 @@ Expected: "closed"
 Received: "closed"
 ```
 
+When the chain or the matcher names the subject, the first line says the name, written as a built-in writes its call:
+
+```text
+ensure(the second reply).toBeRefusedWith(409, 'out_of_stock')
+```
+
+That is `ensure(reply).as("the second reply")`, `{ label: "the second reply" }` or the matcher's [`subject`](#name-what-the-matcher-checks).
+
 ## A paid order: a record and a table
 
 `assertionChecks.toMatchTable` compares the order's lines with the step's table, and fails with the same table diff as `ensure(lines).toMatchTable(table)`:
