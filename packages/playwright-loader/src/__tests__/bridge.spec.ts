@@ -119,3 +119,20 @@ describe("files the config names explicitly", () => {
     expect(explicitFiles({ root: projectRoot, model: { config: {} } } as unknown as ProjectHandle).size).toBe(0);
   });
 });
+
+describe("strings written into the generated module", () => {
+  // Strings that would end a script element or a line if written into the generated source as they are.
+  const hostile = "</script><script>alert(1)</script>\u2028\u2029\"'`${x}";
+
+  it("keeps the feature's text and paths inside their literals, with the same values", () => {
+    const hostileRoot = join(root, hostile);
+    const path = join(hostileRoot, "deep.feature");
+    const code = generateBridgeCode(path, hostile, hostileRoot);
+    const literal = (key: string): unknown => JSON.parse(new RegExp(`^\\s*${key}: (".*"),$`, "mu").exec(code)?.[1] ?? "null");
+
+    expect(code).not.toMatch(/[<\u2028\u2029]/u);
+    expect(literal("source")).toBe(hostile);
+    expect(literal("feature")).toBe(path.replace(/\\/gu, "/"));
+    expect(literal("cwd")).toBe(hostileRoot.replace(/\\/gu, "/"));
+  });
+});

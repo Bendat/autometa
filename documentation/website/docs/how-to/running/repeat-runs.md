@@ -123,7 +123,7 @@ Environment: default | Total: 1 | Passed: 1 | Duration: 14 ms
 **In events.** Every `scenario.started` and `scenario.completed` of a repeated scenario carries `repeat: { index, of }` (`index` is zero-based) and its `attempt`, which starts at `0` again in each repetition. The last one has the scenario's `outcome`:
 
 ```ts title="src/support/repeat.events.ts"
-import { registerTestListener } from "@autometa/events";
+import { registerTestListener } from "@autometa/autometa/events";
 
 registerTestListener({
   onScenarioCompleted({ event }) {

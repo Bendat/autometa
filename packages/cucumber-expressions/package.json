@@ -1,6 +1,6 @@
 {
   "name": "@autometa/cucumber-expressions",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Cucumber expression helpers and parameter utilities for Autometa",
   "repository": {
     "type": "git",
@@ -46,6 +46,7 @@
     "node": ">=22.19.0"
   },
   "dependencies": {
+    "@autometa/errors": "workspace:*",
     "@cucumber/cucumber-expressions": "^16.1.2"
   },
   "devDependencies": {

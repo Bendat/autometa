@@ -1,6 +1,6 @@
 ---
 title: "Read the report"
-sidebar_label: "17 Read the report"
+sidebar_label: "18 Read the report"
 description: "Build one HTML page from a run, with its features, its API coverage and its history."
 slug: /guide/read-the-report
 ---
@@ -26,7 +26,7 @@ pnpm exec autometa run --standalone --format messages
 ```
 
 ```text title="The last lines" output=run-messages
-Environment: default | Total: 25 | Passed: 23 | Held: 1 | Pending: 1 | Duration: 300 ms
+Environment: default | Total: 26 | Passed: 24 | Held: 1 | Pending: 1 | Duration: 300 ms
 quarantined: 1 held, 0 passing
   ◇ Vouchers › Paying with a voucher (The café does not accept vouchers: it answers 501; payments-team, since 2026-12-14)
 ```
@@ -64,7 +64,7 @@ pnpm exec autometa-report reports/run.ndjson --project reports/project.json --co
 ```
 
 ```text title="Output" output=report-guide
-Wrote ./reports/run.html (301 KB): 25 scenarios, 23 passed, 0 failed, 1 held.
+Wrote ./reports/run.html (301 KB): 26 scenarios, 24 passed, 0 failed, 1 held.
 History: wrote reports/history.jsonl, 1 run.
 ```
 
@@ -107,7 +107,7 @@ pnpm exec autometa-report reports/run.ndjson --project reports/project.json --co
 ```
 
 ```text title="What the second command prints" output=report-again
-Wrote ./reports/run.html (301 KB): 25 scenarios, 23 passed, 0 failed, 1 held.
+Wrote ./reports/run.html (301 KB): 26 scenarios, 24 passed, 0 failed, 1 held.
 History: read reports/history.jsonl (not changed), 2 runs with this one.
 ```
 

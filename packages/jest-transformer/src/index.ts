@@ -29,6 +29,13 @@ interface TransformResult {
 }
 
 /**
+ * `value` as a literal in generated JavaScript. JSON.stringify quotes it; `<` (so `</script>` cannot end a script
+ * element) and the line separators U+2028 and U+2029 are escaped too. The literal reads as the same value.
+ */
+const toCodeLiteral = (value: string): string =>
+  JSON.stringify(value).replace(/[<\u2028\u2029]/gu, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
+
+/**
  * Jest transformer for .feature files.
  * Converts Gherkin feature files into Jest test suites.
  *
@@ -48,13 +55,13 @@ export function process(
   const configOption = options.transformerConfig?.configPath;
   const code = `
 const { describe } = require('@jest/globals');
-const { loadFeature, execute, coordinateRunnerFeature } = require(${JSON.stringify(locateRuntime())});
+const { loadFeature, execute, coordinateRunnerFeature } = require(${toCodeLiteral(locateRuntime())});
 
 const __entry = loadFeature({
-  feature: ${JSON.stringify(featureFile)},
-  source: ${JSON.stringify(sourceText)},
-  cwd: ${JSON.stringify(normalizeSlashes(options.config.rootDir))},
-  config: ${JSON.stringify(configOption)},
+  feature: ${toCodeLiteral(featureFile)},
+  source: ${toCodeLiteral(sourceText)},
+  cwd: ${toCodeLiteral(normalizeSlashes(options.config.rootDir))},
+  config: ${configOption === undefined ? "undefined" : toCodeLiteral(configOption)},
   load: (file) => require(file),
 });
 

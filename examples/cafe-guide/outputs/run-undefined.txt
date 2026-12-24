@@ -1,3 +1,11 @@
+Preflight: 1 undefined step.
+
+Undefined steps (1)
+  src/features/terrace.feature
+    line 4  Given the terrace is open
+      AM2101: no definition matches; runs on the root
+
+The run continues, and the scenarios with these steps fail as they do without a preflight. `autometa steps` lists every step finding.
 Feature: The terrace
   ✗ Scenario: The terrace is open (5 ms)
     ✗ Given the terrace is open  src/features/terrace.feature:4
@@ -13,11 +21,3 @@ Feature: The terrace
 
         10 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
 Environment: default | Total: 1 | Failed: 1 | Duration: 300 ms
-Preflight: 1 undefined step.
-
-Undefined steps (1)
-  src/features/terrace.feature
-    line 4  Given the terrace is open
-      AM2101: no definition matches; runs on the root
-
-The run continues, and the scenarios with these steps fail as they do without a preflight. `autometa steps` lists every step finding.

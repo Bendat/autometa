@@ -36,4 +36,4 @@ This page is for you if you have a cucumber-js suite. Features, Cucumber express
 | a `DataTable` handler parameter | `table` on the world |
 | `table.raw()`, `rows()`, `hashes()`, `rowsHash()`, `transpose()` | the same, with the same behaviour |
 | the table's cells | strings, as in cucumber-js |
-| a handler with the wrong number of parameters fails at run time | `table` is `undefined` when the step has no table, and its type says so |
+| a handler with the wrong number of parameters fails at run time | a step declares its table, `{ table: tableOf() }`; one that declares none fails on a table the feature gives it ([AM2302](../reference/technical/error-codes.md#am2302)), and `tableOf().optional()` takes a step with or without one |

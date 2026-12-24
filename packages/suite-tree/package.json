@@ -1,6 +1,6 @@
 {
   "name": "@autometa/suite-tree",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "The suite tree: nodes (root, group, module), their declarations and registration functions. Internal: use it through @autometa/autometa.",
   "repository": {
     "type": "git",
@@ -60,6 +60,7 @@
   },
   "dependencies": {
     "@autometa/assertions": "workspace:*",
+    "@autometa/cucumber-expressions": "workspace:*",
     "@autometa/env": "workspace:*",
     "@autometa/errors": "workspace:*",
     "@autometa/events": "workspace:*",

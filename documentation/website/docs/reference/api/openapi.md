@@ -346,7 +346,7 @@ if (result.issues) {
 
 ```ts
 import { loadSpec } from "@autometa/autometa/openapi";
-import { checkGenerated, generateOpenapi, writeGenerated } from "@autometa/openapi/generate";
+import { checkGenerated, generateOpenapi, writeGenerated } from "@autometa/autometa/openapi/generate";
 
 const files = generateOpenapi(await loadSpec("specs/cafe.yaml"));  // [{ path, content }], nothing written yet
 writeGenerated(files, "src/generated/openapi/cafe");         // { written, unchanged, removed }
@@ -411,10 +411,10 @@ Descriptions become comments, and `deprecated: true` becomes `@deprecated`. `rea
 
 ### Running it from code
 
-`runGenerateOpenapi` in `@autometa/openapi/runner` does what [`autometa generate openapi`](../technical/cli.md#autometa-generate-openapi) does, without the config or the command line. It takes the project root and the `openapi.specs` section as plain values:
+`runGenerateOpenapi` in `@autometa/autometa/openapi/runner` (`@autometa/openapi/runner`) does what [`autometa generate openapi`](../technical/cli.md#autometa-generate-openapi) does, without the config or the command line. It takes the project root and the `openapi.specs` section as plain values:
 
 ```ts
-import { formatRunDiagnostics, runGenerateOpenapi } from "@autometa/openapi/runner";
+import { formatRunDiagnostics, runGenerateOpenapi } from "@autometa/autometa/openapi/runner";
 
 const result = await runGenerateOpenapi({
   root: process.cwd(),

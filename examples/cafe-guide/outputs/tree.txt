@@ -41,8 +41,9 @@ cafe/
 │   │       ├── node.ts
 │   │       └── orders.steps.ts
 │   ├── lib/
-│   │   └── loyalty/
-│   │       └── loyalty-cards.ts
+│   │   ├── loyalty/
+│   │   │   └── loyalty-cards.ts
+│   │   └── tab.ts
 │   ├── steps/
 │   │   ├── hooks.steps.ts
 │   │   ├── matching.steps.ts
@@ -50,7 +51,8 @@ cafe/
 │   │   ├── opening.steps.ts
 │   │   ├── ordering.steps.ts
 │   │   ├── payment.steps.ts
-│   │   └── tab.steps.ts
+│   │   ├── tab.steps.ts
+│   │   └── vouchers.steps.ts
 │   ├── features.spec.ts
 │   ├── menu.ts
 │   └── suite.ts

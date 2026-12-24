@@ -20,7 +20,20 @@ An envelope is two pure functions and a name: `wrap(message)` gives the body and
 
 ## Before you start
 
-You need a client for the service under test (see [the HTTP client](../../reference/api/http-client.md)). The imports are:
+You need a client for the service under test (see [the HTTP client](../../reference/api/http-client.md)). Declare it as a fixture, with its address in the env:
+
+```ts title="src/suite.ts"
+import { defineEnv, defineSuite, e, httpClient } from "@autometa/autometa";
+
+export const root = defineSuite({
+  env: defineEnv({ SHOP_URL: e.url().default("http://localhost:8080") }),
+  fixtures() {
+    return { http: httpClient(({ env }) => ({ baseUrl: env.SHOP_URL })) };
+  },
+});
+```
+
+The sends below run inside a step, where `http` comes from the world. The imports are:
 
 ```ts
 import { HTTP } from "@autometa/autometa";
@@ -38,8 +51,6 @@ const productChanges = nest(
   pubsubPush({ subscription: "projects/local-project/subscriptions/product-changes" }),
   debezium()
 );
-
-const http = HTTP.create({ baseUrl: process.env.SHOP_URL ?? "http://localhost:8080" });
 
 const response = await http
   .route("catalogue", "products")

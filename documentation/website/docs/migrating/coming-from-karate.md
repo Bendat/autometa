@@ -223,7 +223,7 @@ Scenario: An order with no drink is refused with the fields that are wrong
 | `karate.callSingle()` (once per run) | A fixture with `scope: "run"`, on the standalone runtime; see below. |
 | `call read('create-user.feature') users` (a loop) | A Scenario Outline, one row for each item. |
 | `Examples:` read from a file | Not in the steps: write the rows in the `Examples:` table. |
-| `karate-config.js`, `karate.env` | The environment: `defineEnv`, a `.env` file for each profile, and `--env`. |
+| `karate-config.js`, `karate.env` | The environment: `defineEnv`, a `.env` file for each profile, and `-e` (`--environment`). |
 
 ### `def` and `call`
 
@@ -257,7 +257,7 @@ export const root = defineSuite({
 });
 ```
 
-On the standalone runtime that works today. Vitest and Playwright get the same fixture in 1.0, and Jest after them. Until your host has it, setup that must run once per run is the host's global setup: [Start the services a run needs](../how-to/running/services-for-a-run.md) shows both.
+A `run` fixture is the standalone runtime's: Vitest, Jest and Playwright have no process that is the whole run, so a feature that reaches one does not load there ([AM2534](../reference/technical/error-codes.md#am2534)). On those hosts, setup that must run once per run is the host's global setup: [Start the services a run needs](../how-to/running/services-for-a-run.md) shows both.
 
 ### Examples from files
 

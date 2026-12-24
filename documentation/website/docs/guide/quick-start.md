@@ -71,7 +71,7 @@ A `tsconfig.json` with these settings lets TypeScript read your files the way Au
 
 A feature says what the system should do, in plain words. Save this as `src/features/opening.feature`.
 
-```gherkin title="src/features/opening.feature" file=examples/cafe-guide/src/features/opening.feature region=opening-feature
+```gherkin title="src/features/opening.feature" file=examples/cafe-guide/src/features/opening.feature
 Feature: Opening the café
 
   Scenario: The café opens
@@ -110,7 +110,7 @@ export const { Given } = root;
 
 A step is a function that carries out one phrase of a feature.
 
-```ts title="src/steps/opening.steps.ts" file=examples/cafe-guide/src/steps/opening.steps.ts region=opening-step
+```ts title="src/steps/opening.steps.ts" file=examples/cafe-guide/integration/stages/first-scenario/src/steps/opening.steps.ts
 import { Given } from "../suite";
 
 Given("the café is open", ({ log }) => {

@@ -20,7 +20,7 @@ The v0 documentation is no longer part of this site: [Autometa v0](./autometa-v0
 | Services as `@Fixture` classes, injected with `@Inject` | **Fixtures**: `fixtures() { return { till: () => new Till() } }`, read as `app.till`, with a scope and a teardown |
 | Step files found by name (`*.steps.ts`, `*.given.ts`) under `stepDefinitionsRoot` | Step files **listed in the config** under `roots.steps`, next to a `node.ts` for each group and module |
 | `Given("a foo", (app) => ...)`: the app is the last argument | `Given("a foo", (world) => ...)`: the **world** is the last argument |
-| `Before("name", cb)`, `After`, `Setup`, `Teardown` | `Before`, `After`, `BeforeAll`, `AfterAll` (and `BeforeRun`, `AfterRun` on the standalone runtime) on a node, with no name |
+| `Before("name", cb)`, `After`, `Setup`, `Teardown` | `Before`, `After`, `BeforeAll`, `AfterAll` (and `BeforeRun`, `AfterRun` on the standalone runtime) on a node; a hook's name is an option, `{ name }` |
 | `HTable` as the last argument, with the class passed after the callback | `table` on the world, a `DataTable` |
 | `autometa` package, run by Jest, config loaded from `setupFilesAfterEnv` | `@autometa/autometa`, run by Jest, Vitest, Playwright or the built-in runtime, with the config found by the runner |
 | `reflect-metadata` for decorators | Not needed |
@@ -423,7 +423,7 @@ Given("the till holds {int} coins", (coins: number, { state }) => {
 
 ## 5. Hooks
 
-v0 hooks had a description as their first argument and received the app. v1 hooks have no name and receive the world:
+v0 hooks had a description as their first argument and received the app. v1 hooks take no description argument (a name is an option, `{ name: "..." }`) and receive the world:
 
 ```ts title="v0"
 Before("Open the till", (app) => app.tillClient.open());
@@ -568,7 +568,7 @@ A name is unique across the tree, so two types may not share one ([AM2502](../re
 
 ### A step written as a RegExp
 
-A step whose text is a `RegExp` keeps working, with the same options as an expression step (D-100 1.2). Its groups arrive as strings, then the world, as in Cucumber-JS, with one difference: no parameter type converts a group. Annotate each group as `string` (or `string | undefined` for an optional one), and the world last, as in the v0 step below. A group that should be a number is read with `Number(...)` in the handler, or the step is rewritten with `{int}`:
+A step whose text is a `RegExp` keeps working, with the same options as an expression step. Its groups arrive as strings, then the world, as in Cucumber-JS, with one difference: no parameter type converts a group. Annotate each group as `string` (or `string | undefined` for an optional one), and the world last, as in the v0 step below. A group that should be a number is read with `Number(...)` in the handler, or the step is rewritten with `{int}`:
 
 ```ts title="src/steps/checkout.steps.ts"
 // Cucumber-JS
@@ -648,7 +648,7 @@ export default defineConfig({
 **`RuntimeReporter` is gone, with the `reporters` option of `runFeatures` that took it.** A reporter was an object with `onSuiteStart`, `onTestEnd` and the like, written against the CLI's own runtime. The same facts are events, and an event listener works on every runner, not only on the standalone one. A listener that told you how each scenario ended is:
 
 ```ts title="src/support/report.events.ts"
-import { registerTestListener } from "@autometa/events";
+import { registerTestListener } from "@autometa/autometa/events";
 
 registerTestListener({
   onScenarioCompleted({ event }) {
@@ -709,7 +709,7 @@ The release candidates of v1 offered a builder: `CucumberRunner.builder()...step
 | `bindingsTS()` | Not in 1.0, with the decorators it reads. See the row above |
 | `roots.app` and `roots.parameterTypes` in the config | Not needed: the node files in `roots.steps` declare them |
 | `stepsEnvironment` as the entry point of `roots.steps` | The root, each `node.ts` and each step file in `roots.steps` |
-| A step with a `tags` option | Not in the tree: a step takes `timeout` only, and registering `tags` throws [AM2502](../reference/technical/error-codes.md#am2502). Put the step on the group or module whose features use it, or use a hook with `tags` |
+| A step with a `tags` option | Not in the tree: a step takes `timeout`, `table`, `transpose` and `docString`, and registering `tags` throws [AM2502](../reference/technical/error-codes.md#am2502). Put the step on the group or module whose features use it, or use a hook with `tags` |
 
 A hook that had an `order` keeps it: `Before({ order: 1 }, ...)`.
 
@@ -721,8 +721,7 @@ The change is in what a builder holds. The defaults are **one whole valid value,
 
 ### From v0
 
-```ts
-// v0
+```ts title="v0"
 import { DTO, Builder } from "@autometa/dto-builder";
 
 class UserDto {

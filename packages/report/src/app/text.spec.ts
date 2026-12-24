@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Attachment } from "../model/types.js";
-import { hopTarget, redirectCount, textOf } from "./text.js";
+import { hopTarget, redirectCount, textOf, withoutTrailingNewlines } from "./text.js";
 
 const attachment = (overrides: Partial<Attachment>): Attachment => ({
   id: "a1",
@@ -83,4 +83,19 @@ describe("what an exchange says about its redirects", () => {
       "https://cafe.example.test/f?sig=‹masked›&x=1"
     );
   });
+});
+
+describe("withoutTrailingNewlines", () => {
+  it("drops the newlines at the end and keeps those inside", () => {
+    expect(withoutTrailingNewlines("a\n\nb\n\n")).toBe("a\n\nb");
+    expect(withoutTrailingNewlines("\n\n")).toBe("");
+    expect(withoutTrailingNewlines("a\r\n")).toBe("a\r");
+  });
+
+  it("reads a long run of newlines inside a log entry in linear time", () => {
+    const text = `a${"\n".repeat(100_000)}b`;
+    const started = performance.now();
+    expect(withoutTrailingNewlines(text)).toBe(text);
+    expect(performance.now() - started).toBeLessThan(2_000);
+  }, 120_000);
 });

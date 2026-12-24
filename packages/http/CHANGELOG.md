@@ -1,5 +1,14 @@
 # @autometa/http
 
+## 2.0.1
+
+### Patch Changes
+
+- Updated dependencies [aeae55d5c]
+- Updated dependencies [6b275fbba]
+  - @autometa/assertions@1.0.1
+  - @autometa/suite-tree@1.0.1
+
 ## 2.0.0
 
 ### Major Changes

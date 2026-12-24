@@ -348,7 +348,7 @@ Without a terminal that takes colour (`NO_COLOR` is set, or the output is a pipe
 The renderer draws a **scenario view**: plain data (it survives `JSON.stringify`), versioned (`version: 1`), with every string already masked by the redactor. `createScenarioViews` from `@autometa/messages/view` builds one from the events of a run, and calls you when a scenario is over. The page [Events](./events.md#one-result-per-scenario-createscenarioviews) shows the listener.
 
 ```ts
-import { registerTestListener } from "@autometa/events";
+import { registerTestListener } from "@autometa/autometa/events";
 import { isFrameworkStackFile } from "@autometa/errors/node";
 import { redact } from "@autometa/autometa/env";
 import { createScenarioViews } from "@autometa/messages/view";

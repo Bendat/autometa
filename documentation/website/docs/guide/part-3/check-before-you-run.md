@@ -1,6 +1,6 @@
 ---
 title: "Check before you run"
-sidebar_label: "13 Check before you run"
+sidebar_label: "14 Check before you run"
 description: "Verify the project, find steps a feature cannot see, check the environment of this machine, and read what a run checks first."
 slug: /guide/check-before-you-run
 ---
@@ -22,6 +22,8 @@ The first three run no scenario, no hook and no fixture, so they take seconds an
 
 The counts below are those of the example's finished project, so yours are smaller.
 
+A **scenario outline** is one scenario in a feature file and one run for each row of its examples. `verify` and `steps` read the files, so they count the outline once. `env check` and `run` count what would run, so they count each row: the menu's outline has three rows, which is why the two counts below differ by two.
+
 ```bash
 pnpm exec autometa verify
 ```
@@ -33,7 +35,7 @@ Profile: default
   resolve  ok       5 ms
   bind     ok       5 ms
 
-Checked 47 steps in 23 scenarios across 17 features.
+Checked 48 steps in 24 scenarios across 17 features.
 ok: nothing to fix.
 rev 000000000000
 ```
@@ -46,7 +48,7 @@ pnpm exec autometa steps
 
 ```text title="Output" output=steps
 Profile: default
-Checked 47 steps in 23 scenarios against 34 step definitions.
+Checked 48 steps in 24 scenarios against 35 step definitions.
 No undefined, ambiguous or out-of-scope steps, and no unused definitions.
 ```
 
@@ -57,13 +59,13 @@ pnpm exec autometa env check
 ```text title="Output" output=env-check
 Env for the profile "default": .env, the process environment
 
-  ok       root             16 scenarios
+  ok       root             17 scenarios
   ok       loyalty           2 scenarios
   ok       orders            3 scenarios
   ok       orders/counter    3 scenarios
   ok       orders/takeaway   1 scenario
 
-ok: the env of every selected node is complete (25 scenarios).
+ok: the env of every selected node is complete (26 scenarios).
 ```
 
 Each line of `env check` is a node, with the number of scenarios that run on it.
@@ -98,7 +100,7 @@ Steps defined out of scope (1)
       AM2103: runs on "orders", which does not see:
       - Then "the cup reads {string}"  [orders/takeaway]  src/glue/orders/takeaway/takeaway.steps.ts:4
 
-Checked 50 steps in 24 scenarios across 18 features.
+Checked 51 steps in 25 scenarios across 18 features.
 Not ok (exit 4).
 Rerun: autometa verify
 rev 000000000000
@@ -145,14 +147,14 @@ pnpm exec autometa env check
 ```text title="Output" output=env-check-no-key
 Env for the profile "default": .env, the process environment
 
-  ok       root             16 scenarios
+  ok       root             17 scenarios
   pending  loyalty           2 scenarios
            requires env CAFE_LOYALTY_KEY, which the profile "default" does not set
   ok       orders            3 scenarios
   ok       orders/counter    3 scenarios
   ok       orders/takeaway   1 scenario
 
-partial: 23 of 25 scenarios can run; 2 would be pending.
+partial: 24 of 26 scenarios can run; 2 would be pending.
 ```
 
 The loyalty group `requires` the key, so its scenarios would not run: the check calls them `pending`, and says so before a job spends its time. It exits with `7`, which means some of the suite can run and some cannot. A run at this point reports them as `pending` too, with the same reason. Put the line back.
@@ -169,4 +171,4 @@ The suite now has areas of its own, hooks, mapped steps and checks to run before
 
 ## Next
 
-[Choose a host](../part-4/choose-a-host.md) starts part 4.
+[Retries, repeats and quarantine](../part-4/retries-repeats-and-quarantine.md) starts part 4.

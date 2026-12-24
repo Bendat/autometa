@@ -1,2 +1,2 @@
-Wrote ./reports/run.html (301 KB): 25 scenarios, 23 passed, 0 failed, 1 held.
+Wrote ./reports/run.html (301 KB): 26 scenarios, 24 passed, 0 failed, 1 held.
 History: read reports/history.jsonl (not changed), 2 runs with this one.

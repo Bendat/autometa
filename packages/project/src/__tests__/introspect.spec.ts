@@ -62,6 +62,19 @@ const runWithJiti = (files: string[]): Promise<IntrospectedImport> => {
 
 const codes = (result: IntrospectedImport): string[] => result.diagnostics.map((diagnostic) => diagnostic.code);
 
+/** `value` as a literal in a generated script: quoted, with `<`, U+2028 and U+2029 escaped. It reads as the same value. */
+const toCodeLiteral = (value: unknown): string =>
+  JSON.stringify(value).replace(/[<\u2028\u2029]/gu, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
+
+describe("values written into a child script", () => {
+  it("cannot break out of their literals, and read as the same values", () => {
+    const hostile = ["</script><script>", "a\u2028b\u2029c", `"'\`\${x}\\`];
+    const literal = toCodeLiteral(hostile);
+    expect(literal).not.toMatch(/[<\u2028\u2029]/u);
+    expect(JSON.parse(literal)).toEqual(hostile);
+  });
+});
+
 describe("introspection mode", () => {
   it("imports a clean file with no findings", async () => {
     const files = project({ "steps/clean.cjs": "module.exports = { steps: [] };" });
@@ -456,9 +469,9 @@ describe("introspection mode: what a load leaves behind", () => {
     writeFileSync(
       script,
       [
-        `const jiti = require(${JSON.stringify(createRequire(import.meta.url).resolve("jiti"))})(__filename, { interopDefault: true });`,
-        `const { importIntrospected } = jiti(${JSON.stringify(fileURLToPath(new URL("../introspect.ts", import.meta.url)))});`,
-        `importIntrospected(${JSON.stringify(files)}, (file) => require(file), { root: ${JSON.stringify(root)}, detectors: "warn" }).then((result) => {`,
+        `const jiti = require(${toCodeLiteral(createRequire(import.meta.url).resolve("jiti"))})(__filename, { interopDefault: true });`,
+        `const { importIntrospected } = jiti(${toCodeLiteral(fileURLToPath(new URL("../introspect.ts", import.meta.url)))});`,
+        `importIntrospected(${toCodeLiteral(files)}, (file) => require(file), { root: ${toCodeLiteral(root)}, detectors: "warn" }).then((result) => {`,
         "  console.log('after the preflight');",
         "  process.stderr.write(JSON.stringify(result.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.file])) + '\\n');",
         "});",

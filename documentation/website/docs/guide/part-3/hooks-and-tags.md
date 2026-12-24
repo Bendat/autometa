@@ -1,6 +1,6 @@
 ---
 title: "Hooks and tags"
-sidebar_label: "11 Hooks and tags"
+sidebar_label: "12 Hooks and tags"
 description: "Run code around scenarios with hooks, limit a hook with a tag, read the order hooks run in, and choose scenarios by tag."
 slug: /guide/hooks-and-tags
 ---
@@ -56,6 +56,57 @@ Scenario: A regular's order carries their name
   Then the order is in the name of "Maya"
 ```
 
+<details>
+<summary><code>src/features/orders/customers.feature</code> and <code>src/glue/orders/orders.steps.ts</code>, whole</summary>
+
+```gherkin title="src/features/orders/customers.feature" file=examples/cafe-guide/src/features/orders/customers.feature
+Feature: Walk-ins and regulars
+
+  Scenario: A walk-in customer orders a cortado
+    When the customer orders 1 cortado
+    Then the order is in the name of "a walk-in customer"
+
+  @regular
+  Scenario: A regular's order carries their name
+    When the customer orders 1 espresso
+    Then the order is in the name of "Maya"
+```
+
+```ts title="src/glue/orders/orders.steps.ts" file=examples/cafe-guide/src/glue/orders/orders.steps.ts
+import { type OrderReply } from "../../suite";
+import { Before, Given, Then, When } from "#groups/orders";
+
+// Every scenario of the group starts with a customer: this hook seeds the slot, and a step may change it.
+Before(({ state, log }) => {
+  state.customer = "a walk-in customer";
+  log(`serving ${state.customer}`);
+});
+
+// A hook with `tags` runs only for the scenarios that match. It runs after the group's other `Before` hook, so it wins.
+Before({ name: "Maya is a regular", tags: "@regular" }, ({ state, log }) => {
+  state.customer = "Maya";
+  log(`serving ${state.customer}, a regular`);
+});
+
+Given("the customer is {word}", (name: string, { state }) => {
+  state.customer = name;
+});
+
+When("the customer orders {int} {drink}", async (quantity: number, name, { http, state }) => {
+  state.order = await http.route("orders").data({ drink: name, quantity, customer: state.customer }).returns<OrderReply>().post();
+});
+
+Then("the bill is {int}", (total: number, { state, ensure }) => {
+  ensure(state.order.data.total).toBe(total);
+});
+
+Then("the order is in the name of {string}", (name: string, { state, ensure }) => {
+  ensure(state.order.data.customer).toBe(name);
+});
+```
+
+</details>
+
 ## Hooks for the whole suite
 
 Hooks on the root run for every feature. These three go in a file of their own:
@@ -64,7 +115,7 @@ Hooks on the root run for every feature. These three go in a file of their own:
 // Once per worker, before its first scenario: is the café up?
 BeforeAll({ name: "the café answers" }, async ({ http, ensure }) => {
   const health = await http.route("health").get();
-  ensure(health.status).toBe(200);
+  ensure(health).toHaveStatus(200);
 });
 ```
 
@@ -82,7 +133,148 @@ After(({ scenario, log }) => {
 });
 ```
 
-The file imports `Before`, `After` and `BeforeAll` from `../suite`. `BeforeAll` runs once for each worker, before its first scenario, and reads the same client as the steps. `After` runs whatever the outcome, and knows it as `scenario.status`.
+The root exports them, so `src/suite.ts` gains three names:
+
+```ts title="src/suite.ts" file=examples/cafe-guide/src/suite.ts region=exports
+export const { Given, When, Then, Before, After, BeforeAll, tableOf, docStringOf } = root;
+```
+
+<details>
+<summary><code>src/steps/hooks.steps.ts</code> and <code>src/suite.ts</code>, whole</summary>
+
+```ts title="src/steps/hooks.steps.ts" file=examples/cafe-guide/src/steps/hooks.steps.ts
+import { After, Before, BeforeAll } from "../suite";
+
+// Once per worker, before its first scenario: is the café up?
+BeforeAll({ name: "the café answers" }, async ({ http, ensure }) => {
+  const health = await http.route("health").get();
+  ensure(health).toHaveStatus(200);
+});
+
+// Before every scenario of the suite, the root's first.
+Before(({ scenario, log }) => {
+  log(`starting "${scenario.name}"`);
+});
+
+// After every scenario, whatever its outcome. `scenario.status` is its verdict.
+After(({ scenario, log }) => {
+  log(`${scenario.status}: "${scenario.name}"`);
+});
+```
+
+```ts title="src/suite.ts" file=examples/cafe-guide/src/suite.ts
+import { assertionChecks, defineEnv, defineMatcher, defineParameterType, defineSuite, e, httpChecks, httpClient, response, type HTTPResponse } from "@autometa/autometa";
+import { startCafeApi } from "./cafe-api/server";
+import { Tab } from "./lib/tab";
+import { DRINKS, isDrink, type Drink } from "./menu";
+
+/** `{drink}` in a step's text: one of the drinks the café sells, handed to the step as a `Drink`. */
+const drink = defineParameterType({
+  name: "drink",
+  regexp: new RegExp(DRINKS.join("|")),
+  transformer: (text: string): Drink => {
+    if (!isDrink(text)) throw new Error(`"${text}" is not on the menu`);
+    return text;
+  },
+});
+
+/** `ensure(name).toBeOnTheMenu()`, and `is.toBeOnTheMenu()` inside an object or a list. */
+const toBeOnTheMenu = defineMatcher({
+  // What a failure calls the value, in place of `value`.
+  subject: "the drink",
+  check: (actual: string) => ({
+    pass: isDrink(actual),
+    message: (negated) => `"${actual}" is ${negated ? "" : "not "}on the menu (${DRINKS.join(", ")})`,
+    actual,
+  }),
+});
+
+/** `ensure(reply).toBeAQueuedOrderFor("latte")`: the café accepted the order, and it is waiting to be made. */
+const toBeAQueuedOrderFor = defineMatcher({
+  subject: "the order",
+  check: (actual: HTTPResponse<OrderReply>, name: Drink) => {
+    // The same checks as `toHaveStatus` and `toMatchObject`, so a failure reads as theirs do.
+    const accepted = httpChecks.toHaveStatus(actual, 201);
+    if (!accepted.pass) return accepted;
+    return assertionChecks.toMatchObject(actual.data, { drink: name, status: "queued" });
+  },
+});
+
+/**
+ * What the café reads from its environment. The values come from `.env` (committed, with demo values), then
+ * `.env.<profile>`, `.env.local` (never committed) and the process environment.
+ */
+const cafeEnv = defineEnv({
+  CAFE_NAME: e.string().default("The Corner Cafe"),
+  // Unset, the scenarios call the café the worker started (see the `cafe` fixture).
+  CAFE_URL: e.url().optional(),
+  LOYALTY_URL: e.url().optional(),
+  // Sent with every call as the `api-key` header. A secret: it is masked wherever the client writes text.
+  CAFE_API_KEY: e.string().secret().default("demo-cafe-key-0001"),
+  // Optional at the root: only the loyalty group needs the key.
+  CAFE_LOYALTY_KEY: e.string().secret().optional(),
+});
+
+/** What the café answers to `POST /orders`. */
+export interface OrderReply {
+  readonly id: string;
+  readonly drink: Drink;
+  readonly quantity: number;
+  readonly customer: string;
+  readonly status: string;
+  readonly total: number;
+}
+
+/**
+ * The root of the tree. Every group and module below it sees these steps, hooks, parameter types and matchers.
+ * `defineSuite` returns the node, and the functions that declare on it.
+ */
+export const root = defineSuite({
+  env: cafeEnv,
+  parameterTypes: [drink],
+  assertions: { matchers: { toBeOnTheMenu, toBeAQueuedOrderFor } },
+  // What a scenario remembers, named the way the business names it: the answer to the order it placed.
+  state: { order: response<HTTPResponse<OrderReply>>("Place Order") },
+  fixtures({ fixture, layers }) {
+    return layers(
+      {
+        // The café's API, started once per worker and stopped when the worker ends.
+        cafe: fixture(
+          async ({ env, cleanup }) => {
+            const api = await startCafeApi({ apiKey: env.CAFE_API_KEY });
+            cleanup.add("stop the café API", () => api.close());
+            return api;
+          },
+          { scope: "worker" }
+        ),
+        // A new tab for each scenario: what the customer in it has put on it.
+        tab: fixture(() => new Tab(), { scope: "scenario" }),
+      },
+      {
+        // The HTTP client. Its base URL and header come from `env`, so the same suite runs against
+        // a deployment. It takes the café's OpenAPI document by the name the config gives it
+        // (`openapi.specs.cafe`), so each call is named by the operation it belongs to. It has the
+        // worker's scope, so a hook that runs once per worker, like `BeforeAll`, reads it as a step does.
+        http: httpClient(
+          ({ env, app }) => ({
+            baseUrl: env.CAFE_URL ?? app.cafe.url,
+            headers: { "api-key": env.CAFE_API_KEY },
+            spec: "cafe",
+            capture: true,
+          }),
+          { scope: "worker" }
+        ),
+      }
+    );
+  },
+});
+
+export const { Given, When, Then, Before, After, BeforeAll, tableOf, docStringOf } = root;
+```
+
+</details>
+
+ `BeforeAll` runs once for each worker, before its first scenario, and reads the same client as the steps. `After` runs whatever the outcome, and knows it as `scenario.status`.
 
 There are hooks around a step, a `Rule:`, a feature and the whole run too. `BeforeRun` and `AfterRun` work on the standalone runtime only. [Lifecycle and scopes](../../concepts/lifecycle-and-scopes.md) lists them all.
 
