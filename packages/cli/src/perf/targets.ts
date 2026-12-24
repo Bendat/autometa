@@ -15,7 +15,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 import { DiagnosticError } from "@autometa/errors";
 import { installRequestGuard } from "@autometa/http/internal";
-import { getGlobalDispatcher, setGlobalDispatcher, type Dispatcher } from "undici";
+import { Dispatcher, getGlobalDispatcher, setGlobalDispatcher } from "undici";
 
 /** A request went to an origin `perf.targets` does not list. Exit code 2: the config, not the target, is what to change. */
 export const AM3601 = "AM3601";
@@ -70,22 +70,48 @@ export interface TargetGuard {
 }
 
 /**
- * Asks `check` before every dispatch of a dispatcher, which `fetch` makes once for each hop of a redirect. What it is
- * asked to send is handed on untouched, so it works whichever version of undici the dispatcher and the caller are.
+ * A dispatcher that asks `check` before every dispatch, which `fetch` makes once for each hop of a redirect, and hands
+ * what it is asked to send on untouched, so it works whichever version of undici the dispatcher and the caller are.
+ *
+ * It holds the dispatcher it guards and calls it as itself. A `Proxy`, `dispatcher.compose(...)`'s included, would call
+ * its methods with the proxy as `this`, which a dispatcher with `#private` fields (`RetryAgent`) refuses. What the
+ * dispatcher it extends does through `this.dispatch`, `request` and `stream` among it, is checked as `fetch` is.
  */
+class GuardedDispatcher extends Dispatcher {
+  constructor(
+    readonly guarded: Dispatcher,
+    private readonly check: (options: Dispatcher.DispatchOptions) => void
+  ) {
+    super();
+  }
+
+  override dispatch(options: Dispatcher.DispatchOptions, handler: Dispatcher.DispatchHandler): boolean {
+    this.check(options);
+    return this.guarded.dispatch(options, handler);
+  }
+
+  override close(callback: () => void): void;
+  override close(): Promise<void>;
+  override close(callback?: () => void): Promise<void> | void {
+    return callback ? this.guarded.close(callback) : this.guarded.close();
+  }
+
+  override destroy(error: Error | null, callback: () => void): void;
+  override destroy(callback: () => void): void;
+  override destroy(error: Error | null): Promise<void>;
+  override destroy(): Promise<void>;
+  override destroy(...args: unknown[]): Promise<void> | void {
+    return (this.guarded.destroy as (...passed: unknown[]) => Promise<void> | void).apply(this.guarded, args);
+  }
+}
+
 function dispatcherGuard(check: (options: Dispatcher.DispatchOptions) => void) {
-  const guarded = new WeakMap<Dispatcher, Dispatcher>();
+  const own = new WeakSet<Dispatcher>();
   const guard = (dispatcher: Dispatcher): Dispatcher => {
-    if (guarded.has(dispatcher)) return dispatcher;
-    const dispatch: Dispatcher["dispatch"] = (options, handler) => {
-      check(options);
-      return dispatcher.dispatch(options, handler);
-    };
-    const proxy = new Proxy(dispatcher, {
-      get: (target, key) => (key === "dispatch" ? dispatch : (target as unknown as Record<string | symbol, unknown>)[key]),
-    });
-    guarded.set(proxy, dispatcher);
-    return proxy;
+    if (own.has(dispatcher)) return dispatcher;
+    const wrapper = new GuardedDispatcher(dispatcher, check);
+    own.add(wrapper);
+    return wrapper;
   };
   return {
     guard,
@@ -95,11 +121,11 @@ function dispatcherGuard(check: (options: Dispatcher.DispatchOptions) => void) {
      */
     install: (): void => {
       const current = getGlobalDispatcher();
-      if (!guarded.has(current)) setGlobalDispatcher(guard(current));
+      if (!own.has(current)) setGlobalDispatcher(guard(current));
     },
     uninstall: (): void => {
-      const own = guarded.get(getGlobalDispatcher());
-      if (own !== undefined) setGlobalDispatcher(own);
+      const current = getGlobalDispatcher();
+      if (own.has(current)) setGlobalDispatcher((current as GuardedDispatcher).guarded);
     },
   };
 }
@@ -114,15 +140,13 @@ function dispatcherGuard(check: (options: Dispatcher.DispatchOptions) => void) {
 const withDispatcher = (init: RequestInit | undefined, dispatcher: Dispatcher): RequestInit =>
   ({ ...init, dispatcher }) as unknown as RequestInit;
 
-const urlOf = (input: unknown): URL | undefined => {
+/** The URL an address names, or nothing when it names no absolute one: such a request cannot be checked. */
+const urlOf = (address: unknown): URL | undefined => {
   try {
-    if (input instanceof URL) return input;
-    if (typeof input === "string") return new URL(input);
-    if (typeof input === "object" && input !== null && "url" in input && typeof input.url === "string") return new URL(input.url);
+    return new URL(String(address));
   } catch {
     return undefined;
   }
-  return undefined;
 };
 
 const methodOf = (input: unknown, init: unknown): string => {
@@ -136,27 +160,31 @@ export function installTargetGuard(options: TargetGuardOptions): TargetGuard {
   const patterns = options.targets.map(patternOf);
   const refusals = new WeakSet<Error>();
   let told = false;
-  const refuse = (url: URL, method: string, from: URL | undefined): DiagnosticError => {
+  const listedIn = `the "${options.environment}" environment's perf.targets`;
+  const refuse = (url: URL | undefined, method: string, from: URL | undefined): DiagnosticError => {
     const went =
-      from !== undefined && from.origin !== url.origin
+      from !== undefined && url !== undefined && from.origin !== url.origin
         ? `A request was redirected from ${from.origin} to ${url.origin}`
-        : `A request went to ${url.origin}`;
+        : `A request went to ${url?.origin}`;
     const error = new DiagnosticError(
       AM3601,
-      `${went}, which the "${options.environment}" environment's perf.targets does not list ` +
-        `(${options.targets.join(", ")}). The load stopped before sending it. Add the origin to ` +
-        `environments.${options.environment}.perf.targets if the load should reach it.`,
+      url === undefined
+        ? `A request named no absolute URL, so it cannot be checked against ${listedIn} ` +
+            `(${options.targets.join(", ")}). The load stopped before sending it. Give the request an absolute URL.`
+        : `${went}, which ${listedIn} does not list ` +
+            `(${options.targets.join(", ")}). The load stopped before sending it. Add the origin to ` +
+            `environments.${options.environment}.perf.targets if the load should reach it.`,
       { exitCode: 2 }
     );
     refusals.add(error);
     if (!told) {
       told = true;
-      options.onRefused({ origin: url.origin, method, error });
+      options.onRefused({ origin: url?.origin ?? "(no absolute URL)", method, error });
     }
     return error;
   };
-  const check = (url: URL, method: string, from?: URL): void => {
-    if (!patterns.some((pattern) => matches(pattern, url))) {
+  const check = (url: URL | undefined, method: string, from?: URL): void => {
+    if (url === undefined || !patterns.some((pattern) => matches(pattern, url))) {
       throw refuse(url, method, from);
     }
   };
@@ -165,25 +193,30 @@ export function installTargetGuard(options: TargetGuardOptions): TargetGuard {
   // Where the `fetch` call under way began, so that a refused hop can say what redirected it.
   const started = new AsyncLocalStorage<URL>();
   const dispatchers = dispatcherGuard(({ origin, method }) => {
-    const url = urlOf(origin);
-    if (url !== undefined) check(url, method, started.getStore());
+    check(urlOf(origin), method, started.getStore());
   });
   dispatchers.install();
   const original = globalThis.fetch;
   const guardedFetch: typeof fetch = (input, init) => {
     // A dispatcher set since the load began, by a `BeforeAll`, say, is guarded as the first was.
     dispatchers.install();
-    const url = urlOf(input);
-    if (url === undefined) return original(input, init);
+    let address: string;
+    let url: URL | undefined;
     try {
+      // What `fetch` would send to: a `Request`'s URL, or anything else read as a string, once, and sent as read.
+      address = input instanceof Request ? input.url : String(input);
+      url = urlOf(address);
       check(url, methodOf(input, init));
     } catch (error) {
       return Promise.reject(error instanceof Error ? error : new Error(String(error)));
     }
-    // A dispatcher given to the call is used instead of the global one, so it is guarded too.
+    // A dispatcher given to the call is used instead of the global one, so it is guarded too. A `Request` may carry one
+    // that cannot be read back (a private field), so a `Request` is always given one: the call's, or the global one.
     const own = (init as { dispatcher?: Dispatcher } | undefined)?.dispatcher;
-    const sent = own === undefined ? init : withDispatcher(init, dispatchers.guard(own));
-    return started.run(url, () => original(input, sent)).catch((error: unknown) => {
+    const target = input instanceof Request ? input : address;
+    const chosen = own ?? (input instanceof Request ? getGlobalDispatcher() : undefined);
+    const sent = chosen === undefined ? init : withDispatcher(init, dispatchers.guard(chosen));
+    return started.run(url as URL, () => original(target, sent)).catch((error: unknown) => {
       // `fetch` wraps what a dispatcher throws in "fetch failed": the refusal is what the caller should see.
       const cause = error instanceof Error ? (error as Error & { cause?: unknown }).cause : undefined;
       throw cause instanceof Error && refusals.has(cause) ? cause : error;

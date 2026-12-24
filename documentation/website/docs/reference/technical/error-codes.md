@@ -4501,7 +4501,7 @@ The codes of [`autometa perf`](./cli.md#autometa-perf), which runs the scenarios
 
 **Status:** emitted. **Severity:** error. **Exit code:** 2.
 
-**Meaning.** A request of the load went to an origin the environment's `perf.targets` does not list, so it was refused before it was sent and the load stopped. No iteration starts after it; those already running end, and the figures so far are kept. The check covers requests through `fetch` and Autometa's HTTP clients: each request is checked after request plugins have set where it goes, and each redirect's hop after redirects, before anything is sent there. It does not cover `node:http`, `node:https` or other clients that open sockets themselves (a database driver, a raw socket). A client given a transport of your own, or a dispatcher of your own that follows redirects itself, is checked for what Autometa sees it send, not for the redirects followed inside it.
+**Meaning.** A request of the load went to an origin the environment's `perf.targets` does not list, so it was refused before it was sent and the load stopped. No iteration starts after it; those already running end, and the figures so far are kept. The check covers requests through `fetch` and Autometa's HTTP clients: each request is checked after request plugins have set where it goes, and each redirect's hop after redirects, before anything is sent there. It does not cover `node:http`, `node:https` or other clients that open sockets themselves (a database driver, a raw socket). A client given a transport of your own, or a dispatcher of your own that follows redirects itself, is checked for what Autometa sees it send, not for the redirects followed inside it. A request that names no absolute URL, a relative one say, cannot be checked, so it is refused too. During a load, a `dispatcher` given to `new Request(url, { dispatcher })` is not used: the request is sent with the global dispatcher, so that every hop of a redirect is checked. Give it to `fetch`'s second argument instead.
 
 **Emitted by.** `@autometa/cli` (`packages/cli/src/perf/targets.ts`).
 
@@ -4509,6 +4509,7 @@ The codes of [`autometa perf`](./cli.md#autometa-perf), which runs the scenarios
 
 ```text
 AM3601: A request went to https://payments.example.test, which the "load" environment's perf.targets does not list (http://127.0.0.1:4000). The load stopped before sending it. Add the origin to environments.load.perf.targets if the load should reach it.
+AM3601: A request named no absolute URL, so it cannot be checked against the "load" environment's perf.targets (http://127.0.0.1:4000). The load stopped before sending it. Give the request an absolute URL.
 AM3601: A request was redirected from http://127.0.0.1:4000 to https://payments.example.test, which the "load" environment's perf.targets does not list (http://127.0.0.1:4000). The load stopped before sending it. Add the origin to environments.load.perf.targets if the load should reach it.
 ```
 

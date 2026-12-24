@@ -39,7 +39,7 @@ export default defineConfig({
 });
 ```
 
-`targets` lists the origins the load may reach: scheme, host and port, and nothing else. A request to any other origin is refused before it is sent, and the load stops ([AM3601](../../reference/technical/error-codes.md#am3601)). That covers requests through `fetch` and Autometa's HTTP clients, redirects included: each hop is checked before it is sent. It does not cover `node:http`, `node:https` or other clients that open sockets themselves, and a client given a transport of your own that follows redirects itself (an axios one, say) is checked before it sends, not at the redirects it follows. A leading `*.` takes in the subdomains of a host: `https://*.staging.example.test`.
+`targets` lists the origins the load may reach: scheme, host and port, and nothing else. A request to any other origin is refused before it is sent, and the load stops ([AM3601](../../reference/technical/error-codes.md#am3601)). That covers requests through `fetch` and Autometa's HTTP clients, redirects included: each hop is checked before it is sent. It does not cover `node:http`, `node:https` or other clients that open sockets themselves, and a client given a transport of your own that follows redirects itself (an axios one, say) is checked before it sends, not at the redirects it follows. During a load, give a dispatcher of your own to `fetch`'s second argument: one given to `new Request(...)` is not used. A leading `*.` takes in the subdomains of a host: `https://*.staging.example.test`.
 
 `model` says how the load runs:
 
