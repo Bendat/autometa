@@ -588,6 +588,7 @@ kbd {
   animation: reveal 0.16s ease-out;
 }
 .chips {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
@@ -618,10 +619,101 @@ kbd {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-select.chip {
+/* the filter pickers: a chip that opens a searchable list across the filter bar */
+.picker-trigger {
   background: var(--surface);
   border: 1px solid var(--line);
-  padding: 0 6px;
+  line-height: 24px;
+  max-width: 100%;
+}
+.picker-trigger .picker-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.picker-trigger svg {
+  flex: none;
+  color: var(--muted);
+  transform: rotate(90deg);
+}
+.picker-pop {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  width: min(100%, 360px);
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(20, 28, 45, 0.14);
+  z-index: 5;
+}
+.picker-search {
+  width: 100%;
+  height: 30px;
+  padding: 0 9px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--fg);
+  background: var(--sunken);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+.picker-search:focus-visible {
+  outline-offset: -1px;
+}
+.picker-search::placeholder {
+  color: var(--muted);
+}
+.picker-pop ul {
+  position: relative;
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  max-height: min(320px, 45vh);
+  overflow-y: auto;
+}
+.picker-pop [role="option"] {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 8px;
+  font-size: 13px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.picker-pop [role="option"][aria-selected="true"] {
+  background: var(--sel);
+}
+.picker-pop [role="option"].current .picker-name {
+  font-weight: 600;
+  color: var(--accent-text);
+}
+.picker-pop [role="option"].context {
+  color: var(--muted);
+}
+.picker-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.picker-id {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 11px var(--mono);
+  color: var(--muted);
+}
+.picker-pop .n {
+  margin-left: auto;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.picker-none {
+  padding: 6px 8px;
+  font-size: 13px;
+  color: var(--muted);
 }
 .count {
   color: var(--muted);
