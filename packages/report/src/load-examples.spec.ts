@@ -144,6 +144,9 @@ describe("a scenario's examples", () => {
     expect(text(view)).toContain("GET/menu200");
     expect(text(view)).toContain("x-loyalty-pin: ‹masked›");
     expect(text(view)).toContain("asking as ‹CAFE_TILL_CODE›");
+    // Its log is called one, as in a scenario's view (log-labels.spec.ts), and its media type is not on the page.
+    expect(all(document, ".ld-example details.att > summary").map(text)).toContain("Log");
+    expect(text(view)).not.toContain("x.cucumber.log");
     expect(text(view)).toContain("due 1.20 s");
     await press(document, /^Close$/, "#ld-mix");
     expect(opened(document)).toEqual([]);

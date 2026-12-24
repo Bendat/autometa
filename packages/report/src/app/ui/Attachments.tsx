@@ -315,6 +315,23 @@ export function Expander({
   );
 }
 
+const LOG_MEDIA_TYPE = "text/x.cucumber.log+plain";
+
+/**
+ * What a log entry is called, from its media type (D-134): "Log", or "Console" for what a step wrote to the console,
+ * and its level when it is not the ordinary one. `undefined` for anything that is not a log entry. The one place a log
+ * is titled: a scenario's view and a load's example both draw their attachments here.
+ */
+export function logLabel(mediaType: string): string | undefined {
+  const [type, ...parameters] = mediaType.split(";").map((part) => part.trim());
+  if (type !== LOG_MEDIA_TYPE) return undefined;
+  const value = (name: string): string | undefined =>
+    parameters.find((parameter) => parameter.startsWith(`${name}=`))?.slice(name.length + 1);
+  const word = value("source") === "console" ? "Console" : "Log";
+  const level = value("level");
+  return level === undefined || level === "info" ? word : `${word} · ${level}`;
+}
+
 export function AttachmentView({
   attachment,
   transcript,
@@ -379,11 +396,13 @@ export function AttachmentView({
       </a>
     );
   }
+  // A log entry says what it is in a word; its media type is a detail, for a hover.
+  const log = logLabel(type);
   return (
     <Expander
-      mediaType={type}
+      mediaType={log === undefined ? type : undefined}
       open={open}
-      summary={<span>{attachment.fileName ?? type}</span>}
+      summary={log === undefined ? <span>{attachment.fileName ?? type}</span> : <span title={type}>{log}</span>}
     >
       {body}
     </Expander>
