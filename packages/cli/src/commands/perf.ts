@@ -55,7 +55,7 @@ import {
   thresholdLines,
   type StoppingThreshold,
 } from "../perf/thresholds";
-import { registerFeatures } from "../runtime/standalone-features";
+import { quarantinedKey, registerFeatures } from "../runtime/standalone-features";
 import { resolveFeatureFiles } from "../runtime/standalone-run";
 import { buildCatalogue, DEFAULT_MESSAGES_PATH, implementationVersion } from "../utils/messages-output";
 import { reportCommandError } from "../utils/report-command-error";
@@ -207,6 +207,8 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
     // Each iteration runs once: a retry would hide the failure a load is there to count.
     retries: 0,
     repeat: 1,
+    // Every failure counts in a load, so nothing is held (PF10).
+    ignoreQuarantine: true,
   });
   const loadFailures = load.loadFailures();
   if (loadFailures.length > 0) {
@@ -249,6 +251,11 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
   const test = executorConfig.test;
   if ((test?.retries ?? 0) > 0 || (test?.repeat ?? 1) > 1) {
     write("Retries and repeats do not apply to a load: each iteration runs once.");
+  }
+  for (const { scenario } of mix) {
+    if (registered.quarantined.has(quarantinedKey(scenario.uri, scenario.pickleId))) {
+      write(`quarantine is ignored under load: ${scenario.fullName}`);
+    }
   }
   write(`Mix (seed ${seed}):`);
   // A weight is a share of its group's mix (D-220 b); a load with one model is one mix.

@@ -573,6 +573,78 @@ export default defineConfig({
     expect(lines).toContain("The load did not start: a scenario failed its warm-up iteration, so every iteration would fail.");
   });
 
+  describe("a load and the quarantine file (PF10)", () => {
+    /** Entries for scenarios of the café's feature, by name. */
+    const quarantine = (...entries: Array<{ scenario: string; rule?: string; example?: Record<string, string> }>): void =>
+      write(dir, {
+        "autometa.quarantine.json": JSON.stringify({
+          version: 1,
+          entries: entries.map((entry) => ({
+            feature: "src/features/cafe.feature",
+            ...entry,
+            reason: "The till is behind",
+            owner: "till-team",
+            since: "2026-01-02",
+          })),
+        }),
+      });
+    const ignored = (): string[] => lines.filter((line) => line.startsWith("quarantine is ignored under load: "));
+
+    it("fails the smoke pass for a held scenario that fails, and says each held one in the header", { timeout: 60_000 }, async () => {
+      project(`Feature: The café under load
+
+  @perf
+  Scenario: Closed for the day
+    Then the café is closed
+
+  @perf
+  Scenario: Read the menu
+    When I read the menu
+
+  Rule: The counter
+
+    @perf
+    Scenario Outline: Order <drink>
+      When I read the menu
+
+      Examples: hot
+        | drink |
+        | latte |
+      Examples: cold
+        | drink  |
+        | frappe |
+        | cordial |
+`);
+      quarantine({ scenario: "Closed for the day" }, { rule: "The counter", scenario: "Order <drink>", example: { drink: "frappe" } });
+      const { exitCode } = await perf();
+      expect(exitCode).toBe(1);
+      expect(lines).toContain("The load did not start: a scenario failed its warm-up iteration, so every iteration would fail.");
+      expect(ignored()).toEqual([
+        "quarantine is ignored under load: The café under load › Closed for the day",
+        "quarantine is ignored under load: The café under load › The counter › Order <drink> › cold › Order frappe [Example 1 · cold · drink=frappe]",
+      ]);
+      // In the header, before anything is sent.
+      expect(lines.indexOf(ignored()[1] as string)).toBeLessThan(lines.indexOf("Mix (seed 1):"));
+    });
+
+    it.each([1, 2])("counts every failure of a held scenario, with %i worker(s)", { timeout: 120_000 }, async (workers) => {
+      // The till passes the smoke pass and fails every other time after it.
+      project(`Feature: The café under load
+
+  @perf
+  Scenario: A flaky till
+    When I use a flaky till
+`);
+      quarantine({ scenario: "A flaky till" });
+      const { exitCode } = await perf({ workers, formats: ["json:reports/load.json"] });
+      expect(exitCode).toBe(8);
+      const record = JSON.parse(readFileSync(join(dir, "reports/load.json"), "utf8")) as LoadSummaryRecord;
+      const [errorRate] = record.thresholds;
+      expect(errorRate).toMatchObject({ metric: "errorRate", passed: false });
+      expect(errorRate?.measured).toBeGreaterThan(0.3);
+    });
+  });
+
   describe("a load with groups (D-220)", () => {
     const cafeInGroups = `Feature: The café under load
 

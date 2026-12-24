@@ -23,6 +23,8 @@ A quarantined scenario **runs**. Its steps, its hooks, its retries and its repet
 | Is skipped, or ends with no verdict | The entry holds nothing for a skip. A scenario that ended with no verdict (`inconclusive`, `judge-error`, `budget-exceeded`) is a failure and is held like one. | As for the status |
 | A [dry run](./cli.md) | No entry is applied: nothing runs, so nothing can fail. | Unchanged |
 
+A load ([`autometa perf`](./cli.md#autometa-perf)) applies no entry either: a quarantined scenario tagged `@perf` runs as any other, and each failure counts. The load's header names it.
+
 An entry that has [expired](#the-codes), names nothing or is ambiguous holds nothing, so the scenario fails the run as any other. A scenario no entry names is not touched.
 
 ### On each host

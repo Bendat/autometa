@@ -164,7 +164,7 @@ perf: {
 pnpm exec autometa perf -e load --vus 20 --duration 2m
 ```
 
-Paths, `-t`, `-g` and `-m` narrow the load as they narrow a run. They can only take scenarios out: what is not tagged `@perf` never joins. Retries and repeats do not apply, since each iteration runs once.
+Paths, `-t`, `-g` and `-m` narrow the load as they narrow a run. They can only take scenarios out: what is not tagged `@perf` never joins. Retries and repeats do not apply, since each iteration runs once. Nor does the [quarantine file](../../reference/technical/quarantine.md): a quarantined scenario runs as any other, fails the warm-up as any other, and every failed iteration is an error. The header says which: `quarantine is ignored under load: <scenario>`.
 
 ## Read the result
 

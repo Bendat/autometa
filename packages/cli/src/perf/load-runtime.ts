@@ -79,6 +79,8 @@ export interface LoadScenario {
   readonly tags: readonly string[];
   /** For an outline's row: the outline it belongs to, so the rows can share the outline's weight. */
   readonly outlineId?: string;
+  /** The id of the pickle it runs, when the executor named it. */
+  readonly pickleId?: string;
   readonly body: () => void | Promise<void>;
 }
 
@@ -106,6 +108,7 @@ type SuiteWithMetadata = SuiteFn & { __withMetadata?: (metadata: unknown, regist
 interface TestMetadata {
   readonly tags?: readonly string[];
   readonly outlineId?: string;
+  readonly pickleId?: string;
 }
 
 type TestWithMetadata = TestFn & { __withMetadata?: (metadata: TestMetadata, register: () => void) => void };
@@ -181,6 +184,7 @@ export function createLoadRuntime(): LoadRuntime {
       ...(uri !== undefined ? { uri } : {}),
       tags: [...(testMetadata?.tags ?? [])],
       ...(testMetadata?.outlineId !== undefined ? { outlineId: testMetadata.outlineId } : {}),
+      ...(testMetadata?.pickleId !== undefined ? { pickleId: testMetadata.pickleId } : {}),
       body,
     });
   }) as TestWithMetadata;

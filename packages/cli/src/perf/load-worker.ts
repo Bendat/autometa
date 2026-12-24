@@ -87,6 +87,7 @@ export function runLoadWorker(channel: LoadWorkerChannel): void {
       runtime: load.runtime,
       retries: 0,
       repeat: 1,
+      ignoreQuarantine: true,
     });
     const loadFailure = load.loadFailures()[0];
     if (loadFailure) {

@@ -27,7 +27,7 @@ An **iteration** is one run of one scenario in a load: its Background, hooks and
 | | `autometa run` | `autometa perf` |
 | --- | --- | --- |
 | Which scenarios | every one you select | those tagged `@perf`, or with a tag that starts `@perf:` |
-| How often | once, plus any retries and repeats | as often as the model asks; retries and repeats do not apply |
+| How often | once, plus any retries and repeats | as often as the model asks; retries, repeats and the quarantine file do not apply |
 | The mix | each scenario | picked by weight, in a sequence fixed by a seed |
 | Who runs it | the host the config names | the standalone runtime, whatever `runner` says |
 | Where requests may go | wherever the suite sends them | checked against the origins the environment lists |
