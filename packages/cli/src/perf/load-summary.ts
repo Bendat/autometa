@@ -1,9 +1,16 @@
 import { perfMetricKind } from "@autometa/config";
-import type { LoadStepBand, LoadSummaryModel, LoadSummaryRecord, LoadThresholdOutcome } from "@autometa/messages";
+import type {
+  LoadStepBand,
+  LoadSummaryModel,
+  LoadSummaryPeriod,
+  LoadSummaryRecord,
+  LoadThresholdOutcome,
+} from "@autometa/messages";
 
 import { bucketOf, HISTOGRAM_SCALE, LatencyHistogram, type LatencyHistogramJSON } from "./histogram";
-import type { BucketParts, StepFigures } from "./measurements";
+import type { BucketParts, PeriodFigures, StepFigures } from "./measurements";
 import { loadScenarioId } from "./load-runtime";
+import type { LoadPeriod } from "./periods";
 import type { LoadModel, LoadOutcome } from "./run-load";
 import type { StoppingThreshold, ThresholdResult } from "./thresholds";
 
@@ -31,6 +38,8 @@ export interface LoadSummaryInput {
    * spans are the outcome's. A scenario's share is of its group's weights.
    */
   readonly groups: readonly RecordedGroup[];
+  /** The load's periods (PF53), in the order config declares them; their figures are the outcome's. Default: none. */
+  readonly periods?: readonly LoadPeriod[];
   /** What stopped the load: a `stopOnFail` threshold, a worker that ended early (its error's message), or a ceiling. */
   readonly stoppedBy?:
     | StoppingThreshold
@@ -65,6 +74,7 @@ const thresholdOf = (result: ThresholdResult): LoadThresholdOutcome => ({
   ...(result.measured !== undefined ? { measured: result.measured } : {}),
   passed: result.passed,
   ...(result.bound.stopOnFail ? { stopOnFail: true as const } : {}),
+  ...(result.period !== undefined ? { period: result.period } : {}),
 });
 
 /** How many operations a step keeps by name in the record (D-217); the rest fold into its other requests. */
@@ -98,11 +108,32 @@ export function compactHistogram(histogram: LatencyHistogramJSON): RecordHistogr
   };
 }
 
-/** The bound on a step's time a threshold sets (an upper one, on a time metric): the failed one first. */
+/** A period as the record keeps it (PF56): its window, and what it measured, histograms compact. */
+function recordPeriod(period: LoadPeriod, figures: PeriodFigures | undefined): LoadSummaryPeriod {
+  return {
+    name: period.name,
+    fromMs: period.fromMs,
+    toMs: period.toMs,
+    ...(period.baseline ? { baseline: true as const } : {}),
+    scenarios: (figures?.scenarios ?? []).map((each) => ({
+      id: loadScenarioId({ uri: each.uri, fullName: each.scenario }),
+      latency: compactHistogram(each.latency),
+      errors: each.errors,
+    })),
+    steps: (figures?.steps ?? []).map((each) => ({ ...each, latency: compactHistogram(each.latency) })),
+    operations: (figures?.operations ?? []).map((each) => ({ ...each, latency: compactHistogram(each.latency) })),
+  };
+}
+
+/**
+ * The bound on a step's time a threshold of the whole load sets (an upper one, on a time metric): the failed one first.
+ * A period's bound is not one: a step's figures here are the whole load's.
+ */
 function stepBound(thresholds: readonly ThresholdResult[], step: StepFigures): ThresholdResult | undefined {
   const bounds = thresholds.filter(
     (result) =>
       result.target === "step" &&
+      result.period === undefined &&
       step.definition !== undefined &&
       result.name === step.definition &&
       perfMetricKind(result.bound.metric) === "time" &&
@@ -271,6 +302,13 @@ export function loadSummaryOf(input: LoadSummaryInput): LoadSummaryRecord {
     steps: outcome.figures.steps.map((figures) => recordStep(figures, namedOperations, input.thresholds)),
     operations: outcome.figures.operations.map((figures) => ({ ...figures, latency: compactHistogram(figures.latency) })),
     errors: { ...outcome.figures.errors },
+    ...(input.periods && input.periods.length > 0
+      ? {
+          periods: input.periods.map((period) =>
+            recordPeriod(period, outcome.figures.periods?.find((each) => each.name === period.name))
+          ),
+        }
+      : {}),
     unattributed: outcome.figures.unattributed,
     thresholds: input.thresholds.map(thresholdOf),
     ...(outcome.generator ? { generator: { ...outcome.generator } } : {}),
@@ -288,6 +326,7 @@ export function loadSummaryOf(input: LoadSummaryInput): LoadSummaryRecord {
             bound: stoppedBy.result.bound.text,
             comparison: stoppedBy.result.bound.comparison,
             figure: stoppedBy.result.bound.figure,
+            ...(stoppedBy.result.period !== undefined ? { period: stoppedBy.result.period } : {}),
             failingMs: stoppedBy.failingMs,
           },
         }

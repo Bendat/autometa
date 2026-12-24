@@ -3,7 +3,8 @@ import { validateRecord } from "@autometa/messages/testing";
 import { describe, expect, it } from "vitest";
 
 import { bucketOf, HISTOGRAM_SCALE, LatencyHistogram } from "./histogram";
-import { BUCKETS_PER_BAR, loadSummaryOf, recordStep } from "./load-summary";
+import { BUCKETS_PER_BAR, compactHistogram, loadSummaryOf, recordStep } from "./load-summary";
+import { loadScenarioId } from "./load-runtime";
 import type { StepFigures } from "./measurements";
 import type { LoadOutcome } from "./run-load";
 import { createStopCheck, evaluateThresholds, type ThresholdResult } from "./thresholds";
@@ -257,5 +258,92 @@ describe("the record of a load with groups (PF52)", () => {
     // Three orders in the feed's 3 s; one read of the menu in its 12 s.
     expect(results.map((result) => Math.round((result.measured as number) * 1000) / 1000)).toEqual([1, 0.083]);
     expect(results.map((result) => result.passed)).toEqual([true, false]);
+  });
+});
+
+describe("the record of a load with periods (PF56)", () => {
+  const periods = [
+    { name: "quiet", fromMs: 0, toMs: 1000, baseline: true as const },
+    { name: "busy", fromMs: 1000, toMs: 2000 },
+  ];
+  const withPeriods: Extract<LoadOutcome, { kind: "ran" }> = {
+    ...outcome,
+    figures: {
+      ...outcome.figures,
+      periods: [
+        {
+          name: "quiet",
+          scenarios: [{ scenario: ORDER, uri: "features/cafe.feature", latency: histogram(100, 110), errors: 0 }],
+          steps: [{ definition: "I order an {string}", latency: histogram(90), errors: 0 }],
+          operations: [{ key: "createOrder", latency: histogram(80, 85), errors: 1 }],
+          dropped: 3,
+        },
+        { name: "busy", scenarios: [], steps: [], operations: [], dropped: 0 },
+      ],
+    },
+  };
+  const thresholds = evaluateThresholds(
+    { periods: { busy: { run: { p95: "< 1s" }, steps: { "I order an {string}": { p95: "< 1ms" } } } } },
+    withPeriods,
+    periods
+  );
+  const input = {
+    environment: "load",
+    targets: [],
+    groups: [{ name: "default", model: { kind: "closed" as const, vus: 1, iterations: 1 }, startAtMs: 0, warmUpMs: 0, scenarios: [] }],
+    outcome: withPeriods,
+    weights: new Map(),
+    thresholds,
+  };
+
+  it("writes each declared period with its figures, compact, and each threshold its period, valid against the schema", () => {
+    const record = loadSummaryOf({ ...input, periods });
+    expect(record.periods).toEqual([
+      {
+        name: "quiet",
+        fromMs: 0,
+        toMs: 1000,
+        baseline: true,
+        scenarios: [{ id: loadScenarioId({ uri: "features/cafe.feature", fullName: ORDER }), latency: compactHistogram(histogram(100, 110)), errors: 0 }],
+        steps: [{ definition: "I order an {string}", latency: compactHistogram(histogram(90)), errors: 0 }],
+        operations: [{ key: "createOrder", latency: compactHistogram(histogram(80, 85)), errors: 1 }],
+      },
+      { name: "busy", fromMs: 1000, toMs: 2000, scenarios: [], steps: [], operations: [] },
+    ]);
+    expect(record.thresholds.map((each) => [each.period, each.target, each.passed])).toEqual([
+      ["busy", "run", false],
+      ["busy", "step", false],
+    ]);
+    expect(validateRecord(LOAD_SUMMARY_SCHEMA, JSON.parse(JSON.stringify(record)))).toEqual([]);
+  });
+
+  it("says the period of the bound that stopped the load", () => {
+    const [stopped] = thresholds;
+    const record = loadSummaryOf({ ...input, periods, stoppedBy: { result: stopped as ThresholdResult, failingMs: 1000 } });
+    expect(record.stoppedBy).toMatchObject({ target: "run", period: "busy", failingMs: 1000 });
+    expect(validateRecord(LOAD_SUMMARY_SCHEMA, JSON.parse(JSON.stringify(record)))).toEqual([]);
+  });
+
+  it("writes none for a load that declares none", () => {
+    expect(loadSummaryOf({ ...input, outcome, thresholds: [] })).not.toHaveProperty("periods");
+  });
+
+  it("draws a step's slow iterations against the load's own bound, never a period's", () => {
+    const step = {
+      scenario: ORDER,
+      index: 0,
+      keyword: "When",
+      text: "I order an espresso",
+      definition: "I order an {string}",
+      setUp: false,
+      latency: histogram(90, 95),
+      totalMs: 185,
+      meanMs: 92.5,
+      operations: [],
+      bucketParts: { [String(bucketOf(90))]: { operations: {}, outsideMs: 90, stepMs: 90 } },
+      errors: 0,
+    };
+    const { bands } = recordStep(step, new Set(), thresholds);
+    expect(bands?.map((band) => band.band)).not.toContain("over-bound");
   });
 });
