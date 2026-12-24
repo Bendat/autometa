@@ -216,8 +216,13 @@ describe("a scenario's steps", () => {
     // The step already says the message: the row does not say it again.
     expect(document.querySelector(".as-failure")).toBeNull();
     expect(document.querySelector(".as-more[open] [aria-label='Expected versus actual']")).not.toBeNull();
+    expect(errorText(document)).toContain("ensure(received).toMatchObject(expected)");
     expect(errorText(document)).toContain("Object does not match the provided subset");
-    expect(errorText(document)).toContain("Received:");
+    // Both values are in the diff, so the error does not print them on a line each above it.
+    const step = document.querySelector(".step.broke")?.textContent ?? "";
+    expect(step).not.toContain("Expected:");
+    expect(step).not.toContain("Received:");
+    expect(step.match(/Expected/gu)).toHaveLength(1);
     for (const block of document.querySelectorAll(".step.broke pre.err, .as-failure")) {
       expect(block.textContent).not.toContain("- Expected");
       expect(block.textContent).not.toContain("Object {");
@@ -238,6 +243,28 @@ describe("a scenario's steps", () => {
     expect(document.querySelector(".as-failure")).toBeNull();
     expect(errorText(document)).toContain("2) toMatchObject");
     expect(errorText(document)).not.toContain("- Expected");
+    expect(errorText(document)).not.toContain("Expected:");
+    expect(errorText(document)).not.toContain("Received:");
+  });
+
+  it("drops a value printed over several lines whole, and keeps what follows it", async () => {
+    const message = [
+      "the orders differ",
+      "",
+      "Expected: {",
+      "  total: '10.00'",
+      "}",
+      'Received: "first line',
+      "",
+      'last line"',
+      "",
+      "Received length: 2",
+      "Matcher: toEqual",
+    ].join("\n");
+    const record = mismatch({ failure: { message, expected: { total: "10.00" }, actual: "first line\n\nlast line" } });
+    const document = await open(failingWith(withRecords([{ position: FAILED, records: [record] }]), message, ours));
+
+    expect(errorText(document)).toBe("the orders differ\n\nReceived length: 2\nMatcher: toEqual");
   });
 
   it("keeps a row's message when the step failed with another", async () => {
@@ -251,6 +278,7 @@ describe("a scenario's steps", () => {
 
     expect(shownDiffs(document)).toHaveLength(0);
     expect(errorText(document)).toContain("- Expected");
+    expect(errorText(document)).toContain("Expected:");
   });
 
   it.each([

@@ -51,6 +51,44 @@ export function withoutTextDiffs(message: string, drawn: number): string {
   return tidy(kept.join("\n"));
 }
 
+const VALUE_LINE = /^( *)(Expected|Received):(.*)$/;
+
+/**
+ * `message` without its `Expected:` and `Received:` values, each with the lines it runs on to, when the `drawn` records
+ * show both sides of at least as many. A label of its own (`Received length:`) is not one of them.
+ */
+export function withoutValueLines(message: string, drawn: number): string {
+  const lines = message.split("\n");
+  const kept: string[] = [];
+  const found = { Expected: 0, Received: 0 };
+  for (let at = 0; at < lines.length; at += 1) {
+    const value = VALUE_LINE.exec((lines[at] as string).replace(COLOURS, ""));
+    if (!value) {
+      kept.push(lines[at] as string);
+      continue;
+    }
+    const [, indent = "", label, rest = ""] = value;
+    found[label as keyof typeof found] += 1;
+    const quote = /^ *(["'`])/.exec(rest)?.[1];
+    if (quote) {
+      // A string runs on, blank lines and all, to the line that closes its quote.
+      let last = rest.trim();
+      while ((last.length < 2 || !last.endsWith(quote)) && at + 1 < lines.length) {
+        at += 1;
+        last = (lines[at] as string).replace(COLOURS, "").trim();
+        last = last.length === 1 ? ` ${last}` : last;
+      }
+    } else {
+      // An object or an array runs on over its indented lines and its closing bracket.
+      while (/^(?: |[}\])])/.test(within(lines[at + 1], indent) ?? "")) {
+        at += 1;
+      }
+    }
+  }
+  const most = Math.max(found.Expected, found.Received);
+  return most === 0 || most > drawn ? message : tidy(kept.join("\n"));
+}
+
 const tidy = (text: string): string => text.replace(/\n{3,}/g, "\n\n").replace(/\n+$/, "");
 
 /** A matcher name that says nothing: a mapped check that was recorded without one. */
@@ -67,11 +105,15 @@ export function withMatcherNamed(message: string, matcher?: string): string {
   return named === message ? message : tidy(named);
 }
 
+/** `message` without what the `drawn` diffs beside it already show. */
+const withoutRepeats = (message: string, drawn: number): string =>
+  withoutValueLines(withoutTextDiffs(message, drawn), drawn);
+
 /** What a step or hook failed with, beside the records of what it asserted. */
 export function stepMessage(message: string, rows: readonly AssertionRow[]): string {
   const failed = rows.filter((row) => !row.passed && !row.omitted);
   const only = failed.length === 1 ? failed[0] : undefined;
-  return withMatcherNamed(withoutTextDiffs(message, rows.filter(drawsDiff).length), only?.matcher);
+  return withMatcherNamed(withoutRepeats(message, rows.filter(drawsDiff).length), only?.matcher);
 }
 
 const unindented = (text: string): string => text.replace(COLOURS, "").replace(/^ +/gm, "");
@@ -82,4 +124,4 @@ export const isSaid = (message: string, said: string | undefined): boolean =>
 
 /** The message of one row's own failure. */
 export const rowMessage = (row: AssertionRow): string =>
-  withMatcherNamed(withoutTextDiffs(row.failure?.message ?? "", drawsDiff(row) ? 1 : 0), row.matcher);
+  withMatcherNamed(withoutRepeats(row.failure?.message ?? "", drawsDiff(row) ? 1 : 0), row.matcher);
