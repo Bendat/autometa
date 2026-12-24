@@ -20,8 +20,8 @@ export { formatDiagnostic, type DiagnosticSeverity };
  * - `AM1010`: the manifest is stale: the step definitions a worker loaded differ from the manifest's.
  * - `AM1011`: the manifest is unreadable, or names a schema version this package does not know.
  * - `AM1027`: an entry of `test.serial` matches no feature file (a warning; `--strict` fails on it). The CLI finds it.
- * - `AM1028`: a feature, rule, scenario, outline or Examples block carries a `@perf:...` tag that performance mode does not read (a warning; `--strict` fails on it).
- * - `AM3604`: a `@perf:weight=` tag whose value is not a number above 0 (an error; `autometa perf` refuses it at load time too).
+ * - `AM1028`: a feature, rule, scenario, outline or Examples block carries a `@perf` or `@perf:...` tag, which are reserved for the performance mode (a warning; `--strict` fails on it).
+ * - `AM3604`: a `@perf:weight=` tag whose value is not a number above 0. `autometa perf` refuses it when it loads the scenarios.
  * - `AM1101`: a project file opened a network connection or started a server while it was loading.
  * - `AM1102`: a project file read an environment variable while it was loading.
  * - `AM1103`: a project file started a process while it was loading.

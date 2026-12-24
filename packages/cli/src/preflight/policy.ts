@@ -7,7 +7,6 @@ import {
   AM2104,
   AM2108,
   AM2115,
-  AM3604,
   AM2301,
   AM2302,
   AM2303,
@@ -49,11 +48,10 @@ export const preflightEnabled = (flag: boolean | undefined, env: NodeJS.ProcessE
 /**
  * Errors about which scenario is which, not ones to stop a run for: the scenario runs as any other and fails the run by
  * itself when it fails. A quarantine entry that holds nothing has expired (AM7002) or names more than one scenario
- * (AM7004) (D-128); one `@id:` value on two scenarios is AM2115 (D-196). A `@perf:weight=` the load cannot use is AM3604
- * (D-204): `autometa run` treats the scenario as any other, and `autometa perf` refuses it. `verify` exits 4 for them, and
- * `--strict` stops a run on them.
+ * (AM7004) (D-128); one `@id:` value on two scenarios is AM2115 (D-196). `verify` exits 4 for them, and `--strict` stops
+ * a run on them.
  */
-const INTEGRITY_ERRORS: ReadonlySet<string> = new Set([AM2115, AM3604, AM7002, AM7004]);
+const INTEGRITY_ERRORS: ReadonlySet<string> = new Set([AM2115, AM7002, AM7004]);
 
 export const isIntegrityError = (diagnostic: ProjectDiagnostic): boolean => INTEGRITY_ERRORS.has(diagnostic.code);
 
@@ -82,8 +80,7 @@ export const isFeatureFailure = (diagnostic: ProjectDiagnostic): boolean =>
  * printed or thrown it before the preflight starts. A feature that cannot be placed (AM2108) and a node
  * whose env would fail (AM2524, AM2525) are left out too: they fail those scenarios, not the run,
  * unless a file threw one while it loaded (`loading`), which stops the run as any load error does. So are
- * a quarantine entry that holds nothing (AM7002, AM7004), a duplicated `@id:` (AM2115) and a perf weight the load cannot
- * use (AM3604): the scenarios run.
+ * a quarantine entry that holds nothing (AM7002, AM7004) and a duplicated `@id:` (AM2115): the scenarios run.
  */
 export const stoppingErrors = (diagnostics: readonly ProjectDiagnostic[]): ProjectDiagnostic[] =>
   diagnostics.filter(
