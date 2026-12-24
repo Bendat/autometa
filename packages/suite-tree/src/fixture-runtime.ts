@@ -62,7 +62,10 @@ export interface Epoch {
   ending?: Promise<void>;
 }
 
-const epochState = sharedState<Epoch>("@autometa/suite-tree/epoch", 1, "@autometa/suite-tree");
+// Version 2: a scope's store tracks what it built (`trackBuilt`), for a virtual user's rebuild after a failed build. A
+// version 1 store has no such method, so a process that holds both copies is refused (AM1021) rather than failing a
+// fixture's cleanup with a TypeError.
+const epochState = sharedState<Epoch>("@autometa/suite-tree/epoch", 2, "@autometa/suite-tree");
 
 const start = (): Epoch => ({
   run: new ScopeStore("run", "the run"),
