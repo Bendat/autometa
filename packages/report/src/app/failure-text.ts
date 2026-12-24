@@ -109,11 +109,31 @@ export function withMatcherNamed(message: string, matcher?: string): string {
 const withoutRepeats = (message: string, drawn: number): string =>
   withoutValueLines(withoutTextDiffs(message, drawn), drawn);
 
-/** What a step or hook failed with, beside the records of what it asserted. */
-export function stepMessage(message: string, rows: readonly AssertionRow[]): string {
+/** A line of a stack trace: `at name (file:1:2)`, `at file:1:2`, `at async Promise.all (index 0)`. */
+const FRAME = /^\s+at .*(?::\d+:\d+\)?|\(<anonymous>\)|\(native\)|\(index \d+\))$/;
+
+/**
+ * A stack as its message and its frames. The frames are indented, as a diff's lines and a value's lines are, so they
+ * are set aside before anything is taken out of the message.
+ */
+function framesApart(text: string): [string, string] {
+  const lines = text.split("\n");
+  let first = lines.length;
+  while (first > 0 && (lines[first - 1] === "" || FRAME.test((lines[first - 1] as string).replace(COLOURS, "")))) {
+    first -= 1;
+  }
+  return first === lines.length
+    ? [text, ""]
+    : [lines.slice(0, first).join("\n"), lines.slice(first).join("\n")];
+}
+
+/** What a step or hook failed with (its message, or its stack), beside the records of what it asserted. */
+export function stepMessage(text: string, rows: readonly AssertionRow[]): string {
+  const [message, frames] = framesApart(text);
   const failed = rows.filter((row) => !row.passed && !row.omitted);
   const only = failed.length === 1 ? failed[0] : undefined;
-  return withMatcherNamed(withoutRepeats(message, rows.filter(drawsDiff).length), only?.matcher);
+  const said = withMatcherNamed(withoutRepeats(message, rows.filter(drawsDiff).length), only?.matcher);
+  return frames ? `${said}\n${frames}` : said;
 }
 
 const unindented = (text: string): string => text.replace(COLOURS, "").replace(/^ +/gm, "");

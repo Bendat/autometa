@@ -369,6 +369,34 @@ describe("a scenario's steps", () => {
     expect(step.textContent).toContain("till.txt");
   });
 
+  const FRAMES = [
+    "    at src/suite.ts:12:89",
+    "    at async runStep (file:///project/node_modules/runner.js:10:5)",
+    "    at Object.<anonymous> (src/steps.ts:3:1)",
+    "    at async Promise.all (index 0)",
+  ].join("\n");
+
+  it.each([
+    ["a value on one line", "ensure(received).toBe(expected)\n\nExpected: 2\nReceived: 1", "ensure(received).toBe(expected)"],
+    ["a text diff", MATCH_MESSAGE, "ensure(received).toMatchObject(expected)\nObject does not match the provided subset"],
+  ])("keeps every stack frame of a message that ends with %s", async (_, message, head) => {
+    const envelopes = failingWith(withRecords([{ position: FAILED, records: [mismatch({ failure: { message, expected: 2, actual: 1 } })] }]), message, ours).map(
+      (envelope): Envelope => {
+        const exception = envelope.testStepFinished?.testStepResult.exception;
+        if (exception) {
+          exception.stackTrace = `EnsureError: ${message}\n${FRAMES}`;
+        }
+        return envelope;
+      }
+    );
+    const document = await open(envelopes);
+    [...document.querySelectorAll<HTMLElement>(".disc-btn")].find((each) => each.textContent?.includes("Stack trace"))?.click();
+    await scheduler.flush();
+
+    expect(document.querySelector("pre.stack")?.textContent).toBe(`EnsureError: ${head}\n${FRAMES}`);
+    expect(errorText(document)).toBe(head);
+  });
+
   it("shows a hook's assertions the same way", async () => {
     const document = await open(withRecords([{ position: 0, records: [row({ label: "till", expected: "'open'" })] }]));
     [...document.querySelectorAll<HTMLElement>(".disc-btn")].find((each) => each.textContent?.includes("Before hooks"))?.click();
