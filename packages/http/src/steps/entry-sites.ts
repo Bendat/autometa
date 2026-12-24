@@ -38,7 +38,7 @@ export function entrySites(source: SourceRef | undefined): (expression: string) 
   const read = (): readonly string[] => {
     if (lines === undefined) {
       try {
-        lines = readFileSync(file, "utf8").split("\n");
+        lines = readFileSync(file, "utf8").split(/\r?\n/);
       } catch {
         lines = [];
       }

@@ -90,6 +90,13 @@ describe("where a mapped step is", () => {
       }
     });
 
+    it("is found in a file written with CRLF line ends", () => {
+      const project = projectWithMapping(INLINE.replace(/\n/g, "\r\n"));
+      const steps = readPack(project.define(defineHttpSteps))?.steps ?? [];
+      expect(Object.fromEntries(steps.map((step) => [step.expression, step.source?.line]))).toEqual(lines);
+      expect(steps.find((step) => step.expression === "I place an order")?.source?.column).toBe(7);
+    });
+
     it("is the entry's line in a refusal of that entry", () => {
       const project = projectWithMapping(INLINE.replace('request: "DELETE /orders/{word}", args: ["word"], storeAs: "order"', 'request: "DELETE /orders/{word}", args: ["word"], storeAs: "oder"'));
       let error: unknown;
