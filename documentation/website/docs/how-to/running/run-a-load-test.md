@@ -239,6 +239,22 @@ Percentiles do not add up. A scenario's p95 is the p95 of its own iterations, no
 
 The chart under a scenario shows how long each iteration took, faster on the left. Its time scale grows: each bar spans more time than the one before. Lines mark p50, p95, p99 and the threshold's bound, if there is one. Hover a bar, or reach the chart with Tab and move with the arrow keys, Home and End, to read it: `95–121 ms · 76 iterations (13%)`. A step's **Show distribution** draws the same chart for that step, on the same scale. The load keeps counts per time range, not each iteration, so a bar cannot filter the list.
 
+A step's bar also says what its iterations spent their time on, on average: `1.32–1.67 s · 11 iterations (11%) · getOrder 200 ms · outside requests 1.27 s`. Under a step's chart, and under any step that failed or is flagged, two bars on one time scale compare the slowest iterations with the typical ones:
+
+- **Typical (around p50)** is the iterations from p40 to p60.
+- **Slowest 5%** is those past p95, or **Over the bound** when a threshold bounds the step's time.
+
+Each part has its own colour and is named with its time beside the bar. When the slow iterations spend their time as the typical ones do, with no part's share 10 points apart, the bars are left out: nothing to see. Here the step's own code, not the request, makes the slow iterations slow:
+
+```text
+Typical (around p50)   22 iterations · 713 ms mean
+  getOrder 571 ms · outside requests 143 ms
+Over the bound         20 iterations · 1.35 s mean
+  getOrder 200 ms · outside requests 1.15 s
+```
+
+The figures are means within the time ranges the load keeps, so they add up to the bar. A percentile is never split into parts: a p95 is not the sum of its parts' p95s.
+
 ## Set thresholds
 
 A load passes or fails on its thresholds: bounds on the run, a scenario, a step or an HTTP call. Declare them in the environment's `perf` block:

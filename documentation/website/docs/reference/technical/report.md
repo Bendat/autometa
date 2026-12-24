@@ -262,7 +262,9 @@ The step's wall time, mean 1,000 ms: getOrder 200 (4 calls) · outside requests 
 
 Under it is one line per operation, such as `listMenu · 100 calls · p95 92 ms · 200 × 98 · 500 × 2`. Percentiles and status counts are kept per operation for the whole run, so an operation that several steps call says `over the whole run`. A step that calls three or more operations also offers **Show as table**.
 
-The **charts** show how long iterations, or one step, took, on a time scale that grows: each bar spans 27% more time than the one before. The darker bars are the slowest 5%, past p95, or those over the bound when a threshold sets one. A bar reads as `95–121 ms · 76 iterations (13%)` on hover or focus, and the arrow keys, Home and End move between bars.
+The **charts** show how long iterations, or one step, took, on a time scale that grows: each bar spans 27% more time than the one before. The darker bars are the slowest 5%, past p95, or those over the bound when a threshold sets one. A bar reads as `95–121 ms · 76 iterations (13%)` on hover or focus, and the arrow keys, Home and End move between bars. A step's bar adds its iterations' mean time per part: each operation the step called, then the time outside requests (`· getOrder 38 ms · outside requests 96 ms`). Its label says the same.
+
+**Slow against typical.** Under a step's chart, and under a step that failed a threshold or is flagged, two stacked bars on one time scale compare the mean parts of the typical iterations (p40 to p60) with the slowest 5% (past p95), or with those over the bound when a threshold bounds the step's time. Four operations are named, by time; the rest fold into *N other requests*, and outside requests is hatched. Every part is written with its time beside its bar. The bars are left out when no part's share differs by 10 points or more between the two. They need the record's `bucketParts`, which `autometa perf` writes from this release.
 
 The report has no chart over time and cannot filter by a time range: the load summary keeps neither a time series nor each iteration's figures.
 

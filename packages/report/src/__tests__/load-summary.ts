@@ -149,3 +149,41 @@ export function loadOnlyEnvelopes(record: LoadSummaryRecord, success = true): En
     { testRunFinished: { testRunStartedId: "run-1", success, timestamp: { seconds: 1_700_000_060, nanos: 0 } } },
   ] as Envelope[];
 }
+
+/** One run of a step: how long it took, and how long each operation's calls took in it. */
+export interface StepRun {
+  readonly ms: number;
+  readonly operations: Readonly<Record<string, number>>;
+}
+
+/**
+ * A step's figures from its runs, as `autometa perf` keeps them: the histogram, the calls by operation and, per
+ * bucket, what the runs in it spent their time on (D-216).
+ */
+export function stepFiguresOf(runs: readonly StepRun[]): Pick<
+  LoadSummaryRecord["steps"][number],
+  "latency" | "totalMs" | "meanMs" | "operations" | "bucketParts"
+> {
+  const bucketParts: Record<string, { operations: Record<string, number>; outsideMs: number }> = {};
+  const calls = new Map<string, { count: number; totalMs: number }>();
+  for (const run of runs) {
+    const index = String(Math.floor(Math.log(Math.max(run.ms, SCALE.floorMs) / SCALE.floorMs) / Math.log(SCALE.growth)));
+    const parts = (bucketParts[index] ??= { operations: {}, outsideMs: 0 });
+    let inCalls = 0;
+    for (const [key, ms] of Object.entries(run.operations)) {
+      parts.operations[key] = (parts.operations[key] ?? 0) + ms;
+      inCalls += ms;
+      const call = calls.get(key) ?? { count: 0, totalMs: 0 };
+      calls.set(key, { count: call.count + 1, totalMs: call.totalMs + ms });
+    }
+    parts.outsideMs += Math.max(0, run.ms - inCalls);
+  }
+  const totalMs = runs.reduce((sum, run) => sum + run.ms, 0);
+  return {
+    latency: histogramOf(runs.map((run) => run.ms)),
+    totalMs,
+    meanMs: runs.length > 0 ? totalMs / runs.length : 0,
+    operations: [...calls].map(([key, call]) => ({ key, ...call })),
+    bucketParts,
+  };
+}

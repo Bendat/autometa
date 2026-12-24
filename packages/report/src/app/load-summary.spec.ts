@@ -7,6 +7,8 @@ import {
   cafeLoad,
   histogramOf,
   spread,
+  stepFiguresOf,
+  type StepRun,
 } from "../__tests__/load-summary.js";
 import {
   againstBound,
@@ -28,6 +30,7 @@ import {
   scenarioFlags,
   stepFlags,
   stepsOf,
+  tailVsTypicalOf,
 } from "./load-summary.js";
 import { LOAD_SUMMARY_MEDIA_TYPE } from "./media-types.js";
 
@@ -250,5 +253,76 @@ describe("the Load panel's words and charts", () => {
         count: 2,
       },
     ]);
+  });
+});
+
+describe("what slow iterations spend their time on (D-216)", () => {
+  /** 90 fast runs that are mostly getOrder, then 10 slow ones that are mostly the step's own code. */
+  const runs: StepRun[] = [
+    ...spread(90, 60, 80).map((ms) => ({ ms, operations: { getOrder: ms - 20 } })),
+    ...spread(10, 400, 440).map((ms) => ({ ms, operations: { getOrder: 40 } })),
+  ];
+  const step = (each: readonly StepRun[] = runs) => ({
+    ...must(cafeLoad().steps[1]),
+    ...stepFiguresOf(each),
+  });
+
+  it("says a bar's mean composition in its words, which are also its label", () => {
+    const record = cafeLoad();
+    const poll = step();
+    const scale = chartScaleOf({ ...record, steps: [poll] }, poll.scenario);
+    const bars = chartOf(poll.latency, record.histogram, scale, undefined, poll).bars.filter(
+      (bar) => bar.iterations > 0
+    );
+    const slow = must(bars.at(-1));
+    expect(slow.text).toMatch(/^\d+–\d+ ms · 10 iterations \(10%\) · getOrder 40 ms · outside requests 3\d\d ms$/);
+    expect(must(bars[0]).text).toMatch(/· getOrder \d+ ms · outside requests 20 ms$/);
+  });
+
+  it("compares the slowest 5% with the typical iterations, on one time scale", () => {
+    const mix = must(tailVsTypicalOf(step(), SCALE));
+    expect(mix.typical.label).toBe("Typical (around p50)");
+    expect(mix.tail.label).toBe("Slowest 5%");
+    // Around p50 a run is about 70 ms: getOrder about 50 of it, the step's own code 20.
+    expect(mix.typical.parts.map((part) => part.label)).toEqual(["getOrder", "outside requests"]);
+    expect(must(mix.typical.parts[0]).meanMs).toBeCloseTo(50, -0.5);
+    expect(must(mix.typical.parts[1]).meanMs).toBeCloseTo(20, 6);
+    expect(mix.tail.parts.map((part) => part.label)).toEqual(["getOrder", "outside requests"]);
+    expect(must(mix.tail.parts[1]).meanMs).toBeGreaterThan(370);
+    expect(mix.tail.width).toBe(100);
+    expect(mix.typical.width).toBeLessThan(20);
+    expect(mix.tail.text).toMatch(
+      /^Slowest 5%: \d+ iterations, 4\d\d ms on average: getOrder 40 ms \(\d+%\), outside requests 3\d\d ms \(\d+%\)\.$/
+    );
+  });
+
+  it("takes the iterations over the bound when a bound applies", () => {
+    const bound = { ...must(cafeLoad().thresholds[2]), figure: 300 };
+    const mix = must(tailVsTypicalOf(step(), SCALE, bound));
+    expect(mix.tail.label).toBe("Over the bound");
+    expect(mix.tail.iterations).toBe(10);
+  });
+
+  it("shows nothing when the slow iterations spend their time as the typical ones do", () => {
+    const even = spread(100, 60, 440).map((ms) => ({ ms, operations: { getOrder: ms * 0.7 } }));
+    expect(tailVsTypicalOf(step(even), SCALE)).toBeUndefined();
+    expect(tailVsTypicalOf({ ...step(), bucketParts: undefined }, SCALE)).toBeUndefined();
+  });
+
+  it("names four operations by time and folds the rest into other requests", () => {
+    const many = runs.map((run) => ({
+      ms: run.ms,
+      operations: { a: 1, b: 2, c: 3, d: 4, e: 5, f: 0.5, ...run.operations },
+    }));
+    const mix = must(tailVsTypicalOf(step(many), SCALE));
+    expect(mix.tail.parts.map((part) => part.label)).toEqual([
+      "getOrder",
+      "e",
+      "d",
+      "c",
+      "3 other requests",
+      "outside requests",
+    ]);
+    expect(Math.round(must(mix.tail.parts[4]).meanMs * 10) / 10).toBe(3.5);
   });
 });

@@ -9,7 +9,13 @@ import type { LoadSummaryRecord } from "@autometa/messages";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { fixtureEnvelopes } from "./__tests__/helpers.js";
-import { cafeLoad, loadOnlyEnvelopes } from "./__tests__/load-summary.js";
+import {
+  cafeLoad,
+  loadOnlyEnvelopes,
+  spread,
+  stepFiguresOf,
+  type StepRun,
+} from "./__tests__/load-summary.js";
 import { openReport } from "./__tests__/open.js";
 import type { ReportDocument } from "./__tests__/open.js";
 import { LOAD_SUMMARY_MEDIA_TYPE } from "./app/media-types.js";
@@ -273,6 +279,95 @@ describe("a scenario", () => {
     must(bars[from]).click();
     await tick();
     expect(scenarioRows(document)).toEqual(rows);
+  });
+});
+
+describe("what slow iterations spend their time on (D-216)", () => {
+  /** The poll step: its typical runs are mostly getOrder, its slow ones mostly its own code. */
+  const withParts = (record: LoadSummaryRecord): LoadSummaryRecord => {
+    const runs: StepRun[] = [
+      ...spread(80, 400, 900).map((ms) => ({ ms, operations: { getOrder: ms * 0.8 } })),
+      ...spread(20, 1100, 1600).map((ms) => ({ ms, operations: { getOrder: 200 } })),
+    ];
+    return {
+      ...record,
+      steps: record.steps.map((step, at) =>
+        at === 1 ? { ...step, ...stepFiguresOf(runs) } : step
+      ),
+    };
+  };
+  const mix = (document: ReportDocument): HTMLElement | undefined =>
+    all(document, ".ld-parts")[0];
+
+  it("shows the slow iterations' parts against the typical ones under a step that failed its bound", async () => {
+    const document = await open(withParts(cafeLoad()));
+    await openScenario(document, "Order a coffee");
+    const figure = must(mix(document));
+    expect(figure.textContent).toContain(
+      "What the iterations over the bound spend their time on, against typical iterations"
+    );
+    const bars = all(document, ".ld-parts-track").map(
+      (bar) => bar.getAttribute("aria-label") ?? ""
+    );
+    expect(bars).toHaveLength(2);
+    expect(must(bars[0])).toMatch(
+      /^Typical \(around p50\): \d+ iterations, \d+ ms on average: getOrder \d+ ms \(80%\), outside requests \d+ ms \(20%\)\.$/
+    );
+    expect(must(bars[1])).toMatch(
+      /^Over the bound: 20 iterations, 1\.\d\d s on average: getOrder 200 ms \(\d+%\), outside requests 1\.\d\d s \(\d+%\)\.$/
+    );
+    // Every part is named with its time beside the bar: the colours are never the only way to tell them apart.
+    expect(figure.textContent).toContain("getOrder 200 ms");
+  });
+
+  it("says a bar's mean composition when it is hovered or focused, and in its label", async () => {
+    const document = await open(withParts(cafeLoad()));
+    await openScenario(document, "Order a coffee");
+    const poll = must(
+      all(document, ".step").find((step) =>
+        step.textContent?.includes("the order is ready within")
+      )
+    );
+    must(
+      [...poll.querySelectorAll("button")].find(
+        (button) => button.textContent === "Show distribution"
+      ) as HTMLElement | undefined
+    ).click();
+    await tick();
+    const labels = [...poll.querySelectorAll(".ld-bars [role=img]")].map(
+      (bar) => bar.getAttribute("aria-label") ?? ""
+    );
+    expect(labels.length).toBeGreaterThan(1);
+    expect(labels.some((label) => /· getOrder \d+ ms · outside requests 1\.\d\d s, over the bound$/.test(label))).toBe(true);
+  });
+
+  it("waits for the distribution under a step that passed and is not flagged", async () => {
+    const document = await open(withParts(passing()));
+    await openScenario(document, "Order a coffee");
+    const poll = must(
+      all(document, ".step").find((step) =>
+        step.textContent?.includes("the order is ready within")
+      )
+    );
+    expect(poll.querySelector(".ld-parts")).toBeNull();
+    must(
+      [...poll.querySelectorAll("button")].find(
+        (button) => button.textContent === "Show distribution"
+      ) as HTMLElement | undefined
+    ).click();
+    await tick();
+    expect(poll.querySelector(".ld-parts")?.textContent).toContain("What the iterations over the bound spend");
+  });
+
+  it("shows nothing under a step whose slow iterations spend their time as the typical ones do", async () => {
+    const even = spread(100, 400, 1600).map((ms) => ({ ms, operations: { getOrder: ms * 0.2 } }));
+    const record = cafeLoad();
+    const document = await open({
+      ...record,
+      steps: record.steps.map((step, at) => (at === 1 ? { ...step, ...stepFiguresOf(even) } : step)),
+    });
+    await openScenario(document, "Order a coffee");
+    expect(mix(document)).toBeUndefined();
   });
 });
 

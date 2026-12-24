@@ -28,6 +28,8 @@ import {
   stepFlagList,
   stepsOf,
   stoppedTheLoad,
+  tailVsTypicalOf,
+  type TailVsTypical,
   thresholdStop,
   workerStop,
   stopTimeline,
@@ -598,6 +600,52 @@ function OperationTable({ record, step }: { record: LoadSummaryRecord; step: Ste
   );
 }
 
+/**
+ * What the slow iterations of a step spend their time on, against the typical ones (D-216): two bars on one time
+ * scale, a part a segment, each part named with its time beside the bar, so no colour has to be told apart.
+ */
+function PartsMix({ mix }: { mix: TailVsTypical }) {
+  return (
+    <figure class="ld-parts">
+      <figcaption class="note">
+        What the {mix.tail.label === "Over the bound" ? "iterations over the bound" : "slowest 5%"} spend their time on,
+        against typical iterations · mean times, one time scale
+      </figcaption>
+      {[mix.typical, mix.tail].map((bar) => (
+        <div key={bar.label} class="ld-parts-row">
+          <p class="ld-parts-head">
+            <strong>{bar.label}</strong>{" "}
+            <span class="muted ld-nowrap">
+              {plural(bar.iterations, "iteration")} · {fmtMs(bar.meanMs)} mean
+            </span>
+          </p>
+          <span class="ld-parts-track" role="img" aria-label={bar.text}>
+            <span style={{ width: `${bar.width}%` }}>
+              {bar.parts
+                .filter((part) => part.share > 0)
+                .map((part) => (
+                  <i
+                    key={part.label}
+                    class={`ld-part ${part.tone}`}
+                    style={{ width: `${part.share * 100}%` }}
+                    title={`${part.label} ${fmtMs(part.meanMs)}`}
+                  />
+                ))}
+            </span>
+          </span>
+          <p class="ld-parts-legend note" aria-hidden="true">
+            {bar.parts.map((part) => (
+              <span key={part.label}>
+                <i class={`ld-part ${part.tone}`} /> {part.label} <strong>{fmtMs(part.meanMs)}</strong>
+              </span>
+            ))}
+          </p>
+        </div>
+      ))}
+    </figure>
+  );
+}
+
 function LoadStep({
   record,
   step,
@@ -624,6 +672,8 @@ function LoadStep({
   const breakdown = roundedBreakdown(step);
   const keyword = step.keyword.trim();
   const canTable = step.operations.length >= 3;
+  const bound = chartBound(record, "step", step.definition);
+  const mix = step.setUp ? undefined : tailVsTypicalOf(step, record.histogram, bound);
   return (
     <StepFrame
       id={stepId(record, { scenario: step.scenario, step: step.index })}
@@ -682,12 +732,13 @@ function LoadStep({
             </span>
             {distribution && (
               <Histogram
-                chart={chartOf(step.latency, record.histogram, scale, chartBound(record, "step", step.definition))}
+                chart={chartOf(step.latency, record.histogram, scale, bound, step)}
                 caption="How long this step took · faster ← → slower"
                 label={`Step times for ${keyword} ${step.text}`}
                 note="Same time scale as the scenario's chart above. "
               />
             )}
+            {mix && (distribution || state !== "passed") && <PartsMix mix={mix} />}
           </>
         )
       }

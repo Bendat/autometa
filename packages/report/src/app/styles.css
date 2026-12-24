@@ -3571,6 +3571,80 @@ button.ld-row:hover {
   border-radius: 2px;
   background: color-mix(in srgb, var(--data) 45%, var(--surface));
 }
+/* What slow iterations spend their time on (D-216): two bars on one scale, a part a segment. Every part is named with its
+   time beside the bar; segments are parted by a gap, and outside requests is hatched, so colour is never the only cue. */
+.ld-parts {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  max-width: 680px;
+  margin: 4px 0 0;
+}
+.ld-parts-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ld-parts-head {
+  margin: 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.ld-nowrap {
+  white-space: nowrap;
+}
+.ld-parts-track {
+  display: block;
+  height: 14px;
+}
+.ld-parts-track > span {
+  display: flex;
+  gap: 2px;
+  height: 100%;
+  min-width: 4px;
+}
+.ld-parts-track .ld-part {
+  height: 100%;
+  min-width: 2px;
+  border-radius: 2px;
+}
+.ld-parts-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.ld-parts-legend .ld-part {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  vertical-align: -1px;
+}
+.ld-part.part-0 {
+  background: var(--data);
+}
+.ld-part.part-1 {
+  background: var(--held);
+}
+.ld-part.part-2 {
+  background: var(--no-verdict);
+}
+.ld-part.part-3 {
+  background: var(--accent);
+}
+.ld-part.other {
+  background: var(--skipped);
+}
+.ld-part.outside {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--muted) 0 2px,
+    color-mix(in srgb, var(--muted) 35%, var(--surface)) 2px 5px
+  );
+}
 .load-line {
   margin: 0;
 }

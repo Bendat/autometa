@@ -804,6 +804,168 @@ export function leadOf(record: LoadSummaryRecord, outcome: LoadThresholdOutcome)
   };
 }
 
+// ---- what an iteration's time is spent on, bucket by bucket (D-216) ----------------------------------
+
+/** How many operations are named before the rest fold into "other requests" (D-217). */
+export const NAMED_PARTS = 4;
+/** Two mixes differ when one part's share of the time differs by this much, 0 to 1, or more. */
+export const MIX_DIFFERS = 0.1;
+
+/** Each part's mean time over some iterations of a step: their buckets' parts, summed, over how many they are. */
+export interface Composition {
+  readonly iterations: number;
+  /** Operation key to its mean time, in ms. */
+  readonly operations: ReadonlyMap<string, number>;
+  readonly outsideMs: number;
+}
+
+/**
+ * The mean composition of a step's iterations in `buckets` (indices of its histogram), or `undefined` when the record
+ * keeps no parts for any of them.
+ */
+function compositionIn(step: Step, buckets: readonly number[]): Composition | undefined {
+  const parts = step.bucketParts;
+  if (!parts) return undefined;
+  let iterations = 0;
+  let outside = 0;
+  const operations = new Map<string, number>();
+  for (const bucket of buckets) {
+    const part = parts[String(bucket)];
+    if (!part) continue;
+    iterations += step.latency.buckets[String(bucket)] ?? 0;
+    outside += part.outsideMs;
+    for (const [key, ms] of Object.entries(part.operations)) operations.set(key, (operations.get(key) ?? 0) + ms);
+  }
+  if (iterations === 0) return undefined;
+  return {
+    iterations,
+    operations: new Map([...operations].map(([key, ms]) => [key, ms / iterations])),
+    outsideMs: outside / iterations,
+  };
+}
+
+/** One part of a mix, in the order a step's legend gives. */
+export interface MixPart {
+  /** The operation's key; `undefined` for the time outside requests, `"other"` for the folded rest. */
+  readonly key: string | undefined;
+  readonly label: string;
+  readonly meanMs: number;
+  /** Its share of the mix's time, 0 to 1. */
+  readonly share: number;
+  /** Which colour it takes: `part-0` to `part-3`, `other` or `outside`. Its label and figure are always written. */
+  readonly tone: string;
+}
+
+/** The step's operations by their mean time over the whole step, most first: the order every mix and legend uses. */
+const operationOrder = (step: Step): string[] =>
+  [...step.operations].sort((a, b) => b.totalMs - a.totalMs || a.key.localeCompare(b.key)).map((call) => call.key);
+
+/** A composition as named parts: the top {@link NAMED_PARTS} operations, the rest folded, then outside requests. */
+function partsOf(composition: Composition, order: readonly string[]): MixPart[] {
+  const named = order.slice(0, NAMED_PARTS);
+  const rest = [...composition.operations.keys()].filter((key) => !named.includes(key));
+  const restMs = rest.reduce((sum, key) => sum + (composition.operations.get(key) ?? 0), 0);
+  const total =
+    [...composition.operations.values()].reduce((sum, ms) => sum + ms, 0) + composition.outsideMs;
+  const share = (ms: number): number => (total > 0 ? ms / total : 0);
+  return [
+    ...named.map(
+      (key, at): MixPart => {
+        const ms = composition.operations.get(key) ?? 0;
+        return { key, label: key, meanMs: ms, share: share(ms), tone: `part-${at}` };
+      }
+    ),
+    ...(rest.length > 0
+      ? [{ key: "other", label: plural(rest.length, "other request"), meanMs: restMs, share: share(restMs), tone: "other" }]
+      : []),
+    { key: undefined, label: "outside requests", meanMs: composition.outsideMs, share: share(composition.outsideMs), tone: "outside" },
+  ];
+}
+
+/** ` · getOrder 38 ms · outside requests 96 ms`: a bar's mean composition, or nothing. */
+function compositionText(means: Composition | undefined): string {
+  if (!means) return "";
+  const order = [...means.operations].sort(([, a], [, b]) => b - a).map(([key]) => key);
+  return partsOf(means, order)
+    .filter((part) => part.key === undefined || part.meanMs > 0)
+    .map((part) => ` · ${part.label} ${fmtMs(part.meanMs)}`)
+    .join("");
+}
+
+/** One of the two bars that compare the slow iterations with the typical ones. */
+export interface MixBar {
+  /** `Typical (around p50)`, `Slowest 5%` or `Over the bound`. */
+  readonly label: string;
+  readonly iterations: number;
+  /** The mean time of these iterations, the sum of their parts, in ms. */
+  readonly meanMs: number;
+  /** Its length on the two bars' one time scale, 0 to 100. */
+  readonly width: number;
+  readonly parts: readonly MixPart[];
+  /** Every figure in words, for a screen reader and for anyone who cannot tell the colours apart. */
+  readonly text: string;
+}
+
+export interface TailVsTypical {
+  readonly typical: MixBar;
+  readonly tail: MixBar;
+}
+
+const bucketIndexOf = (scale: HistogramScale, ms: number): number =>
+  Math.floor(Math.log(Math.max(ms, scale.floorMs) / scale.floorMs) / Math.log(scale.growth));
+
+/**
+ * What the slowest iterations of a step spend their time on, against the typical ones (D-216): the mean composition
+ * of the iterations around p50 (p40 to p60), and of those past the bound, or past p95 when no bound is declared. Means
+ * within buckets, which add up; a percentile is never split. `undefined` when the record keeps no parts, when either
+ * side has no iterations, or when the two mixes match: no part's share differs by {@link MIX_DIFFERS} or more.
+ */
+export function tailVsTypicalOf(
+  step: Step,
+  scale: HistogramScale,
+  bound?: LoadThresholdOutcome
+): TailVsTypical | undefined {
+  if (!step.bucketParts || step.latency.count === 0) return undefined;
+  const buckets = bucketsOf(step.latency).map(([index]) => index);
+  const [p40, p60, p95] = [40, 60, 95].map((p) => percentileOf(step.latency, scale, p) as number);
+  const from = bucketIndexOf(scale, p40 as number);
+  const to = bucketIndexOf(scale, p60 as number);
+  const typical = compositionIn(step, buckets.filter((index) => index >= from && index <= to));
+  const tail = compositionIn(
+    step,
+    buckets.filter((index) =>
+      bound ? bucketStart(scale, index + 1) > bound.figure : index >= bucketIndexOf(scale, p95 as number)
+    )
+  );
+  if (!typical || !tail) return undefined;
+  const order = operationOrder(step);
+  const typicalParts = partsOf(typical, order);
+  const tailParts = partsOf(tail, order);
+  const differs = tailParts.some(
+    (part, at) => Math.abs(part.share - (typicalParts[at]?.share ?? 0)) >= MIX_DIFFERS
+  );
+  if (!differs) return undefined;
+  const meanOf = (mix: readonly MixPart[]): number => mix.reduce((sum, part) => sum + part.meanMs, 0);
+  const longest = Math.max(meanOf(typicalParts), meanOf(tailParts), Number.MIN_VALUE);
+  const bar = (label: string, iterations: number, mix: readonly MixPart[]): MixBar => {
+    const meanMs = meanOf(mix);
+    return {
+      label,
+      iterations,
+      meanMs,
+      width: (meanMs / longest) * 100,
+      parts: mix,
+      text: `${label}: ${plural(iterations, "iteration")}, ${fmtMs(meanMs)} on average: ${mix
+        .map((part) => `${part.label} ${fmtMs(part.meanMs)} (${sharePercent(part.share)})`)
+        .join(", ")}.`,
+    };
+  };
+  return {
+    typical: bar("Typical (around p50)", typical.iterations, typicalParts),
+    tail: bar(bound ? "Over the bound" : "Slowest 5%", tail.iterations, tailParts),
+  };
+}
+
 // ---- the histogram ------------------------------------------------------------------------------------
 
 /** How many of the record's buckets are drawn as one bar. */
@@ -840,7 +1002,7 @@ export function chartScaleOf(record: LoadSummaryRecord, scenario: string): Chart
 }
 
 export interface Bar {
-  /** `95–121 ms · 76 iterations (13%)`. */
+  /** `95–121 ms · 76 iterations (13%)`, then the bar's mean composition when the step keeps one (D-216). */
   readonly text: string;
   readonly iterations: number;
   /** Its height against the tallest bar, 0 to 100. */
@@ -910,13 +1072,17 @@ export function chartOf(
   histogram: LoadHistogram,
   scale: HistogramScale,
   shared: ChartScale,
-  bound?: LoadThresholdOutcome
+  bound?: LoadThresholdOutcome,
+  /** The step the histogram is of: its bars say what their iterations spent their time on (D-216). */
+  step?: Step
 ): Chart {
   const size = shared.high - shared.low;
   const counts = new Array<number>(size).fill(0);
+  const barParts = new Array<number[]>(size).fill([]).map((): number[] => []);
   for (const [index, total] of bucketsOf(histogram)) {
     const at = Math.min(size - 1, Math.max(0, Math.floor(index / BUCKETS_PER_BAR) - shared.low));
     counts[at] = (counts[at] as number) + total;
+    (barParts[at] as number[]).push(index);
   }
   const tallest = Math.max(1, ...counts);
   const { p50, p95, p99 } = figuresOf(histogram, scale);
@@ -929,7 +1095,7 @@ export function chartOf(
       tail: bound ? low >= bound.figure : p95 !== undefined && Math.sqrt(low * high) >= p95,
       text: `${timeRange(low, high)} · ${plural(iterations, "iteration")} (${sharePercent(
         histogram.count ? iterations / histogram.count : 0
-      )})`,
+      )})${compositionText(step && iterations > 0 ? compositionIn(step, barParts[at] as number[]) : undefined)}`,
     };
   });
   const position = (ms: number): number =>
