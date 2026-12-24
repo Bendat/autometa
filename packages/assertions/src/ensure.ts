@@ -66,7 +66,8 @@ import { assertToBeTypeOf } from "./matchers/type-of";
 import type { DeepPartialExpected, Matcher } from "./is";
 import { collectingChain } from "./soft/collecting-chain";
 import { all, currentAllCollector, HARD_SINK, hardSink, softSink, type Collector, type FailureSink } from "./soft/scope";
-import { callSite, recorded, recordedAsync, recordedEach, recordedGuard, type MatcherCall } from "./record/assertion";
+import { isRecording } from "./record/recorder";
+import { callSite, recorded, recordedAsync, recordedEach, recordedGuard, unwatched, type MatcherCall } from "./record/assertion";
 import {
   createEventuallyChain,
   type EventuallyHost,
@@ -2481,10 +2482,17 @@ for (const name of Object.getOwnPropertyNames(EnsureChainImpl.prototype)) {
   let replacement: ChainMethod;
   if (method !== undefined && PUBLIC_MATCHER.test(name)) {
     replacement = function matcher(...args) {
+      // With nothing to record, the call is not described.
+      if (!isRecording()) {
+        return unwatched(matcher, () => method.apply(this, args));
+      }
       return recorded(this.call(name, args), matcher, () => method.apply(this, args));
     };
   } else if (method !== undefined && (name === "map" || name === "pluck" || name === "prop")) {
     replacement = function guard(...args) {
+      if (!isRecording()) {
+        return unwatched(guard, () => method.apply(this, args));
+      }
       return recordedGuard(this.call(name, []), guard, () => method.apply(this, args));
     };
   } else if (method !== undefined && name === "each") {

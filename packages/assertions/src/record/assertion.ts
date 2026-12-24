@@ -219,6 +219,11 @@ function cutAt<R>(boundary: (...args: never[]) => unknown, matcher: () => R): R 
   }
 }
 
+/** Runs what the user's code called where nothing is recorded: only its failure's stack is cut. */
+export function unwatched<R>(entry: (...args: never[]) => unknown, matcher: () => R): R {
+  return cutAt(calledThrough ?? entry, matcher);
+}
+
 /**
  * Runs a matcher and records how it ended. The assertions it makes itself are its own business and are not recorded.
  * `run` may return a promise (an asynchronous matcher of the project's): the record is written when that settles.
