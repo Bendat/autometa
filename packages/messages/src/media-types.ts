@@ -9,6 +9,10 @@
  * Each record carries `version`, and a reader must ignore fields it does not know. A new
  * *version* is only needed when a field changes meaning; adding an optional field is not one.
  */
+import type { HookDescriptor } from "@autometa/events";
+
+import type { ScenarioView } from "./view/types.js";
+
 export const AUTOMETA_MEDIA_TYPE_PREFIX = "application/vnd.autometa.";
 
 /**
@@ -50,11 +54,19 @@ export const FEATURE_FAILURE_MEDIA_TYPE = "application/vnd.autometa.feature-fail
  */
 export const RUN_MEDIA_TYPE = "application/vnd.autometa.run+json";
 
+/**
+ * What a load measured (performance mode, PF30): the model as run, every histogram, the error groups and the
+ * thresholds' outcomes. A load writes no test case per iteration, so the record is attached to the test run
+ * (`testRunStartedId`), once, before `testRunFinished`. Emitted by `@autometa/cli`'s `autometa perf`.
+ */
+export const LOAD_SUMMARY_MEDIA_TYPE = "application/vnd.autometa.load-summary+json";
+
 export const AUTOMETA_MEDIA_TYPES = [
   ACTIVITY_MEDIA_TYPE,
   ASSERTION_MEDIA_TYPE,
   FEATURE_FAILURE_MEDIA_TYPE,
   HTTP_EXCHANGE_MEDIA_TYPE,
+  LOAD_SUMMARY_MEDIA_TYPE,
   RUN_MEDIA_TYPE,
   SCENARIO_OUTCOME_MEDIA_TYPE,
 ] as const;
@@ -267,6 +279,386 @@ export interface RunRecord {
   readonly cli?: string;
 }
 
+/**
+ * A latency histogram in a load summary: log-sized buckets, from the first that holds a value to the last. Bucket `i`
+ * holds values from `floorMs × growth^i` up to the next bucket, and is read at its geometric middle,
+ * `floorMs × growth^(i + 0.5)`; the record's `histogram` gives `floorMs` and `growth`. Values are milliseconds.
+ */
+export interface LoadHistogram {
+  readonly count: number;
+  readonly sum: number;
+  /** Absent when `count` is 0. */
+  readonly min?: number;
+  readonly max?: number;
+  /** The index of the bucket `counts` starts at. Absent when `count` is 0. */
+  readonly offset?: number;
+  /** How many values fell in bucket `offset`, then `offset + 1`, and so on to the last that holds one. */
+  readonly counts: readonly number[];
+}
+
+/**
+ * What a step's iterations spent their time on, per bar of its chart (D-216, D-217): bar `b` is buckets
+ * `b × bucketsPerBar` up to the next bar. Each bar is the summed time, in ms to 0.01, of each part over the bar's
+ * iterations: one figure per entry of the step's `operations`, in that order, then its other requests (those
+ * `otherOperations` folds), then the time outside requests. A bar with no iterations is empty. Divide by the bar's
+ * count for its mean composition; means within a bar add up, and a percentile is never split into parts.
+ */
+export interface LoadStepParts {
+  /** The index of the bar `bars` starts at. */
+  readonly offset: number;
+  readonly bars: readonly (readonly number[])[];
+}
+
+/**
+ * The mean composition of some of a step's iterations (D-216), worked out exactly from the figures before they are
+ * folded into bars: what the typical iterations spend their time on, and what the slow ones do.
+ */
+export interface LoadStepBand {
+  /**
+   * Which iterations: `p40-p60` (the typical ones), `past-p95` (the slowest 5%), or `over-bound` (those past the
+   * step's time bound, when a threshold sets one). A reader skips a band it does not know.
+   */
+  readonly band: string;
+  /** The bound, as written, for `over-bound`. */
+  readonly bound?: string;
+  readonly iterations: number;
+  /** The mean of their step time, in ms. Their parts add up to more when calls overlap. */
+  readonly meanMs: number;
+  /** Each part's mean time, in ms to 0.01: one figure per entry of the step's `operations`, in that order. */
+  readonly operations: readonly number[];
+  readonly otherMs: number;
+  readonly outsideMs: number;
+}
+
+/** The load model as run: times in ms, rates a second. */
+export type LoadSummaryModel =
+  | {
+      readonly kind: "closed";
+      readonly vus: number;
+      readonly iterations?: number;
+      readonly durationMs?: number;
+      readonly pacingMs?: number;
+    }
+  | {
+      readonly kind: "open";
+      readonly maxVus: number;
+      readonly maxQueued?: number;
+      readonly stages: readonly { readonly durationMs: number; readonly from: number; readonly to: number }[];
+    };
+
+/** What a threshold bounds: the whole run, a scenario, a step definition's expression or an operation. */
+export type LoadThresholdTarget = "run" | "scenario" | "step" | "operation";
+
+/** A threshold's outcome. `measured` is in the metric's unit (ms, a fraction, a count, a rate a second). */
+export interface LoadThresholdOutcome {
+  readonly target: LoadThresholdTarget;
+  /** The scenario's full name, step expression or operation key; absent for the run. */
+  readonly name?: string;
+  /** A scenario's feature file, as the load resolved its name: two features may share a full name (AM3609). */
+  readonly uri?: string;
+  readonly metric: string;
+  /** The bound as written: `"< 300ms"`, `"< 1%"`. */
+  readonly bound: string;
+  /** How `measured` is compared with `figure`. */
+  readonly comparison: "<" | "<=" | ">" | ">=" | "=";
+  /** The bound's figure in the metric's unit, as `measured` is: `300` for `"< 300ms"`, `0.01` for `"< 1%"`. */
+  readonly figure: number;
+  /** Absent when nothing was measured. */
+  readonly measured?: number;
+  readonly passed: boolean;
+  /** The bound was declared with `stopOnFail`: the load is stopped once it keeps failing. Absent otherwise. */
+  readonly stopOnFail?: true;
+  /** The period whose figures the bound was judged on (`perf.thresholds.periods`). Absent for the whole load's. */
+  readonly period?: string;
+}
+
+/** What stopped a load before it ran its course, other than an interrupt. */
+export type LoadStop =
+  /** A `stopOnFail` threshold, and how long it had been failing. */
+  | (Omit<LoadThresholdOutcome, "measured" | "passed" | "stopOnFail"> & { readonly failingMs: number })
+  /** A worker process that ended before its share was done (AM3608), and what it said, redacted. */
+  | { readonly worker: number; readonly error: string }
+  /** The environment's ceiling on a load's length (`perf.limits.duration`), in ms, reached before every iteration ran. */
+  | { readonly limit: "duration"; readonly durationMs: number };
+
+/**
+ * A tear-down that failed once the load had run (PF15): what failed, what it said (redacted in the process it happened
+ * in), and `count`, in how many of the load's own virtual users or worker processes. Identical failures are one entry.
+ */
+export type LoadTeardownFailure = (
+  | ((
+      /** A fixture's cleanup, by the fixture's name. `vu` counts in virtual users, `run` once, the others in processes. */
+      | { readonly kind: "fixture"; readonly name: string; readonly scope: "run" | "worker" | "vu" | "feature" }
+      /**
+       * A hook that runs when a feature, a rule, the worker or the run ends, by its name (`AfterAll`) and its kind: an
+       * `afterRun` hook counts once, the others in processes.
+       */
+      | { readonly kind: "hook"; readonly name: string; readonly hook: HookDescriptor["kind"] }
+    ) & {
+      /** The untimed smoke pass failed this way too. `count` leaves it out, so it is 0 when only the smoke pass failed. */
+      readonly smokePass?: true;
+    })
+  /** A worker process that ended, or failed, while it tore down: its figures are counted, and the others carried on. */
+  | { readonly kind: "worker"; readonly worker: number }
+) & { readonly error: string; readonly count: number };
+
+/**
+ * A group of a load: scenarios with a model of their own, run beside the other groups. A load declared with one
+ * `perf.model` is one group, named `default`.
+ */
+export interface LoadSummaryGroup {
+  readonly name: string;
+  readonly model: LoadSummaryModel;
+  /** When it was declared to start, in ms on the load's clock, which starts before any group's warm-up. */
+  readonly startAtMs: number;
+  /** How long its model ran unmeasured from its start; 0 for none. */
+  readonly warmUpMs: number;
+  /** When its measured schedule began, on the same clock. */
+  readonly startMs: number;
+  /** When its last iteration ended, on the same clock; `startMs` for a group the load was stopped before. */
+  readonly endMs: number;
+  /** Its scenarios: each a feature's `uri`, `#` and the full name, or the full name alone without a `uri`. */
+  readonly scenarios: readonly string[];
+  /** Its measured iterations. */
+  readonly iterations: number;
+}
+
+/**
+ * A period of a load: a named window on the load's clock, and what was measured of the iterations due in it, from
+ * `fromMs` up to, and not including, `toMs`. A step or an operation is kept when a threshold names it.
+ */
+export interface LoadSummaryPeriod {
+  readonly name: string;
+  readonly fromMs: number;
+  readonly toMs: number;
+  /** The period the others are compared with. Absent otherwise. */
+  readonly baseline?: true;
+  /** By identity, as a group lists them: a feature's `uri`, `#` and the full name. `latency` is from when each was due. */
+  readonly scenarios: readonly { readonly id: string; readonly latency: LoadHistogram; readonly errors: number }[];
+  /** By the definition's expression, pooled across the scenarios that use it. */
+  readonly steps: readonly { readonly definition: string; readonly latency: LoadHistogram; readonly errors: number }[];
+  /** By operation key; `errors` are the calls that ended without a 1xx to 3xx status. */
+  readonly operations: readonly { readonly key: string; readonly latency: LoadHistogram; readonly errors: number }[];
+}
+
+/**
+ * What one group did in one window of a load: the iterations due in it (`arrivals`, the dropped ones among them), the
+ * ones that ended in it (`completed`, the failed ones among them), and the most virtual users running one at once.
+ */
+export interface LoadSeriesGroup {
+  readonly arrivals: number;
+  readonly completed: number;
+  readonly errors: number;
+  readonly dropped: number;
+  readonly activeUsers: number;
+}
+
+/** One window of a load's series. */
+export interface LoadSeriesPoint {
+  /** When it opens, in ms on the load's clock. */
+  readonly t: number;
+  /** One entry per group, in the order of the record's `groups`: its counts in the order of the series' `groupFields`. */
+  readonly groups: readonly (readonly number[])[];
+  /**
+   * The p95, in ms to three significant figures, of what ended in the window; `null` where nothing did. A threshold's
+   * p95 is read through the series' `thresholdScenarios`.
+   */
+  readonly p95: {
+    /**
+     * One entry per threshold whose `thresholdScenarios` entry is `null`, in order: the p95 of what that threshold
+     * bounds (of the whole load for a `run` bound on a time; `null` for a `run` bound on anything else).
+     */
+    readonly thresholds: readonly (number | null)[];
+    /**
+     * One entry per scenario, in the order of the record's `scenarios`. Absent for a load of more than 40 scenarios,
+     * which keeps the p95 of the thresholds' targets alone.
+     */
+    readonly scenarios?: readonly (number | null)[];
+  };
+}
+
+/**
+ * A load over time: windows of one width on the load's clock, the first at 0, with none left out. A second wide, or
+ * wider so there are 600 at most: the width is set before the load starts, from its planned length, or from its
+ * duration limit when it has none. What runs past the 600th window is in it.
+ */
+export interface LoadSummarySeries {
+  readonly windowMs: number;
+  /** The order of each group's counts in a point. */
+  readonly groupFields: readonly (keyof LoadSeriesGroup)[];
+  /**
+   * One entry per threshold, in the order of the record's `thresholds`: the index, in a point's `p95.scenarios`, of the
+   * scenario the threshold bounds, whose p95 is its own; `null` where the threshold's is in `p95.thresholds`.
+   */
+  readonly thresholdScenarios: readonly (number | null)[];
+  readonly points: readonly LoadSeriesPoint[];
+}
+
+/** Why an iteration was kept in full (PF22). One that is both slow and failed is `slowest`, with its `errorGroup`. */
+export type LoadExemplarKind = "slowest" | "failed" | "typical";
+
+/** One iteration of a load kept in full (PF22): its facts, and its steps, hooks, exchanges and logs. Masked. */
+export interface LoadExemplar {
+  /** Its scenario, as `scenarios[].scenario` and `scenarios[].uri` name it. */
+  readonly scenario: string;
+  readonly uri?: string;
+  readonly kind: LoadExemplarKind;
+  /** The key of `errors` it is counted under, when it failed. */
+  readonly errorGroup?: string;
+  /** The load group it ran in. */
+  readonly group: string;
+  /** The process that ran it, from 1, and its virtual user there, from 1. */
+  readonly worker: number;
+  readonly vu: number;
+  /** When it was due and when it started, in ms on the load's clock. */
+  readonly intendedMs: number;
+  readonly startMs: number;
+  /** From when it was due, and from when it started, to when it ended. */
+  readonly latencyMs: number;
+  readonly serviceMs: number;
+  /** `failed` when it threw, else the status the executor concluded. */
+  readonly outcome: string;
+  /**
+   * The iteration as a scenario view (D-132). Its attachments keep their text bodies, so an HTTP exchange can be
+   * shown; long logs, bodies and messages are cut.
+   */
+  readonly view: ScenarioView;
+}
+
+/** `application/vnd.autometa.load-summary+json`, version 1. */
+export interface LoadSummaryRecord {
+  readonly version: 1;
+  /** The environment the load ran in, whose `perf` it used. */
+  readonly environment: string;
+  /** The origins the load was allowed to reach. */
+  readonly targets: readonly string[];
+  readonly seed: number;
+  /** How many processes carried the load (D-214): 1 when it ran in the command's own. */
+  readonly workers: number;
+  /** The load's groups, in the order config declares them (D-220): one at least. */
+  readonly groups: readonly LoadSummaryGroup[];
+  /** The load's periods (D-220), in the order config declares them. Absent when it declares none. */
+  readonly periods?: readonly LoadSummaryPeriod[];
+  /** The load over time (D-220). Absent from a record written before it was kept. */
+  readonly series?: LoadSummarySeries;
+  /** How long the measured load took: from the first group to be measured to the end of the last. */
+  readonly wallMs: number;
+  readonly iterations: number;
+  /** The load was stopped before it ran its course: by an interrupt, or by `stoppedBy`. */
+  readonly stopped: boolean;
+  /**
+   * The iterations that were due on a schedule, and how many never ran: an open model's arrivals that found no free
+   * virtual user, and a paced closed model's slots left unrun when its duration ended. A paced closed model that ran
+   * every slot, with no open model beside it, has none.
+   */
+  readonly arrivals?: { readonly arrived: number; readonly dropped: number };
+  /** How to read every histogram's buckets. */
+  readonly histogram: {
+    readonly floorMs: number;
+    readonly growth: number;
+    /** How many buckets one bar of a chart spans: what a step's `parts` are kept per. */
+    readonly bucketsPerBar: number;
+  };
+  /** Per scenario: `latency` from when each iteration was due, `service` from when it started. */
+  readonly scenarios: readonly {
+    /** Its full name: the feature's, the rule's and the outline's titles, then its own. */
+    readonly scenario: string;
+    /**
+     * Its feature's file, as the plan names it. A scenario is its `uri` and its `scenario` together: two of one name
+     * in two features are two entries. Absent when the executor named no file.
+     */
+    readonly uri?: string;
+    /** Its share of its group's mix, 0 to 1. */
+    readonly share?: number;
+    /** The group it ran in. */
+    readonly group: string;
+    readonly latency: LoadHistogram;
+    readonly service: LoadHistogram;
+    readonly errors: number;
+    /** Iterations that started more than a millisecond after they were due. */
+    readonly late: number;
+  }[];
+  /** Per step, in the scenario it ran in; pooled across scenarios by `definition`. */
+  readonly steps: readonly {
+    readonly scenario: string;
+    /** Its scenario's feature file: with `scenario`, which scenario it belongs to. */
+    readonly uri?: string;
+    readonly index: number;
+    readonly keyword: string;
+    readonly text: string;
+    /** The matched definition's expression. */
+    readonly definition?: string;
+    /** The definition says `{ perf: "setup" }`. */
+    readonly setUp: boolean;
+    /** The step's wall time, iteration by iteration. */
+    readonly latency: LoadHistogram;
+    /** The step's wall time over every iteration, and its mean, in ms. */
+    readonly totalMs: number;
+    readonly meanMs: number;
+    /**
+     * The HTTP calls made in this step, by operation key: how many, and how long in all as the client timed them. The
+     * step's `totalMs` less theirs is its time outside requests (test code, fixtures, assertions, waits).
+     */
+    readonly operations: readonly { readonly key: string; readonly count: number; readonly totalMs: number }[];
+    /**
+     * The operations a step calls beyond the eight with the most time (and any a threshold names), folded (D-217): how
+     * many operations, their calls and their time. Absent when the step called no more. `parts` and `bands` count
+     * their time as other requests.
+     */
+    readonly otherOperations?: { readonly operations: number; readonly count: number; readonly totalMs: number };
+    /** What its iterations spent their time on, per bar of its chart. Absent for a set-up step. */
+    readonly parts?: LoadStepParts;
+    /** Its typical iterations' parts, and its slow ones'. Absent for a set-up step. */
+    readonly bands?: readonly LoadStepBand[];
+    readonly errors: number;
+  }[];
+  /** Per operation: `operationId`, else `METHOD template`, else the step and method. */
+  readonly operations: readonly {
+    readonly key: string;
+    readonly latency: LoadHistogram;
+    /** Status code, or the error class of a call with no response, to how many calls ended so. */
+    readonly outcomes: Readonly<Record<string, number>>;
+  }[];
+  /** Failed iterations by where they failed and what was thrown, numbers and ids masked, to how many. */
+  readonly errors: Readonly<Record<string, number>>;
+  /** HTTP calls recorded while no iteration was open. */
+  readonly unattributed: number;
+  readonly thresholds: readonly LoadThresholdOutcome[];
+  /**
+   * The load generator's own health (PF25): its event loop's worst p99 delay over one-second windows, the longest
+   * run of windows at 50 ms or more, whether that run reached 5 s (the generator may have been the bottleneck), and
+   * the CPU the load took, in ms. For a load with workers the delay and its windows are those of the processes that
+   * ran iterations, and the main process's are in `mainProcess`; `cpuMs` is of them all.
+   */
+  readonly generator?: {
+    readonly windows: number;
+    readonly loopDelayP99Ms: number;
+    readonly overloadedWindows: number;
+    readonly overloaded: boolean;
+    readonly cpuMs: number;
+    /**
+     * The same of the main process of a load with workers, which runs no iteration: it merges their figures, so its
+     * delay holds up the live line and the stop checks and no latency measured. Absent without workers.
+     */
+    readonly mainProcess?: {
+      readonly loopDelayP99Ms: number;
+      readonly overloadedWindows: number;
+      readonly overloaded: boolean;
+    };
+  };
+  /**
+   * Every iteration recorded its assertions, not the smoke pass's alone (`perf.assertionRecords`), so the latencies
+   * include the cost. Absent by default.
+   */
+  readonly assertionRecords?: "all";
+  /** What stopped the load: a `stopOnFail` threshold, a worker that ended early, or the duration limit. */
+  readonly stoppedBy?: LoadStop;
+  /** The tear-downs that failed after the load: its figures are whole. Absent when every one passed, never empty. */
+  readonly teardownFailures?: readonly LoadTeardownFailure[];
+  /** The iterations kept in full (PF22): the slowest, the first failures of each error group, and a typical one. */
+  readonly exemplars?: readonly LoadExemplar[];
+}
+
 /** The body and media type of an attachment that carries one of Autometa's records. */
 export interface RecordAttachment {
   readonly mediaType: AutometaMediaType;
@@ -295,6 +687,10 @@ export function featureFailureAttachment(record: FeatureFailureRecord): RecordAt
 
 export function runAttachment(record: RunRecord): RecordAttachment {
   return { mediaType: RUN_MEDIA_TYPE, body: JSON.stringify(record) };
+}
+
+export function loadSummaryAttachment(record: LoadSummaryRecord): RecordAttachment {
+  return { mediaType: LOAD_SUMMARY_MEDIA_TYPE, body: JSON.stringify(record) };
 }
 
 /**

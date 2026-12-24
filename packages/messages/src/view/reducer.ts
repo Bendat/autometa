@@ -200,6 +200,18 @@ function pendingReasonOf(metadata: ScenarioCompletedEvent["metadata"]): string |
  * its outcome arrives. Scenarios that run at the same time do not mix: state is kept by pickle.
  */
 export function createScenarioViews(options: ScenarioViewsOptions): TestListener {
+  return scenarioViews(options, false);
+}
+
+/**
+ * NOT PUBLIC API, exported by `@autometa/messages/internal`: the same views, with each text attachment's body kept,
+ * masked (`ViewAttachment.body`), for a load's examples, which show what was attached. A binary body is never kept.
+ */
+export function createScenarioViewsWithBodies(options: ScenarioViewsOptions): TestListener {
+  return scenarioViews(options, true);
+}
+
+function scenarioViews(options: ScenarioViewsOptions, withBodies: boolean): TestListener {
   const { redact } = options;
   const relativeToRoot = createRelativiser(options.root);
   // A path can carry a secret, so every file in the view is masked: item locations, definitions and frames alike.
@@ -414,6 +426,7 @@ export function createScenarioViews(options: ScenarioViewsOptions): TestListener
       ...(event.fileName !== undefined ? { fileName: redact(event.fileName) } : {}),
       mediaType: redact(event.mediaType),
       bytes: event.encoding === "base64" ? base64Length(event.body) : utf8Length(event.body),
+      ...(withBodies && event.encoding !== "base64" ? { body: redact(event.body) } : {}),
     });
   };
 
