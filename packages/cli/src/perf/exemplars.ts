@@ -23,6 +23,11 @@ export const EXEMPLAR_LIMITS = {
   perLoad: 300,
   /** The bytes of exemplars a load keeps at most, as JSON. */
   bytesPerLoad: 2 * 1024 * 1024,
+  /**
+   * The bytes of candidates one process holds while the load runs, as JSON: twice what a load keeps, so one process can
+   * fill the final pick and still hold typical ones in reserve.
+   */
+  bytesPerProcess: 4 * 1024 * 1024,
 } as const;
 
 /** What is known of an iteration as it ends: an exemplar before it has its kind and its view. Already masked. */
@@ -46,47 +51,88 @@ const nearest =
   (a: ExemplarCandidate, b: ExemplarCandidate): number =>
     Math.abs(a.exemplar.latencyMs - median) - Math.abs(b.exemplar.latencyMs - median);
 
+/** One list of candidates, best first, and how many it may still hold: fewer once the budget has taken a place. */
+interface Kept {
+  items: ExemplarCandidate[];
+  cap: number;
+}
+
 interface Held {
   /** Every iteration's latency, for the running median. */
   readonly latency: LatencyHistogram;
-  slowest: ExemplarCandidate[];
-  readonly failed: Map<string, ExemplarCandidate[]>;
-  typical: ExemplarCandidate[];
+  readonly slowest: Kept;
+  readonly failed: Map<string, Kept>;
+  readonly typical: Kept;
 }
+
+const KINDS: readonly LoadExemplarKind[] = ["slowest", "failed", "typical"];
+
+/** A scenario's lists, each with the kind it keeps for. */
+const listsOf = (held: Held): Array<readonly [kind: number, list: Kept]> => [
+  [0, held.slowest],
+  ...[...held.failed.values()].map((list) => [1, list] as const),
+  [2, held.typical],
+];
+
+/** Whether a list takes one more: there is a place, or it `beats` the last of a list that holds any. */
+const admits = (list: Kept, beats: (last: ExemplarCandidate) => boolean): boolean =>
+  list.cap > 0 && (list.items.length < list.cap || beats(list.items.at(-1) as ExemplarCandidate));
 
 export class ExemplarReservoir {
   private readonly scenarios = new Map<string, Held>();
+  private readonly sizes = new WeakMap<ExemplarCandidate, number>();
+  private readonly budget: number;
+
+  constructor(options: { readonly bytes?: number } = {}) {
+    this.budget = options.bytes ?? EXEMPLAR_LIMITS.bytesPerProcess;
+  }
 
   /** Offers an iteration of the scenario `id`. `build` makes its view, and is called only when it is kept. */
   offer(id: string, facts: ExemplarFacts, build: () => ScenarioView | undefined): void {
+    const { slowest, failedPerGroup, groupsPerScenario, typicalCandidates } = EXEMPLAR_LIMITS;
     let held = this.scenarios.get(id);
     if (!held) {
-      held = { latency: new LatencyHistogram(), slowest: [], failed: new Map(), typical: [] };
+      held = {
+        latency: new LatencyHistogram(),
+        slowest: { items: [], cap: slowest },
+        failed: new Map(),
+        typical: { items: [], cap: typicalCandidates },
+      };
       this.scenarios.set(id, held);
     }
     const latencyMs = Math.max(0, facts.latencyMs);
     held.latency.record(latencyMs);
     const median = held.latency.percentile(50) as number;
-    const { slowest, failedPerGroup, groupsPerScenario, typicalCandidates } = EXEMPLAR_LIMITS;
+    const far = (candidate: ExemplarCandidate): number => Math.abs(candidate.exemplar.latencyMs - median);
 
-    const asSlowest = held.slowest.length < slowest || facts.latencyMs > (held.slowest.at(-1) as ExemplarCandidate).exemplar.latencyMs;
+    const asSlowest = admits(held.slowest, (last) => facts.latencyMs > last.exemplar.latencyMs);
     const group = facts.errorGroup;
-    const failures = group === undefined ? undefined : held.failed.get(group);
+    let failures = group === undefined ? undefined : held.failed.get(group);
     const asFailed =
       group !== undefined &&
       (failures === undefined
         ? held.failed.size < groupsPerScenario
-        : failures.length < failedPerGroup || facts.startMs < (failures.at(-1) as ExemplarCandidate).exemplar.startMs);
-    const far = (candidate: ExemplarCandidate): number => Math.abs(candidate.exemplar.latencyMs - median);
-    const asTypical = held.typical.length < typicalCandidates || Math.abs(facts.latencyMs - median) < Math.max(...held.typical.map(far));
+        : admits(failures, (last) => facts.startMs < last.exemplar.startMs));
+    const asTypical = admits(held.typical, (last) => Math.abs(facts.latencyMs - median) < far(last));
     if (!asSlowest && !asFailed && !asTypical) return;
 
     const view = build();
     if (!view) return;
-    const candidate: ExemplarCandidate = { id, exemplar: { ...facts, view } };
-    if (asSlowest) held.slowest = [...held.slowest, candidate].sort(slower).slice(0, slowest);
-    if (asFailed) held.failed.set(group as string, [...(failures ?? []), candidate].sort(earlier).slice(0, failedPerGroup));
-    if (asTypical) held.typical = [...held.typical, candidate].sort(nearest(median)).slice(0, typicalCandidates);
+    // A copy of its own: a view's strings are cut from the iteration's, and a cut string keeps the whole of its source.
+    const json = JSON.stringify({ ...facts, view });
+    const candidate: ExemplarCandidate = { id, exemplar: JSON.parse(json) as ExemplarCandidate["exemplar"] };
+    this.sizes.set(candidate, Buffer.byteLength(json));
+    const put = (list: Kept, order: (a: ExemplarCandidate, b: ExemplarCandidate) => number): void => {
+      list.items = [...list.items, candidate].sort(order).slice(0, list.cap);
+    };
+    if (asSlowest) put(held.slowest, slower);
+    if (asFailed) {
+      failures ??= { items: [], cap: failedPerGroup };
+      held.failed.set(group as string, failures);
+      put(failures, earlier);
+    }
+    if (asTypical) put(held.typical, nearest(median));
+    this.trim();
   }
 
   /** The running median of a scenario's latency, by which a worker picks before it sends. */
@@ -96,14 +142,45 @@ export class ExemplarReservoir {
 
   /** What is held now, each iteration once. */
   candidates(): ExemplarCandidate[] {
-    return [...this.scenarios.values()].flatMap((held) => [
-      ...new Set([...held.slowest, ...[...held.failed.values()].flat(), ...held.typical]),
-    ]);
+    return [...this.scenarios.values()].flatMap((held) => [...new Set(listsOf(held).flatMap(([, list]) => list.items))]);
   }
 
   /** How many views are held. */
   get size(): number {
     return this.candidates().length;
+  }
+
+  /**
+   * Gives up the lowest ranked until what is held is within the budget, in the order the load's own bounds are filled
+   * backwards: every third before any second before any first; of one rank, typical before failed before slowest; and
+   * of those, the last scenario's first. A list that gives up a place does not take it again.
+   */
+  private trim(): void {
+    let total = 0;
+    for (const candidate of this.candidates()) total += this.sizes.get(candidate) as number;
+    if (total <= this.budget) return;
+
+    const ranked = [...this.scenarios.values()].flatMap((held) => {
+      const lists = listsOf(held);
+      const best = new Map<ExemplarCandidate, { rank: number; kind: number }>();
+      for (const [kind, list] of lists) {
+        list.items.forEach((candidate, rank) => {
+          const already = best.get(candidate);
+          if (!already || rank < already.rank) best.set(candidate, { rank, kind });
+        });
+      }
+      return [...best].map(([candidate, place]) => ({ candidate, lists, ...place }));
+    });
+    ranked.reverse().sort((a, b) => b.rank - a.rank || b.kind - a.kind);
+    for (const { candidate, lists } of ranked) {
+      if (total <= this.budget) break;
+      for (const [, list] of lists) {
+        if (!list.items.includes(candidate)) continue;
+        list.items = list.items.filter((each) => each !== candidate);
+        list.cap = list.items.length;
+      }
+      total -= this.sizes.get(candidate) as number;
+    }
   }
 }
 
@@ -111,8 +188,6 @@ export class ExemplarReservoir {
 interface Choice extends PickedExemplar {
   readonly rank: number;
 }
-
-const KINDS: readonly LoadExemplarKind[] = ["slowest", "failed", "typical"];
 
 /** One scenario's choices, in the order they are listed: its slowest, its failures group by group, its typical one. */
 function choicesOf(candidates: readonly ExemplarCandidate[], median: number | undefined): Choice[] {

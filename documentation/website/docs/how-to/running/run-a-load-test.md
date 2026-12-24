@@ -328,7 +328,7 @@ Figures say how often something was slow or failed, not what happened when it di
 - the **first three that failed** with each error, for up to ten errors;
 - one **typical** one, close to the median (p50). Each worker holds a few candidates near the median as it runs, and the closest is taken at the end. If that one is already kept as slow or failed, no other is added.
 
-Every iteration is listed once: a failed one that is also among the slowest is shown as both. A scenario has 34 at most, and a load 300 at most, in 2 MB of the record at most. When a load has more, every scenario's slowest one, its first failure of each error and its typical one are kept before anyone's second. With [workers](#carry-more-users-with-workers), they are chosen across all of them.
+Every iteration is listed once: a failed one that is also among the slowest is shown as both. A scenario has 34 at most, and a load 300 at most, in 2 MB of the record at most. When a load has more, every scenario's slowest one, its first failure of each error and its typical one are kept before anyone's second. While it runs, each process holds 4 MB of candidates at most, giving up the lowest ranked first, so a load of many scenarios with long output takes no more memory than one with few. An example given up is not replaced by a later, lower one. With [workers](#carry-more-users-with-workers), they are chosen across all of them.
 
 Nothing to set: every load keeps them. In the report, open **Scenarios**, a scenario and then **Examples**; or **Errors**, and **Examples** under an error. Each row says why the iteration was kept, what went wrong, when it started and how long it took:
 

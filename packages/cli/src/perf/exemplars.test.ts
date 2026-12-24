@@ -186,3 +186,59 @@ describe("picking exemplars across workers", () => {
     expect(bytes).toBeLessThanOrEqual(EXEMPLAR_LIMITS.bytesPerLoad + 1);
   });
 });
+
+describe("the reservoir's byte budget, while the load runs", () => {
+  /** About 1 KB a candidate, so a budget counts them. */
+  const big = () => view("n".repeat(800));
+  const scenario = (n: number) => `orders.feature#Scenario ${n}`;
+  const held = (reservoir: ExemplarReservoir, id: string) =>
+    reservoir
+      .candidates()
+      .filter((candidate) => candidate.id === id)
+      .map(({ exemplar }) => exemplar.latencyMs)
+      .sort((a, b) => b - a);
+  const heldBytes = (reservoir: ExemplarReservoir) =>
+    reservoir.candidates().reduce((sum, { exemplar }) => sum + Buffer.byteLength(JSON.stringify(exemplar)), 0);
+
+  it("evicts the lowest ranked first, so every scenario keeps its slowest one and its first failures", () => {
+    // Room for eight and a half.
+    const one = Buffer.byteLength(JSON.stringify({ ...failed(950), view: big() }));
+    const bytes = Math.floor(one * 8.5);
+    const reservoir = new ExemplarReservoir({ bytes });
+    for (let n = 0; n < 4; n += 1) {
+      for (const each of [failed(5), facts(900), facts(800), facts(700), facts(10), facts(11), facts(12)]) {
+        reservoir.offer(scenario(n), each, big);
+      }
+    }
+    for (let n = 0; n < 4; n += 1) {
+      for (const each of [failed(6), facts(950), facts(850), facts(750)]) reservoir.offer(scenario(n), each, big);
+    }
+    expect(heldBytes(reservoir)).toBeLessThanOrEqual(bytes);
+    // Eight firsts fit (each scenario's slowest and its first failure), and no one's second or typical one.
+    for (let n = 0; n < 4; n += 1) expect(held(reservoir, scenario(n))).toContain(950);
+    expect(reservoir.candidates().filter(({ exemplar }) => exemplar.errorGroup !== undefined)).toHaveLength(4);
+    expect(held(reservoir, scenario(0))).not.toContain(750);
+  });
+
+  it("does not build again for a place it has evicted", () => {
+    const reservoir = new ExemplarReservoir({ bytes: 3000 });
+    const build = vi.fn(big);
+    for (let n = 0; n < 500; n += 1) reservoir.offer(scenario(n % 2), facts(100 + n), build);
+    // Every iteration is its scenario's slowest so far: each replaces the one kept, and nothing else is built for.
+    expect(heldBytes(reservoir)).toBeLessThanOrEqual(3000);
+    expect(build.mock.calls.length).toBeLessThanOrEqual(510);
+    const before = build.mock.calls.length;
+    // As typical as can be, but the typical one's place was given up, and it is not the slowest.
+    for (let n = 0; n < 100; n += 1) reservoir.offer(scenario(0), facts(reservoir.medianOf(scenario(0)) as number), build);
+    expect(build.mock.calls.length).toBe(before);
+  });
+
+  it("keeps a copy of what it was given, so a candidate holds none of the strings its view was cut from", () => {
+    const reservoir = new ExemplarReservoir();
+    const built = view();
+    reservoir.offer(ORDER, facts(10), () => built);
+    const [candidate] = reservoir.candidates();
+    expect(candidate?.exemplar.view).toEqual(built);
+    expect(candidate?.exemplar.view).not.toBe(built);
+  });
+});
