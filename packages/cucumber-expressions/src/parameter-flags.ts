@@ -94,14 +94,21 @@ const compilesWithUnicode = (source: string): boolean => {
   }
 };
 
+/**
+ * The texts of the type's patterns that were written without `u`, each judged by its own flags: a type may give it to
+ * one alternative only. A type built without {@link rememberPatterns} has no flags to read, so all of its texts count.
+ */
+const sourcesWithoutUnicode = (type: ParameterType<unknown>): readonly string[] =>
+  patternsOf(type)
+    ?.filter((pattern) => !pattern.flags.includes("u"))
+    .map((pattern) => pattern.source) ?? type.regexpStrings;
+
 const problemUnderUnicode = (type: ParameterType<unknown>): string | undefined => {
-  if (isUnicode(type)) {
-    return undefined;
-  }
-  if (type.regexpStrings.some((source) => !compilesWithUnicode(source))) {
+  const sources = sourcesWithoutUnicode(type);
+  if (sources.some((source) => !compilesWithUnicode(source))) {
     return "is not valid with the u flag";
   }
-  if (type.regexpStrings.some((source) => UNICODE_ONLY_ESCAPE.test(source))) {
+  if (sources.some((source) => UNICODE_ONLY_ESCAPE.test(source))) {
     return "would change its meaning with the u flag (add the u flag to it, or remove the escape)";
   }
   return undefined;

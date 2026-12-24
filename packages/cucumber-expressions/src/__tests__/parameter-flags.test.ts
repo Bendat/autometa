@@ -62,6 +62,24 @@ describe("parameter type regexp flags", () => {
     expect(() => new CucumberExpression("{letters} in {city}", registry)).toThrow(/parameter type "letters".*add the u flag/u);
   });
 
+  it.each([
+    [/\p{L}/, /add the u flag/u],
+    // eslint-disable-next-line no-useless-escape -- needless without u, invalid with it
+    [/a\-b/, /not valid with the u flag/u],
+  ])("checks the alternative %s without u of a type whose other alternative has it", (alternative, problem) => {
+    const registry = registryWith({ name: "mixed", pattern: [alternative, /tea/u] });
+    const compile = () => new CucumberExpression("a {mixed}", registry);
+
+    expect(compile).toThrow(/parameter type "mixed"/u);
+    expect(compile).toThrow(problem);
+  });
+
+  it("joins the alternatives of one type, with and without u, when both read the same under u", () => {
+    const registry = registryWith({ name: "mixed", pattern: [/coffee/, /\p{Lu}\p{L}+/u] });
+    expect(valuesOf("a {mixed}", registry, "a coffee")).toEqual(["coffee"]);
+    expect(valuesOf("a {mixed}", registry, "a Łódź")).toEqual(["Łódź"]);
+  });
+
   it.each(["i", "m", "g", "y"])("refuses the %s flag, naming the type and the flag", (flag) => {
     expect(() => registryWith({ name: "drink", pattern: new RegExp("tea", flag) })).toThrow(
       new RegExp(`parameter type "drink".*flag "${flag}"`, "u")

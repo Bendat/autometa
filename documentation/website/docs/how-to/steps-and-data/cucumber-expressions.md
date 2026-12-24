@@ -78,7 +78,8 @@ flag cannot apply to one parameter only:
   of `i`, write both cases: `/[Ee]spresso|[Ll]atte/`.
 - `s` and `v` are ignored, with the warning [AM2541](../../reference/technical/error-codes.md#am2541). 2.0 will refuse them.
 
-The other types in an expression that is compiled with `u` must be readable with it. `u` is stricter about escapes:
+The other patterns in an expression that is compiled with `u` must be readable with it, the other alternatives of the
+same type included (`regexp` may be a list). `u` is stricter about escapes:
 `/a\-b/` is valid without it and not with it. A pattern without `u` that has `\p{`, `\P{` or `\u{` is refused there too,
 because `u` would change what it means. In both cases the error names the type; remove the needless escape, or add `u`
 to that type.
