@@ -148,6 +148,7 @@ export async function runScenarioExecution<World>(
           !argsError && gherkinStep !== undefined && declaresStepData(step.options);
         if (eventEmitter && pickle && pickleStep) {
           await eventEmitter.stepStarted({
+            attemptScope: execution,
             feature: pickle.feature,
             scenario: pickle.scenario,
             step: pickleStep,
@@ -326,6 +327,7 @@ export async function runScenarioExecution<World>(
 
             if (eventEmitter && pickle && pickleStep) {
               await eventEmitter.stepCompleted({
+                attemptScope: execution,
                 feature: pickle.feature,
                 scenario: pickle.scenario,
                 step: pickleStep,

@@ -33,7 +33,7 @@ export default defineConfig({
   default: {
     runner: "vitest",
     roots: { features: ["features"], steps: ["suite.ts"] },
-    tracing: { propagate: true, baggage: true },
+    tracing: { propagate: true, baggage: true, export: true },
   },
 });
 `,
@@ -83,18 +83,37 @@ interface Received {
   readonly baggage: string;
 }
 
+interface PostedSpan {
+  readonly name: string;
+  readonly traceId: string;
+  readonly spanId: string;
+  readonly parentSpanId?: string;
+}
+
 /**
  * A server that answers each scenario's first request only once every scenario has sent one, so a run whose scenarios do
  * not overlap is told apart from one whose scenarios do.
  */
 const cafeServer = async () => {
   const received: Received[] = [];
+  const exported: PostedSpan[] = [];
   const waiting: ServerResponse[] = [];
   let overlapped = false;
   const server = createServer((request: IncomingMessage, response: ServerResponse) => {
     const values = (header: string) =>
       request.rawHeaders.filter((_, index) => index % 2 === 1 && request.rawHeaders[index - 1]?.toLowerCase() === header);
     const path = request.url ?? "";
+    // The same server is the collector the run exports to.
+    if (path === "/v1/traces") {
+      let body = "";
+      request.on("data", (chunk: Buffer) => (body += chunk.toString()));
+      request.on("end", () => {
+        const posted = JSON.parse(body) as { resourceSpans: { scopeSpans: { spans: PostedSpan[] }[] }[] };
+        exported.push(...posted.resourceSpans.flatMap((resource) => resource.scopeSpans.flatMap((scope) => scope.spans)));
+        response.end("{}");
+      });
+      return;
+    }
     received.push({ path, traceparents: values("traceparent"), baggage: values("baggage").join(",") });
     if (!path.endsWith("/first")) {
       response.end("{}");
@@ -113,13 +132,14 @@ const cafeServer = async () => {
   return {
     url: `http://127.0.0.1:${address.port}`,
     received,
+    exported,
     overlapped: () => overlapped,
     close: () => server.close(),
   };
 };
 
 describe("trace context under Vitest", () => {
-  it("gives each concurrent scenario its own trace, over the traceparent the suite's instrumentation adds", async () => {
+  it("gives each concurrent scenario its own trace and spans, over the traceparent the suite's instrumentation adds", async () => {
     rmSync(workDir, { recursive: true, force: true });
     for (const [rel, content] of Object.entries(FILES)) {
       const target = join(workDir, ...rel.split("/"));
@@ -137,7 +157,13 @@ describe("trace context under Vitest", () => {
       const { code, output } = await new Promise<{ code: number; output: string }>((resolve, reject) => {
         const child = spawn(process.execPath, [vitestBin, "run"], {
           cwd: workDir,
-          env: { ...env, CAFE_URL: cafe.url, RECORDS_FILE: records, AUTOMETA_CACHE_DIR: join(workDir, ".cache") },
+          env: {
+            ...env,
+            CAFE_URL: cafe.url,
+            OTEL_EXPORTER_OTLP_ENDPOINT: cafe.url,
+            RECORDS_FILE: records,
+            AUTOMETA_CACHE_DIR: join(workDir, ".cache"),
+          },
         });
         let written = "";
         child.stdout.on("data", (chunk: Buffer) => (written += chunk.toString()));
@@ -175,6 +201,14 @@ describe("trace context under Vitest", () => {
       const own = landed.filter((record) => record.step.text === `${customer} orders twice`);
       expect(own.map((record) => [record.trace.traceId, ...record.trace.spanIds])).toEqual(
         sent.map(({ traceId, spanId }) => [traceId, spanId])
+      );
+      // The exported spans nest: scenario, step, then a span with each id the server was sent.
+      const scenario = cafe.exported.find((span) => span.name === `${customer} orders`);
+      const step = cafe.exported.find((span) => span.name === `Given ${customer} orders twice`);
+      expect(scenario?.traceId).toBe(sent[0]?.traceId);
+      expect(step?.parentSpanId).toBe(scenario?.spanId);
+      expect(cafe.exported.filter((span) => span.parentSpanId === step?.spanId).map((span) => span.spanId)).toEqual(
+        sent.map(({ spanId }) => spanId)
       );
       return sent[0]?.traceId;
     });

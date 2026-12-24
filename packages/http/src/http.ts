@@ -1,6 +1,6 @@
 import { pollUntil } from "@autometa/assertions";
 import { AutomationError } from "@autometa/errors";
-import { keepTraceparent, parseTraceparent, sentTraceparent, startRequestTrace } from "@autometa/tracing";
+import { keepTraceparent, parseTraceparent, sentTraceparent, startRequestSpan, startRequestTrace } from "@autometa/tracing";
 import { HTTPBuilderError } from "./builder-errors";
 import {
   HTTPError,
@@ -1909,6 +1909,9 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
       let response: HTTPResponse<unknown> | undefined;
       // The body as the transport gave it: a stream is still being received after the attempt ends.
       let received: unknown;
+      // This attempt's span, when the run exports them, and when the server answered.
+      let endSpan: ReturnType<typeof startRequestSpan>;
+      let answeredAt: number | undefined;
       let settledResponse: HTTPResponse<TResponse>;
 
       try {
@@ -1929,6 +1932,16 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
           call.trace ??= { traceId: wire.traceId, sampled: wire.sampled, startMs: performance.timeOrigin + performance.now(), spanIds: [] };
           call.trace.spanIds.push(wire.spanId);
         }
+        // Only when what is sent is what Autometa made: a plugin or the suite may have put its own `traceparent` there.
+        if (traced && wire?.spanId === traced.spanId) {
+          endSpan = startRequestSpan({
+            scope: scenario?.attempt ?? scenario?.pickle,
+            context: traced,
+            method,
+            url: () => request.fullUrl,
+            template: () => (call.spec ? matchOperation(call.spec, method, request)?.template : undefined) ?? request.template,
+          });
+        }
         // While it is being sent, an instrumentation of the suite's own cannot add a second `traceparent` under it.
         const release = traceparent === undefined ? undefined : keepTraceparent(traceparent);
         let raw;
@@ -1942,6 +1955,7 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
           release?.();
         }
 
+        answeredAt = Date.now();
         received = raw.data;
         response = this.buildResponse(raw, request);
         call.last.response = response;
@@ -1981,7 +1995,14 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
         });
 
         settledResponse = validated;
+        endSpan?.({ status: validated.status, ...(answeredAt === undefined ? {} : { endMs: answeredAt }) });
       } catch (thrown) {
+        // Now, before the retry's backoff.
+        endSpan?.({
+          ...(response ? { status: response.status } : {}),
+          ...(answeredAt === undefined ? {} : { endMs: answeredAt }),
+          error: thrown,
+        });
         const normalized = thrown instanceof HTTPError ? thrown : (thrown as unknown);
         const retryAttempt = retriesUsed + 1;
         const policy = retryPolicy;

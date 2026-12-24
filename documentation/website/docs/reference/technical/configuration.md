@@ -60,7 +60,13 @@ export default defineConfig({
       mask?: { headers?: string[]; query?: string[]; fields?: string[] }; // names the HTTP client masks
       report?: { accent?: "indigo" | "blue" | "cyan" | "ink" | "plum" | "magenta" | "orange"; panels?: string[] };
     };
-    tracing?: { propagate?: boolean; sample?: number; baggage?: boolean; link?: string };
+    tracing?: {
+      propagate?: boolean;
+      sample?: number;
+      baggage?: boolean;
+      link?: string;
+      export?: boolean | { endpoint?: string; headers?: Record<string, string> };
+    };
     // OpenAPI specs to generate typed code from (`autometa generate openapi`)
     openapi?: {
       specs?: Record<string, { source: string; validate?: "error" | "warn" }>;
@@ -193,11 +199,14 @@ are added, and the first name that is not blank wins:
 
 | Key | Description |
 | --- | --- |
-| `tracing` | Distributed tracing for the requests of the `@autometa/http` client. Unset by default: no header is added. See [Trace a test run](../../how-to/http-and-apis/tracing.md). Example: `tracing: { propagate: true, link: "https://traces.example/trace/{traceId}" }`. |
-| `tracing.propagate` | Sends a W3C `traceparent` header on every request, one trace for each attempt of a scenario and one span id for each request. Defaults to `false`. A client's `tracing: false` wins over it. Example: `tracing: { propagate: true }`. |
+| `tracing` | Distributed tracing for the requests of the `@autometa/http` client, and the run's own spans. Unset by default: no header is added and nothing is exported. See [Trace a test run](../../how-to/http-and-apis/tracing.md). Example: `tracing: { propagate: true, link: "https://traces.example/trace/{traceId}" }`. |
+| `tracing.propagate` | Sends a W3C `traceparent` header on every request, one trace for each attempt of a scenario and one span id for each request. Defaults to `false`, and to `true` when `tracing.export` is on. A client's `tracing: false` wins over it. Example: `tracing: { propagate: true }`. |
 | `tracing.sample` | The share of attempts, from 0 to 1, whose `traceparent` carries the sampled flag, which asks your services to keep the trace. Defaults to `1`: under load, that is as much tracing as your services have traffic. Example: `tracing: { propagate: true, sample: 0.1 }`. |
 | `tracing.baggage` | Also sends a W3C `baggage` header with `autometa.run` and `autometa.scenario`. Defaults to `false`. Example: `tracing: { propagate: true, baggage: true }`. |
 | `tracing.link` | Where your tracing backend shows a trace: an `http` or `https` URL holding `{traceId}`. [Autometa Report](./report.md) links each exchange and scenario to it. Unset by default: ids without a link. Example: `tracing: { propagate: true, link: "https://traces.example/trace/{traceId}" }`. |
+| `tracing.export` | Sends the run's own spans (scenarios, steps, hooks and requests) to your tracing backend over OTLP/HTTP as the run goes on. `true` takes the `OTEL_EXPORTER_OTLP_*` variables, else `http://localhost:4318`. Defaults to `false`. A backend that cannot be reached is one warning, [`AM4601`](./error-codes.md#am4601), and never fails the run. Example: `tracing: { export: true }`. |
+| `tracing.export.endpoint` | The full URL spans are posted to, before the variables. Unset by default. Example: `tracing: { export: { endpoint: "http://localhost:4318/v1/traces" } }`. |
+| `tracing.export.headers` | Headers for each export, over the ones `OTEL_EXPORTER_OTLP_HEADERS` names. None by default. Give a credential in the variable: the resolved config is written to the project's cache folder. Example: `tracing: { export: { headers: { "x-team": "orders" } } }`. |
 
 An environment's `tracing` changes the keys it names and keeps the default's others:
 

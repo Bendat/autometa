@@ -63,6 +63,8 @@ export interface RuleLifecycleOptions extends FeatureLifecycleOptions {
 
 /** What {@link EventEmitter.scenarioStarted} and `scenarioCompleted` take. */
 export interface ScenarioLifecycleOptions extends BaseEmitOptions {
+  /** The attempt's own object, the same on every event of it. Default: absent. */
+  attemptScope?: object;
   /** The attempt's details. Default: absent. */
   metadata?: ScenarioEventMetadata;
   /** The feature. */
@@ -127,6 +129,8 @@ export interface StepLifecycleOptions
 
 /** What {@link EventEmitter.hookStarted} and `hookCompleted` take. Where the hook ran is read from `hook`. */
 export interface HookEmitOptions extends BaseEmitOptions {
+  /** The attempt's own object, the same on every event of it. Default: absent. */
+  attemptScope?: object;
   /** The hook's id, status, duration and error. Default: absent. */
   metadata?: HookEventMetadata;
   /** The hook. */
@@ -329,6 +333,7 @@ export class EventEmitter {
       pickle: options.pickle,
       ...(options.rule ? { rule: options.rule } : {}),
       ...(options.metadata ? { metadata: options.metadata } : {}),
+      ...(options.attemptScope ? { attemptScope: options.attemptScope } : {}),
       ...this.base(options),
     };
     await this.dispatcher.dispatch(event, { tags: options.tags ?? [] });
@@ -355,6 +360,7 @@ export class EventEmitter {
       scenario: options.scenario,
       pickle: options.pickle,
       ...(options.rule ? { rule: options.rule } : {}),
+      ...(options.attemptScope ? { attemptScope: options.attemptScope } : {}),
       ...this.base(options),
     };
     await this.dispatcher.dispatch(event, { tags: options.tags ?? [] });
@@ -545,6 +551,7 @@ export class EventEmitter {
       step: options.step,
       pickle: options.pickle,
       ...(options.rule ? { rule: options.rule } : {}),
+      ...(options.attemptScope ? { attemptScope: options.attemptScope } : {}),
       ...this.base(options),
     };
     await this.dispatcher.dispatch(event, this.stepContext(options));
@@ -573,6 +580,7 @@ export class EventEmitter {
       step: options.step,
       pickle: options.pickle,
       ...(options.rule ? { rule: options.rule } : {}),
+      ...(options.attemptScope ? { attemptScope: options.attemptScope } : {}),
       ...this.base(options),
     };
     await this.dispatcher.dispatch(event, this.stepContext(options));
@@ -602,6 +610,7 @@ export class EventEmitter {
       ...(options.hook.background ? { background: options.hook.background } : {}),
       ...(options.hook.step ? { step: options.hook.step } : {}),
       ...(options.hook.pickle ? { pickle: options.hook.pickle } : {}),
+      ...(options.attemptScope ? { attemptScope: options.attemptScope } : {}),
       ...this.base(options),
     };
     await this.dispatcher.dispatch(event, { tags: options.tags ?? [] });
@@ -631,6 +640,7 @@ export class EventEmitter {
       ...(options.hook.background ? { background: options.hook.background } : {}),
       ...(options.hook.step ? { step: options.hook.step } : {}),
       ...(options.hook.pickle ? { pickle: options.hook.pickle } : {}),
+      ...(options.attemptScope ? { attemptScope: options.attemptScope } : {}),
       ...this.base(options),
     };
     await this.dispatcher.dispatch(event, { tags: options.tags ?? [] });

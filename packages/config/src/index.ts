@@ -59,6 +59,7 @@ export type {
   LoggingConfig,
   ReporterConfig,
   TracingConfig,
+  TracingExportInput,
   TracingInput,
   EnvConfig,
   OpenApiConfig,

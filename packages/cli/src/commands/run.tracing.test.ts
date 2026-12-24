@@ -18,7 +18,28 @@ const cliBin = join(packageDir, "dist", "bin.cjs");
 let projectDir = "";
 
 const received: Array<{ path: string; traceparent: string; baggage: string }> = [];
+
+interface PostedSpan {
+  readonly name: string;
+  readonly traceId: string;
+  readonly spanId: string;
+  readonly parentSpanId?: string;
+}
+
+/** The spans the run exported. The server is the service under test and the collector at once. */
+const exported: PostedSpan[] = [];
+
 const server = createServer((request, response) => {
+  if (request.url === "/v1/traces") {
+    let body = "";
+    request.on("data", (chunk: Buffer) => (body += chunk.toString()));
+    request.on("end", () => {
+      const posted = JSON.parse(body) as { resourceSpans: { scopeSpans: { spans: PostedSpan[] }[] }[] };
+      exported.push(...posted.resourceSpans.flatMap((resource) => resource.scopeSpans.flatMap((scope) => scope.spans)));
+      response.end("{}");
+    });
+    return;
+  }
   received.push({
     path: request.url ?? "",
     traceparent: String(request.headers["traceparent"] ?? ""),
@@ -72,7 +93,10 @@ describe("autometa run --standalone with tracing", () => {
 
 export default defineConfig({
   default: { roots: { features: ["src/features"], steps: ["src/suite.ts"] } },
-  environments: { traced: { tracing: { propagate: true, baggage: true, sample: 0 } } },
+  environments: {
+    traced: { tracing: { propagate: true, baggage: true, sample: 0 } },
+    exported: { tracing: { export: true } },
+  },
 });
 `,
       "src/suite.ts": `import { defineSuite } from "@autometa/autometa";
@@ -127,5 +151,24 @@ root.Given("{word} orders twice", async (name) => {
     const runs = received.map((entry) => /autometa\.run=([0-9a-z]+)/u.exec(entry.baggage)?.[1]);
     expect(new Set(runs).size).toBe(1);
     expect(runs[0]).toBeDefined();
+  }, 120_000);
+
+  it.each(["1", "2"])("exports each scenario's spans around the requests it sent, with --workers %s", async (workers) => {
+    received.length = 0;
+    exported.length = 0;
+    const result = await run(["-e", "exported", "--workers", workers], { CAFE_URL: url, OTEL_EXPORTER_OTLP_ENDPOINT: url });
+    expect(result.code, result.output).toBe(0);
+    for (const name of ["ada", "bo"]) {
+      const scenario = exported.find((span) => span.name === name);
+      const step = exported.find((span) => span.name === `Given ${name} orders twice`);
+      expect(scenario).toBeDefined();
+      expect(step?.parentSpanId).toBe(scenario?.spanId);
+      const sent = received.filter((entry) => entry.path.startsWith(`/orders/${name}/`)).map((entry) => entry.traceparent.split("-"));
+      const requests = exported.filter((span) => span.parentSpanId === step?.spanId);
+      // The server's own spans would hang from these ids: they are the ones it was sent.
+      expect(requests.map((span) => [span.traceId, span.spanId])).toEqual(sent.map(([, traceId, spanId]) => [traceId, spanId]));
+      expect(sent.every(([, traceId]) => traceId === scenario?.traceId)).toBe(true);
+    }
+    expect(exported).toHaveLength(8);
   }, 120_000);
 });

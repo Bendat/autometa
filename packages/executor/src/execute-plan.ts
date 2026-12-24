@@ -905,6 +905,7 @@ async function runAttempt<World>(options: AttemptOptions<World>): Promise<Attemp
   }
 
   await eventEmitter.scenarioStarted({
+    attemptScope: execution,
     feature: pickle.feature,
     scenario: scenarioScope,
     pickle,
@@ -1038,6 +1039,7 @@ async function runAttempt<World>(options: AttemptOptions<World>): Promise<Attemp
   }
 
   await eventEmitter.scenarioCompleted({
+    attemptScope: execution,
     feature: pickle.feature,
     scenario: scenarioScope,
     pickle,

@@ -1232,6 +1232,7 @@ export const payments = cafe.with({ baseUrl: "https://payments.example", tracing
 | `baggage` | With `tracing.baggage`, `autometa.run` and `autometa.scenario`, after any members the request already has. |
 | Your own header | A `traceparent` on the client, the request or the call's `headers` option is sent as you wrote it, and no `baggage` is added. |
 | A client's `tracing` | `false` sends no context whatever the config says; `true` sends it whatever the config says. |
+| Export | With [`tracing.export`](../technical/configuration.md#tracing-keys), each request that carries Autometa's `traceparent` is also a span, with the id it sent: named by method and route template, never the concrete path. |
 
 The headers are added before the plugins run. A plugin reads the ids of the request from `exchange.trace` (`{ traceId, spanId, sampled }`), and `onSettled` from `trace`, the same shape as the record's `trace`.
 

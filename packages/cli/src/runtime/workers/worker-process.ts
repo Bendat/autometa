@@ -3,7 +3,7 @@ import { loadEnvPool, registerEnvironmentSecrets, registerMaskNames, registerPoo
 import { startWorkerMessages, type WorkerMessages } from "@autometa/messages";
 import type { ViewLocation } from "@autometa/messages/view";
 import type { FeatureHost } from "@autometa/project/runtime";
-import { registerTracing } from "@autometa/tracing";
+import { flushTracing, registerTracing } from "@autometa/tracing";
 
 import { createCliRuntime, type ReportSink, type RuntimeSession } from "../cli-runtime";
 import { failedBeforeRun } from "../failed-before-run";
@@ -133,7 +133,7 @@ export function runWorker(channel: WorkerChannel, processUptimeMs: () => number)
     if (executorConfig.reporting?.mask) {
       registerMaskNames(executorConfig.reporting.mask);
     }
-    registerTracing(executorConfig.tracing, { runId: runIdentity().id });
+    registerTracing(executorConfig.tracing, { runId: runIdentity().id, environment: init.environment });
     const locations = new Map<string, ViewLocation>();
     definitionLocations = locations;
     const created = createCliRuntime({
@@ -214,6 +214,8 @@ export function runWorker(channel: WorkerChannel, processUptimeMs: () => number)
     if (session) {
       await session.runProcessEnd();
     }
+    // Spans from after the last feature ended, before the worker says it is done.
+    await flushTracing();
     // A rejection the teardown left behind is noticed, and sent, before the worker says it has ended.
     await late?.collect();
     running = false;

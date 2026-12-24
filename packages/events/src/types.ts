@@ -257,6 +257,12 @@ export interface RuleLifecycleEvent extends LifecycleEventBase {
 }
 
 interface ScenarioLifecycleEventBase extends LifecycleEventBase {
+  /**
+   * Which attempt of a scenario this is from: one opaque object for every event of an attempt, and a new one for each
+   * retry and repetition. It is the object an attachment context calls `attempt`. Compare it by identity and never read
+   * into it. Default: absent, on an event made outside an attempt.
+   */
+  attemptScope?: object;
   /** The feature holding the scenario. */
   feature: SimplePickleFeatureRef;
   /** The scenario. */
@@ -348,6 +354,12 @@ export interface BackgroundLifecycleEvent extends LifecycleEventBase {
 }
 
 interface StepEventBase extends LifecycleEventBase {
+  /**
+   * Which attempt of a scenario this is from: one opaque object for every event of an attempt, and a new one for each
+   * retry and repetition. It is the object an attachment context calls `attempt`. Compare it by identity and never read
+   * into it. Default: absent, on an event made outside an attempt.
+   */
+  attemptScope?: object;
   /** The step's index, status, duration, arguments and error. Default: absent. */
   metadata?: StepEventMetadata;
   /** The feature holding the step. */
@@ -379,6 +391,12 @@ export type StepEvent = StepStartedEvent | StepCompletedEvent;
 
 /** A hook started or completed. */
 export interface HookEvent extends LifecycleEventBase {
+  /**
+   * Which attempt of a scenario this is from: one opaque object for every event of an attempt, and a new one for each
+   * retry and repetition. It is the object an attachment context calls `attempt`. Compare it by identity and never read
+   * into it. Default: absent, on an event made outside an attempt.
+   */
+  attemptScope?: object;
   /** Which of the two it is. */
   type: "hook.started" | "hook.completed";
   /** The hook's id and, once completed, status, duration and error. */

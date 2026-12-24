@@ -2351,10 +2351,19 @@ importers:
 
   packages/tracing:
     dependencies:
+      '@autometa/env':
+        specifier: workspace:*
+        version: link:../env
       '@autometa/errors':
         specifier: workspace:*
         version: link:../errors
+      '@autometa/events':
+        specifier: workspace:*
+        version: link:../events
     devDependencies:
+      '@autometa/gherkin':
+        specifier: workspace:*
+        version: link:../gherkin
       '@types/node':
         specifier: ^18.11.18
         version: 18.19.24

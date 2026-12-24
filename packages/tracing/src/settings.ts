@@ -1,11 +1,14 @@
 import { sharedState } from "@autometa/errors";
 
+import { exportTarget } from "./environment";
+import { startExport, stopExport } from "./recorder";
+
 /** The part of the config's `tracing` block that says what a request carries. */
 export interface TracingConfig {
   /**
    * Whether every HTTP client sends trace context.
    *
-   * Default: `false`.
+   * Default: `false`, and `true` when `export` is on.
    */
   readonly propagate?: boolean | undefined;
   /**
@@ -20,6 +23,30 @@ export interface TracingConfig {
    * Default: `false`.
    */
   readonly baggage?: boolean | undefined;
+  /**
+   * Whether the run's own spans (scenarios, steps, hooks and requests) are sent to a trace backend, over OTLP/HTTP.
+   * `true` takes the endpoint and headers from the standard `OTEL_EXPORTER_OTLP_*` variables.
+   *
+   * Default: `false`.
+   */
+  readonly export?: boolean | TracingExportConfig | undefined;
+}
+
+/** Where the run's spans go, when the config says so itself. */
+export interface TracingExportConfig {
+  /**
+   * The URL spans are posted to, such as `http://localhost:4318/v1/traces`.
+   *
+   * Default: from `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` or `OTEL_EXPORTER_OTLP_ENDPOINT`, else
+   * `http://localhost:4318/v1/traces`.
+   */
+  readonly endpoint?: string | undefined;
+  /**
+   * Headers sent with every export. Added to the ones the environment names, and taken before them.
+   *
+   * Default: none.
+   */
+  readonly headers?: Readonly<Record<string, string>> | undefined;
 }
 
 /** The settings in force in this process. */
@@ -41,6 +68,14 @@ const state = sharedState<{ settings: TracingSettings }>("@autometa/tracing/sett
 
 const holder = (): { settings: TracingSettings } => state.getOrCreate(() => ({ settings: OFF }));
 
+/** What a runtime knows of its run, for the spans it exports. */
+export interface TracingRun {
+  /** The run's id. Default: none. */
+  readonly runId?: string;
+  /** The config environment the run uses. Default: none. */
+  readonly environment?: string;
+}
+
 /**
  * Puts a config's `tracing` block in force, replacing what was registered before: with none, tracing is off. Each
  * runtime calls it with the run's resolved config, so a client needs no code of its own to take part.
@@ -52,16 +87,30 @@ const holder = (): { settings: TracingSettings } => state.getOrCreate(() => ({ s
  * registerTracing({ propagate: true }, { runId: "k3j9q2m0x4a1b" });
  * ```
  */
-export function registerTracing(config: TracingConfig | undefined, run: { readonly runId?: string } = {}): void {
-  holder().settings =
+export function registerTracing(config: TracingConfig | undefined, run: TracingRun = {}): void {
+  const target = config?.export;
+  const on = target !== undefined && target !== false;
+  const settings: TracingSettings =
     config === undefined
       ? OFF
       : Object.freeze({
-          propagate: config.propagate === true,
+          propagate: config.propagate ?? on,
           sample: config.sample ?? 1,
           baggage: config.baggage === true,
           ...(run.runId === undefined ? {} : { runId: run.runId }),
         });
+  holder().settings = settings;
+  if (!on) {
+    stopExport();
+    return;
+  }
+  startExport({
+    target: exportTarget(target === true ? {} : target, process.env),
+    serviceName: process.env["OTEL_SERVICE_NAME"]?.trim() || "autometa",
+    sample: settings.sample,
+    ...(run.runId === undefined ? {} : { runId: run.runId }),
+    ...(run.environment === undefined ? {} : { environment: run.environment }),
+  });
 }
 
 /** The settings in force: tracing is off until a config has been registered. */
@@ -70,4 +119,5 @@ export const tracingSettings = (): TracingSettings => holder().settings;
 /** Turns tracing off again. For tests, and for a host that loads another project. */
 export const clearTracing = (): void => {
   holder().settings = OFF;
+  stopExport();
 };

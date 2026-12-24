@@ -32,7 +32,13 @@
   ],
   "references": [
     {
+      "path": "../env/tsconfig.types.json"
+    },
+    {
       "path": "../errors/tsconfig.types.json"
+    },
+    {
+      "path": "../events/tsconfig.types.json"
     }
   ]
 }

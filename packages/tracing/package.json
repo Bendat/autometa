@@ -1,7 +1,7 @@
 {
   "name": "@autometa/tracing",
   "version": "0.0.0",
-  "description": "W3C trace context for Autometa: one trace per scenario attempt, a span id per request",
+  "description": "W3C trace context and OTLP span export for Autometa: one trace per scenario attempt",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Bendat/autometa.git",
@@ -46,9 +46,12 @@
     "node": ">=22.19.0"
   },
   "dependencies": {
-    "@autometa/errors": "workspace:*"
+    "@autometa/env": "workspace:*",
+    "@autometa/errors": "workspace:*",
+    "@autometa/events": "workspace:*"
   },
   "devDependencies": {
+    "@autometa/gherkin": "workspace:*",
     "@types/node": "^18.11.18",
     "@typescript-eslint/eslint-plugin": "^5.54.1",
     "@typescript-eslint/parser": "^5.54.1",
@@ -57,8 +60,8 @@
     "eslint-config-prettier": "^8.3.0",
     "rimraf": "^4.1.2",
     "tsconfig": "workspace:*",
-    "tsup-config": "workspace:*",
     "tsup": "^8.5.1",
+    "tsup-config": "workspace:*",
     "typescript": "^5.9.3",
     "vitest": "4.1.12"
   }

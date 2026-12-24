@@ -6,8 +6,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
 
 import { sharedState } from "@autometa/errors";
 import { validateRecord } from "@autometa/messages/testing";
-import { clearTracing, registerTracing } from "@autometa/tracing";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { clearTracing, flushTracing, registerTracing } from "@autometa/tracing";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { HTTP } from "../http";
 import type { HTTPRequest } from "../http-request";
@@ -42,6 +42,7 @@ beforeEach(() => {
 afterEach(() => {
   attachApi.clear();
   clearTracing();
+  vi.unstubAllGlobals();
 });
 
 /** Runs `run` as a step of a new attempt of a scenario. */
@@ -204,5 +205,73 @@ describe("trace context on the HTTP client", () => {
       expect(new Set(ids).size).toBe(1);
     }
     expect(new Set([one?.[0], two?.[0], three?.[0]]).size).toBe(3);
+  });
+});
+
+interface PostedSpan {
+  readonly name: string;
+  readonly spanId: string;
+  readonly attributes: readonly { key: string; value: { stringValue?: string; intValue?: string } }[];
+  readonly status?: { readonly code: number; readonly message?: string };
+}
+
+/** Turns export on against a collector of this test's own. Call the result for the spans it received. */
+const collecting = () => {
+  const spans: PostedSpan[] = [];
+  vi.stubGlobal("fetch", async (_url: string, init: { body: string }) => {
+    const body = JSON.parse(init.body) as { resourceSpans: { scopeSpans: { spans: PostedSpan[] }[] }[] };
+    spans.push(...(body.resourceSpans[0]?.scopeSpans[0]?.spans ?? []));
+    return new Response("{}");
+  });
+  registerTracing({ export: { endpoint: "http://collector.test/v1/traces" } });
+  return async () => {
+    await flushTracing();
+    return spans.map((span) => ({
+      name: span.name,
+      spanId: span.spanId,
+      failed: span.status?.code === 2,
+      message: span.status?.message,
+      attributes: Object.fromEntries(span.attributes.map(({ key, value }) => [key, value.stringValue ?? Number(value.intValue)])),
+    }));
+  };
+};
+
+describe("request spans", () => {
+  it("has one for each attempt of a request, with the route and what came back", async () => {
+    const spans = collecting();
+    const http = client({ transport: transport([503, 200]), retry: { attempts: 1, retryOn: () => true } });
+    await attempt(() => http.route("orders", 7).template("/orders/{id}").get({ throwOnServerError: true } as never));
+
+    const received = await spans();
+    expect(received.map((span) => span.spanId)).toEqual(sent.map((headers) => idsOf(headers["traceparent"]).spanId));
+    expect(received.map((span) => [span.name, span.failed])).toEqual([
+      ["GET /orders/{id}", true],
+      ["GET /orders/{id}", false],
+    ]);
+    expect(received[0]?.attributes).toMatchObject({
+      "http.request.method": "GET",
+      "http.response.status_code": 503,
+      "url.template": "/orders/{id}",
+      "server.address": "cafe.test",
+      "error.type": "HTTPServerError",
+    });
+    expect(received[1]?.attributes["http.response.status_code"]).toBe(200);
+  });
+
+  it("never names the concrete path or the query, in a failure either", async () => {
+    const spans = collecting();
+    const http = client({ transport: transport([503]) }).route("customers", "jane@cafe.test").param("sig", "abc123");
+    await expect(attempt(() => http.get({ throwOnServerError: true } as never))).rejects.toThrow();
+
+    const received = await spans();
+    expect(received[0]).toMatchObject({ name: "GET", failed: true, message: undefined });
+    expect(JSON.stringify(received)).not.toMatch(/jane|abc123|customers/);
+  });
+
+  it("marks a 404 as failed, as OpenTelemetry's client spans do", async () => {
+    const spans = collecting();
+    await attempt(() => client({ transport: transport([404]) }).get());
+
+    expect((await spans())[0]).toMatchObject({ failed: true, attributes: { "error.type": "404" } });
   });
 });

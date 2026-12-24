@@ -218,8 +218,9 @@ const registerRedactedNames = (project: ProjectHandle): void => {
   const config = project.model.config.data as
     | { reporting?: { redact?: readonly string[]; mask?: MaskNames }; tracing?: TracingConfig }
     | undefined;
-  // `tracing`: the headers the HTTP client adds. Registered even when the config has none, so another project's setting goes.
-  registerTracing(config?.tracing, { runId: runIdentity().id });
+  // `tracing`: the headers the HTTP client adds, and the spans the run exports. Registered even when the config has none,
+  // so another project's setting goes.
+  registerTracing(config?.tracing, { runId: runIdentity().id, environment: project.model.profile?.name ?? "default" });
   // `reporting.mask` names headers, query parameters and JSON fields (never values): the HTTP client masks them in every exchange.
   if (config?.reporting?.mask) {
     registerMaskNames(config.reporting.mask);

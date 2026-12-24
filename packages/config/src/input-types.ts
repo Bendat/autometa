@@ -432,11 +432,35 @@ export interface LoggingInput {
   groupSteps?: boolean | undefined;
 }
 
+/** The `tracing.export` block: where the run's spans go, when the config says so itself. */
+export interface TracingExportInput {
+  /**
+   * The URL spans are posted to, over OTLP/HTTP. Default: `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, else
+   * `OTEL_EXPORTER_OTLP_ENDPOINT` with `/v1/traces`, else `http://localhost:4318/v1/traces`.
+   *
+   * @example
+   * tracing: { export: { endpoint: "http://collector.internal:4318/v1/traces" } }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#tracing-keys
+   */
+  endpoint?: string | undefined;
+  /**
+   * Headers sent with every export, over the ones `OTEL_EXPORTER_OTLP_HEADERS` names. The resolved config is written to
+   * the project's cache folder, so give a credential in the variable and not here. Default: none.
+   *
+   * @example
+   * tracing: { export: { headers: { "x-team": "orders" } } }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#tracing-keys
+   */
+  headers?: Record<string, string> | undefined;
+}
+
 /** The `tracing` block. */
 export interface TracingInput {
   /**
    * Send a W3C `traceparent` header on every request the `@autometa/http` client makes, one trace for each attempt of a
-   * scenario, so your services' traces can be found from the run. Default: `false`. A client's own `tracing: false` wins
+   * scenario, so your services' traces can be found from the run. Default: `false`, and `true` when `export` is on. A client's own `tracing: false` wins
    * over it, and `tracing: true` turns it on for that client alone.
    *
    * @example
@@ -465,6 +489,18 @@ export interface TracingInput {
    * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#tracing-keys
    */
   baggage?: boolean | undefined;
+  /**
+   * Send the run's own spans (scenarios, steps, hooks and requests) to your tracing backend over OTLP/HTTP, live, so
+   * your services' spans nest under the request and the step that caused them. `true` takes the standard
+   * `OTEL_EXPORTER_OTLP_*` variables, else `http://localhost:4318`. Turns `propagate` on unless that says `false`.
+   * Default: `false`.
+   *
+   * @example
+   * tracing: { export: true }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#tracing-keys
+   */
+  export?: boolean | TracingExportInput | undefined;
   /**
    * Where your tracing backend shows a trace: an `http` or `https` URL holding `{traceId}`. Autometa Report links each
    * exchange and scenario to it. Default: unset, so the report shows the trace ids without a link.

@@ -99,13 +99,14 @@ Under `--json` the same error is a [document](./cli.md#json-documents) on stdout
 | `AM43xx` | HTTP conformance and operation routing |
 | `AM44xx` | OpenAPI specs: loading, validation and code generation |
 | `AM45xx` | Mapped HTTP steps (`@autometa/http/steps`) |
+| `AM46xx` | Tracing: trace context and the export of the run's spans |
 | `AM5xxx` | Assertions and test quality |
 | `AM6xxx` | Lint |
 | `AM7xxx` | Test integrity: the quarantine file (`AM70xx`), and later what an agent may and may not change |
 | `AM8xxx` | AI runtime |
 | `AM9xxx` | Migration and codemod |
 
-The `AM1xxx` sub-ranges and the four named `AM2xxx` codes (`AM2101`, `AM2102`, `AM2103`, `AM2201`) are decided. `AM23xx` and `AM33xx` are taken by the step-data codes below, and `AM24xx` is for tags and modes: `AM2401` is the project model's code for a scenario that asks for something its host lacks, and `AM2402` is a `@failing` or `@fails` tag, which does nothing since 1.0. `AM25xx` is for the suite tree (`defineSuite`, `group`, `module`, and what a node declares). `AM31xx` is for events, listeners and the reports written while a run goes on, `AM32xx` for decorators and DTOs, and `AM34xx` for building the HTML report from a finished run. Other numbers inside a range are assigned when a diagnostic is added. `AM44xx` is for reading OpenAPI specs and generating code from them; the HTTP conformance checks the OpenAPI design plans (response nonconformant, undeclared status) stay in `AM43xx`.
+The `AM1xxx` sub-ranges and the four named `AM2xxx` codes (`AM2101`, `AM2102`, `AM2103`, `AM2201`) are decided. `AM23xx` and `AM33xx` are taken by the step-data codes below, and `AM24xx` is for tags and modes: `AM2401` is the project model's code for a scenario that asks for something its host lacks, and `AM2402` is a `@failing` or `@fails` tag, which does nothing since 1.0. `AM25xx` is for the suite tree (`defineSuite`, `group`, `module`, and what a node declares). `AM31xx` is for events, listeners and the reports written while a run goes on, `AM32xx` for decorators and DTOs, and `AM34xx` for building the HTML report from a finished run. `AM46xx` is for tracing. Other numbers inside a range are assigned when a diagnostic is added. `AM44xx` is for reading OpenAPI specs and generating code from them; the HTTP conformance checks the OpenAPI design plans (response nonconformant, undeclared status) stay in `AM43xx`.
 
 ## Exit codes
 
@@ -347,6 +348,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM4508`](#am4508) | error | `@autometa/http` | emitted |
 | [`AM4509`](#am4509) | error | `@autometa/http` | emitted |
 | [`AM4510`](#am4510) | error | `@autometa/http` | emitted |
+| [`AM4601`](#am4601) | warning | `@autometa/tracing` | emitted |
 | [`AM5001`](#am5001) | error | `@autometa/assertions` | emitted |
 | [`AM5002`](#am5002) | error | `@autometa/assertions` | emitted |
 | [`AM5003`](#am5003) | error | `@autometa/cli` | emitted |
@@ -5595,6 +5597,32 @@ Given the request body is:
 ```
 
 **Fix.** Give the function what it takes. `base64` encodes text or bytes, never an object: write `#(base64(json(order.data)))`. `parseJson` needs JSON text, and the message shows how the text starts (masked, when it holds a secret). Put bytes inside `base64(...)` before they go into text. A function of your own that throws is fixed in its own code: the message carries what it threw, and the error keeps the original as its cause.
+
+## AM46xx: tracing
+
+### `AM4601` {#am4601}
+
+**Status:** emitted. **Severity:** warning.
+
+**Meaning.** `tracing.export` is on and some of the run's spans did not reach the backend: it could not be reached, it answered with something other than success, it did not answer in time, or spans were made faster than they could be sent. The run's result and exit code are not affected. The warning is raised once in a process, with the number of spans lost by then; spans lost later are not warned about again.
+
+**Emitted by.** `@autometa/tracing` (`SpanQueue`, `packages/tracing/src/queue.ts`).
+
+**Message.**
+
+```text
+AM4601: 12 spans could not be sent to http://localhost:4318/v1/traces: ECONNREFUSED. The run's result is not affected.
+```
+
+**Triggered by.**
+
+```ts title="autometa.config.ts"
+export default defineConfig({
+  default: { tracing: { export: true } }, // and nothing listening on port 4318
+});
+```
+
+**Fix.** Start the backend, or give its address in `OTEL_EXPORTER_OTLP_ENDPOINT` or [`tracing.export.endpoint`](./configuration.md#tracing-keys). For `HTTP 401` or `HTTP 403`, put the backend's credential in `OTEL_EXPORTER_OTLP_HEADERS`. Turn `export` off in an environment that has no backend.
 
 ## AM5xxx: assertions and test quality
 

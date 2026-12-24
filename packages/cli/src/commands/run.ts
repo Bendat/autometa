@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 import { Command, InvalidArgumentError } from "commander";
 import { composeTagExpression, NO_EXCLUDE_ENV_VAR } from "@autometa/config";
 import { loadEnvPool, registerEnvironmentSecrets, registerMaskNames, registerPoolSecrets } from "@autometa/env";
-import { registerTracing } from "@autometa/tracing";
+import { flushTracing, registerTracing } from "@autometa/tracing";
 import {
   ProjectError,
   checkUnknownKeys,
@@ -440,8 +440,9 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   // processes name the run the same way (`run.id` in a suite).
   const run = beginRunIdentity();
 
-  // `tracing`: the headers the HTTP client adds, for requests made outside a feature too (a run hook's).
-  registerTracing(executorConfig.tracing, { runId: run.id });
+  // `tracing`: the headers the HTTP client adds, for requests made outside a feature too (a run hook's), and the spans
+  // the run exports.
+  registerTracing(executorConfig.tracing, { runId: run.id, environment: resolved.environment });
 
   // AM1012: an unsupported or empty --format stops the run here, whatever runner follows.
   const formatSpecs = parseFormatSpecs(options.formats ?? []);
@@ -828,6 +829,8 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
     standaloneRoots.set(result, projectRoot);
     return result;
   } finally {
+    // Spans from after the last feature ended (a run hook's requests).
+    await flushTracing();
     late.close();
   }
 }

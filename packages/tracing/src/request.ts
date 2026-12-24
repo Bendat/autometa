@@ -18,6 +18,12 @@ export interface RequestTraceInput {
   readonly scenario?: { readonly name: string; readonly uri?: string };
 }
 
+/** The contexts Autometa made, apart from those it read from a `traceparent` the suite set. */
+const made = new WeakSet<TraceContext>();
+
+/** Whether `context` is one `startRequestTrace` made, so its span is Autometa's to export. */
+export const isAutometaContext = (context: TraceContext): boolean => made.has(context);
+
 const keyOf = (headers: Readonly<Record<string, unknown>>, name: string): string | undefined =>
   Object.keys(headers).find((key) => key.toLowerCase() === name);
 
@@ -74,5 +80,6 @@ export function startRequestTrace(input: RequestTraceInput): TraceContext | unde
       input.headers[key] = header;
     }
   }
+  made.add(context);
   return context;
 }

@@ -25,6 +25,7 @@ export type {
 	PartialRootsInput,
 	ModulesInput,
 	ReportingInput,
+	TracingExportInput,
 	TracingInput,
 	OpenApiInput,
 	EnvInput,

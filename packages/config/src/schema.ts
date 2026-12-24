@@ -188,6 +188,16 @@ export const ReporterSchema = z
 /** An `http` or `https` URL holding `{traceId}`: what `tracing.link` takes. */
 const isTraceLink = (value: string): boolean => /^https?:\/\/[^\s]+$/i.test(value) && value.includes("{traceId}");
 
+const TracingExportSchema = z.object({
+  endpoint: z
+    .string()
+    .refine((value) => /^https?:\/\/[^\s]+$/i.test(value), {
+      message: 'tracing.export.endpoint takes an http or https URL, such as "http://localhost:4318/v1/traces".',
+    })
+    .optional(),
+  headers: z.record(z.string().min(1), z.string()).optional(),
+});
+
 export const TracingSchema = z
   .object({
     propagate: z.boolean().optional(),
@@ -197,6 +207,7 @@ export const TracingSchema = z
       .max(1, "tracing.sample takes a share between 0 and 1, such as 0.1 for one attempt in ten.")
       .optional(),
     baggage: z.boolean().optional(),
+    export: z.union([z.boolean(), TracingExportSchema]).optional(),
     link: z
       .string()
       .refine(isTraceLink, {
