@@ -42,6 +42,7 @@ const modelOf = (model: LoadModel): LoadSummaryModel =>
 const thresholdOf = (result: ThresholdResult): LoadThresholdOutcome => ({
   target: result.target,
   ...(result.name !== undefined ? { name: result.name } : {}),
+  ...(result.uri !== undefined ? { uri: result.uri } : {}),
   metric: result.bound.metric,
   bound: result.bound.text,
   comparison: result.bound.comparison,
@@ -246,6 +247,7 @@ export function loadSummaryOf(input: LoadSummaryInput): LoadSummaryRecord {
           stoppedBy: {
             target: stoppedBy.result.target,
             ...(stoppedBy.result.name !== undefined ? { name: stoppedBy.result.name } : {}),
+            ...(stoppedBy.result.uri !== undefined ? { uri: stoppedBy.result.uri } : {}),
             metric: stoppedBy.result.bound.metric,
             bound: stoppedBy.result.bound.text,
             comparison: stoppedBy.result.bound.comparison,

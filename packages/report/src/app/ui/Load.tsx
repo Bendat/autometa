@@ -860,7 +860,7 @@ function ScenarioBody({
     ["p95", ms(figures.p95)],
     ["p99", ms(figures.p99)],
     ["Iterations", count(figures.count)],
-    ["Errors", count(entry.errors), entry.errors ? (errorsGated(record, "scenario", entry.scenario) ? "t-failed" : "t-pending") : undefined],
+    ["Errors", count(entry.errors), entry.errors ? (errorsGated(record, "scenario", entry.scenario, entry.uri) ? "t-failed" : "t-pending") : undefined],
     ["Late starts", count(entry.late), entry.late ? "t-pending" : undefined],
   ];
   return (
@@ -883,7 +883,7 @@ function ScenarioBody({
         )}
       </div>
       <Histogram
-        chart={chartOf(entry.latency, record.histogram, scale, chartBound(record, "scenario", entry.scenario))}
+        chart={chartOf(entry.latency, record.histogram, scale, chartBound(record, "scenario", entry.scenario, entry.uri))}
         caption="How long each iteration took · faster ← → slower"
         label={`Iteration times for ${entry.scenario}`}
       />
@@ -1049,7 +1049,7 @@ function Scenarios({
             // Two scenarios of one name, in two features: each says its file.
             const twin = (named.get(entry.scenario) ?? 0) > 1 && entry.uri !== undefined;
             // Its own time bound, when one is declared: under its p95, whether it held (D-218 L5).
-            const bound = chartBound(record, "scenario", entry.scenario);
+            const bound = chartBound(record, "scenario", entry.scenario, entry.uri);
             return (
               <li key={id}>
                 <button

@@ -276,7 +276,7 @@ environments: {
 },
 ```
 
-- A scenario is named as the summary shows it, with its feature: `"Ordering › Order a drink"`.
+- A scenario is named as the summary shows it, with its feature: `"Ordering › Order a drink"`. When two features have a scenario of that name, the load refuses the bare name ([AM3609](../../reference/technical/error-codes.md#am3609)): name the one you mean with its file, as `"features/kiosk.feature: Order a drink"`. That form is always accepted, and the record keeps the file each scenario threshold resolved to.
 - A step is named by its definition's expression, so a bound holds wherever the step is used and whatever its arguments.
 - An operation is named by its `operationId` when the client has a spec, else by method and path template, else by the step and method, as the summary's HTTP section lists it.
 

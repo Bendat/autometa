@@ -18,6 +18,7 @@ import {
 } from "./__tests__/load-summary.js";
 import { openReport } from "./__tests__/open.js";
 import type { ReportDocument } from "./__tests__/open.js";
+import { gateOf } from "./app/load-summary.js";
 import { LOAD_SUMMARY_MEDIA_TYPE } from "./app/media-types.js";
 
 /** The value, which the test knows is there: it fails the test plainly when it is not. */
@@ -639,6 +640,24 @@ describe("two scenarios of one name, and the group or module picker (D-217)", ()
       row.querySelector(".ld-name > span:first-child")?.textContent ?? "",
       row.querySelector(".ld-uri")?.textContent ?? "",
     ]);
+
+  it("leads with the twin a scenario threshold resolved to, by the file the record keeps (AM3609)", async () => {
+    const record = twins();
+    const thresholds = record.thresholds.map((outcome) =>
+      outcome.target === "scenario" ? { ...outcome, uri: THERE, measured: 2900, passed: false } : outcome
+    );
+    const resolved = { ...record, thresholds };
+    expect(gateOf(resolved).failed.map((row) => row.place)).toContainEqual({ scenario: `${THERE}#Order a coffee` });
+    const document = await open(resolved);
+    await press(document, /^Scenarios/);
+    // The terrace's row carries the failed chip, the counter's does not.
+    const chips = all(document, ".ld-scenario").map((row) => [
+      row.querySelector(".ld-uri")?.textContent ?? "",
+      [...row.querySelectorAll(".chip")].map((chip) => chip.textContent).join(" "),
+    ]);
+    expect(chips).toContainEqual([THERE, expect.stringContaining("Failed · scenario p95")]);
+    expect(chips.find(([uri]) => uri === HERE)?.[1]).not.toContain("Failed · scenario p95");
+  });
 
   it("lists both, each with its file, and opens only the one pressed, with its own steps", async () => {
     const document = await open(twins());

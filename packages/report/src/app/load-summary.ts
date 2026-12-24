@@ -145,6 +145,7 @@ export const metricKind = (metric: string): "time" | "percentage" | "count" | "r
     : "time";
 
 type Step = LoadSummaryRecord["steps"][number];
+type ScenarioEntry = LoadSummaryRecord["scenarios"][number];
 
 /** One part of a step's mean time: an operation's calls in it, or the time outside them. */
 export interface BreakdownPart {
@@ -207,13 +208,26 @@ export const scenarioEntryOf = (record: LoadSummaryRecord, scenario: string): Lo
 /** A scenario's full name, which thresholds and error groups use: a threshold names a scenario as config writes it. */
 const nameOf = (record: LoadSummaryRecord, scenario: string): string => scenarioEntryOf(record, scenario)?.scenario ?? scenario;
 
+/**
+ * Whether a threshold names this thing: by name, and for a scenario by its feature file too when both say one, so two
+ * scenarios of one name in two features are never confused (AM3609).
+ */
+const namesIt = (outcome: LoadThresholdOutcome, name: string | undefined, uri?: string): boolean =>
+  name !== undefined &&
+  outcome.name === name &&
+  (outcome.target !== "scenario" || outcome.uri === undefined || uri === undefined || outcome.uri === uri);
+
+/** The scenario entry a scenario threshold names: its resolved file first, else its full name. */
+const entryNamed = (record: LoadSummaryRecord, outcome: LoadThresholdOutcome): ScenarioEntry | undefined =>
+  record.scenarios.find((each) => namesIt(outcome, each.scenario, each.uri));
+
 /** Whether a threshold is about this scenario, one of its steps, or an operation its steps call. */
 const concerns = (
   outcome: LoadThresholdOutcome,
-  scenario: string,
+  entry: ScenarioEntry | undefined,
   steps: readonly Step[]
 ): boolean =>
-  (outcome.target === "scenario" && outcome.name === scenario) ||
+  (outcome.target === "scenario" && entry !== undefined && namesIt(outcome, entry.scenario, entry.uri)) ||
   (outcome.target === "step" &&
     steps.some((step) => step.definition !== undefined && step.definition === outcome.name)) ||
   (outcome.target === "operation" &&
@@ -226,7 +240,7 @@ export const stepsOf = (record: LoadSummaryRecord, scenario: string): Step[] =>
 /** The thresholds about a scenario: its own, its steps', and those of the operations its steps call. */
 export const thresholdsOf = (record: LoadSummaryRecord, scenario: string): LoadThresholdOutcome[] => {
   const steps = stepsOf(record, scenario);
-  return record.thresholds.filter((outcome) => concerns(outcome, nameOf(record, scenario), steps));
+  return record.thresholds.filter((outcome) => concerns(outcome, scenarioEntryOf(record, scenario), steps));
 };
 
 /**
@@ -272,7 +286,7 @@ export function scenarioFlagList(record: LoadSummaryRecord, scenario: string): F
   if (entry && entry.errors > 0) {
     flags.push(
       flagOf({
-        tone: errorsGated(record, "scenario", entry.scenario) ? "fail" : "warn",
+        tone: errorsGated(record, "scenario", entry.scenario, entry.uri) ? "fail" : "warn",
         kind: "Errors",
         figure: count(entry.errors),
         detail: `${plural(entry.errors, "iteration")} failed`,
@@ -355,10 +369,14 @@ export function formatFigure(metric: string, value: number): string {
 const ERROR_METRICS = new Set(["errors", "errorRate"]);
 
 /** Whether a failed errors or errorRate threshold targets this scenario or step (D-218 L1): then its errors are red. */
-export const errorsGated = (record: LoadSummaryRecord, target: "scenario" | "step", name: string | undefined): boolean =>
-  name !== undefined &&
+export const errorsGated = (
+  record: LoadSummaryRecord,
+  target: "scenario" | "step",
+  name: string | undefined,
+  uri?: string
+): boolean =>
   record.thresholds.some(
-    (outcome) => !outcome.passed && ERROR_METRICS.has(outcome.metric) && outcome.target === target && outcome.name === name
+    (outcome) => !outcome.passed && ERROR_METRICS.has(outcome.metric) && outcome.target === target && namesIt(outcome, name, uri)
   );
 
 /** A threshold's figure against its bound: `p95 1.55 s against < 1s`. */
@@ -624,7 +642,7 @@ const LEVEL_WORD: Record<LoadThresholdOutcome["target"], string> = {
 /** Where a threshold's evidence is: the first step it names or calls, or its scenario. */
 function placeOf(record: LoadSummaryRecord, outcome: LoadThresholdOutcome): Place | undefined {
   if (outcome.target === "scenario") {
-    const entry = record.scenarios.find((each) => each.scenario === outcome.name);
+    const entry = entryNamed(record, outcome);
     return entry ? { scenario: scenarioIdOf(entry) } : undefined;
   }
   const step = record.steps.find((each) =>
@@ -675,7 +693,7 @@ function callersOf(record: LoadSummaryRecord, outcome: LoadThresholdOutcome): { 
 /** The run's flags, added up: its errors no threshold gates, its late starts, its steps mostly outside requests. */
 export function runFlags(record: LoadSummaryRecord): Flag[] {
   const ungated = record.scenarios
-    .filter((entry) => !errorsGated(record, "scenario", entry.scenario))
+    .filter((entry) => !errorsGated(record, "scenario", entry.scenario, entry.uri))
     .reduce((sum, entry) => sum + entry.errors, 0);
   const late = record.scenarios.reduce((sum, entry) => sum + entry.late, 0);
   const outside = record.steps.filter((step) => !step.setUp && breakdownOf(step).outsideShare >= OUTSIDE_REQUESTS_FLAG).length;
@@ -771,13 +789,13 @@ export function statOf(histogram: LoadHistogram, scale: HistogramScale, metric: 
 export const chartBound = (
   record: LoadSummaryRecord,
   target: "scenario" | "step",
-  name: string | undefined
+  name: string | undefined,
+  uri?: string
 ): LoadThresholdOutcome | undefined => {
   const bounds = record.thresholds.filter(
     (outcome) =>
-      name !== undefined &&
       outcome.target === target &&
-      outcome.name === name &&
+      namesIt(outcome, name, uri) &&
       metricKind(outcome.metric) === "time" &&
       (outcome.comparison === "<" || outcome.comparison === "<=")
   );
@@ -958,8 +976,8 @@ function requestGroup(requests: readonly LoadThresholdOutcome[], items: readonly
 
 function scenarioLead(record: LoadSummaryRecord, outcome: LoadThresholdOutcome) {
   const name = outcome.name as string;
-  // A threshold names a scenario by its full name; with two of that name, it reads the first.
-  const entry = record.scenarios.find((each) => each.scenario === name);
+  // The record keeps the file the load resolved the name to, so two scenarios of one name are never confused.
+  const entry = entryNamed(record, outcome);
   const id = entry ? scenarioIdOf(entry) : name;
   const context = `Scenario · ${MEASURES.scenario}`;
   if (!entry || entry.latency.count === 0) return { name, context, note: "", groups: [] };
@@ -1319,7 +1337,7 @@ export function chartScaleOf(record: LoadSummaryRecord, scenario: string): Chart
     bucketsOf(histogram).map(([index]) => Math.floor(index / BUCKETS_PER_BAR))
   );
   for (const bound of [
-    chartBound(record, "scenario", nameOf(record, scenario)),
+    chartBound(record, "scenario", nameOf(record, scenario), scenarioEntryOf(record, scenario)?.uri),
     ...steps.map((step) => chartBound(record, "step", step.definition)),
   ]) {
     if (bound && bound.figure > 0) bars.push(barOf(record.histogram, bound.figure));

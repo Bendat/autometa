@@ -336,6 +336,7 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
         properties: {
           target: thresholdTargetSchema,
           name: { type: "string" },
+          uri: { type: "string" },
           metric: { type: "string" },
           bound: { type: "string" },
           comparison: { enum: ["<", "<=", ">", ">=", "="] },
@@ -365,6 +366,7 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
           properties: {
             target: thresholdTargetSchema,
             name: { type: "string" },
+            uri: { type: "string" },
             metric: { type: "string" },
             bound: { type: "string" },
             comparison: { enum: ["<", "<=", ">", ">=", "="] },

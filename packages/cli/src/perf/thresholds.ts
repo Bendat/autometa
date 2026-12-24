@@ -13,6 +13,8 @@ import { formatMs } from "./summary";
 
 /** A threshold names a scenario or a step the load does not have. Exit code 2. */
 export const AM3606 = "AM3606";
+/** A scenario threshold names a full name two features share: it must say which, as `"<uri>: <full name>"`. */
+export const AM3609 = "AM3609";
 
 /** The exit code of a load whose thresholds failed: a gate that failed (D-33). */
 export const THRESHOLDS_FAILED_EXIT_CODE = 8;
@@ -26,8 +28,10 @@ export type ThresholdTarget = "run" | "scenario" | "step" | "operation";
 
 export interface ThresholdResult {
   readonly target: ThresholdTarget;
-  /** The scenario, step expression or operation key; absent for the run. */
+  /** The scenario's full name, step expression or operation key; absent for the run. */
   readonly name?: string;
+  /** A scenario's feature file, resolved from its name or its qualified form, so a reader never has to guess. */
+  readonly uri?: string;
   readonly bound: PerfBound;
   /** The figure in the metric's unit, or `undefined` when nothing was measured. */
   readonly measured?: number;
@@ -81,13 +85,20 @@ export function evaluateThresholds(
   const { figures } = outcome;
   const seconds = outcome.wallMs / 1000;
   const results: ThresholdResult[] = [];
-  const judge = (target: ThresholdTarget, name: string | undefined, bounds: Record<string, unknown>, measured: Measured | undefined) => {
+  const judge = (
+    target: ThresholdTarget,
+    name: string | undefined,
+    bounds: Record<string, unknown>,
+    measured: Measured | undefined,
+    uri?: string
+  ) => {
     for (const [metric, raw] of Object.entries(bounds)) {
       const bound = readPerfBound(metric, raw as Parameters<typeof readPerfBound>[1]);
       const figure = figureOf(metric, measured);
       results.push({
         target,
         ...(name !== undefined ? { name } : {}),
+        ...(uri !== undefined ? { uri } : {}),
         bound,
         ...(figure !== undefined ? { measured: figure } : {}),
         passed: figure !== undefined && keepsWithin(bound, figure),
@@ -105,18 +116,22 @@ export function evaluateThresholds(
       dropped: outcome.arrivals?.dropped ?? 0,
     });
   }
-  for (const [name, bounds] of Object.entries(declared.scenarios ?? {})) {
-    const scenario = figures.scenarios.find((candidate) => candidate.scenario === name);
+  for (const [written, bounds] of Object.entries(declared.scenarios ?? {})) {
+    // The plan refused an ambiguous name before the load started (AM3609): here it can only be one or none.
+    const resolved = resolveScenario(written, figures.scenarios.map(({ scenario, uri }) => ({ fullName: scenario, ...(uri ? { uri } : {}) })));
+    const named = resolved === "ambiguous" ? undefined : resolved;
+    const scenario = named && figures.scenarios.find((candidate) => candidate.scenario === named.fullName && candidate.uri === named.uri);
     judge(
       "scenario",
-      name,
+      named?.fullName ?? written,
       bounds,
       scenario && {
         latency: LatencyHistogram.fromJSON(scenario.latency),
         count: scenario.latency.count,
         errors: scenario.errors,
         rate: seconds > 0 ? scenario.latency.count / seconds : 0,
-      }
+      },
+      named?.uri
     );
   }
   for (const [expression, bounds] of Object.entries(declared.steps ?? {})) {
@@ -151,10 +166,34 @@ export function evaluateThresholds(
   return results;
 }
 
+/** A scenario of the mix as a threshold may name it: its full name, and its feature's file when known. */
+export interface NamedScenario {
+  readonly fullName: string;
+  readonly uri?: string;
+}
+
+/** The qualified form of a scenario's name, which always names one: `"features/orders.feature: Order a coffee"`. */
+export const qualifiedName = (scenario: NamedScenario): string =>
+  scenario.uri === undefined ? scenario.fullName : `${scenario.uri}: ${scenario.fullName}`;
+
+const sameScenario = (a: NamedScenario, b: NamedScenario): boolean => a.fullName === b.fullName && a.uri === b.uri;
+
+/**
+ * The one scenario a threshold's name means: by full name when one feature has it, else by the qualified form. Two
+ * features with the name make it `"ambiguous"`; nothing with it, `undefined`.
+ */
+export function resolveScenario(written: string, scenarios: readonly NamedScenario[]): NamedScenario | "ambiguous" | undefined {
+  const byName = scenarios.filter((scenario) => scenario.fullName === written);
+  const distinct = byName.filter((scenario, at) => byName.findIndex((other) => sameScenario(other, scenario)) === at);
+  if (distinct.length > 1) return "ambiguous";
+  if (distinct[0]) return distinct[0];
+  return scenarios.find((scenario) => scenario.uri !== undefined && qualifiedName(scenario) === written);
+}
+
 /** What a threshold may name, known before the load starts. */
 export interface ThresholdNames {
-  /** The scenarios of the mix, by full name. */
-  readonly scenarios: readonly string[];
+  /** The scenarios of the mix, by full name and feature file. */
+  readonly scenarios: readonly NamedScenario[];
   /** The expressions of the step definitions the load's scenarios use. */
   readonly steps: readonly string[];
 }
@@ -168,10 +207,21 @@ const quoted = (names: readonly string[]): string => names.map((name) => `"${nam
  */
 export function checkThresholdNames(thresholds: Thresholds | undefined, names: ThresholdNames): void {
   for (const name of Object.keys(thresholds?.scenarios ?? {})) {
-    if (!names.scenarios.includes(name)) {
+    const resolved = resolveScenario(name, names.scenarios);
+    if (resolved === "ambiguous") {
+      const twins = names.scenarios.filter((scenario) => scenario.fullName === name);
+      throw new DiagnosticError(
+        AM3609,
+        `perf.thresholds.scenarios names "${name}", which two features have: ${twins.map((twin) => twin.uri ?? "?").join(" and ")}. ` +
+          `Say which, as "<file>: <full name>": ${quoted(twins.map(qualifiedName))}.`,
+        { exitCode: 2 }
+      );
+    }
+    if (resolved === undefined) {
+      const fullNames = [...new Set(names.scenarios.map((scenario) => scenario.fullName))];
       throw new DiagnosticError(
         AM3606,
-        `perf.thresholds.scenarios names "${name}", which is not a scenario of the load. Name one as the summary shows it: ${quoted(names.scenarios)}.`,
+        `perf.thresholds.scenarios names "${name}", which is not a scenario of the load. Name one as the summary shows it: ${quoted(fullNames)}.`,
         { exitCode: 2 }
       );
     }

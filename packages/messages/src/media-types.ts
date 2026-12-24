@@ -300,8 +300,10 @@ export type LoadThresholdTarget = "run" | "scenario" | "step" | "operation";
 /** A threshold's outcome. `measured` is in the metric's unit (ms, a fraction, a count, a rate a second). */
 export interface LoadThresholdOutcome {
   readonly target: LoadThresholdTarget;
-  /** The scenario, step expression or operation key; absent for the run. */
+  /** The scenario's full name, step expression or operation key; absent for the run. */
   readonly name?: string;
+  /** A scenario's feature file, as the load resolved its name: two features may share a full name (AM3609). */
+  readonly uri?: string;
   readonly metric: string;
   /** The bound as written: `"< 300ms"`, `"< 1%"`. */
   readonly bound: string;

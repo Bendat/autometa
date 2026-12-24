@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { LatencyHistogram } from "./histogram";
 import type { LoadOutcome } from "./run-load";
-import { AM3606, stopsOnFail, checkThresholdNames, createStopCheck, evaluateThresholds, thresholdLines } from "./thresholds";
+import { AM3606, AM3609, stopsOnFail, checkThresholdNames, createStopCheck, evaluateThresholds, thresholdLines } from "./thresholds";
 
 const histogram = (...values: number[]) => {
   const h = new LatencyHistogram();
@@ -73,7 +73,7 @@ describe("a load's thresholds", () => {
   });
 
   it("refuse a scenario or a step that is not in the load before it starts (AM3606)", () => {
-    const names = { scenarios: [ORDER, MENU], steps: ["I order an {string}", "I read the menu"] };
+    const names = { scenarios: [{ fullName: ORDER }, { fullName: MENU }], steps: ["I order an {string}", "I read the menu"] };
     expect(() => checkThresholdNames({ scenarios: { [ORDER]: { p95: "< 1s" } } }, names)).not.toThrow();
     let thrown: unknown;
     try {
@@ -91,6 +91,60 @@ describe("a load's thresholds", () => {
     expect(() => checkThresholdNames({ steps: { "I order a {string}": { p95: "< 1s" } } }, names)).toThrow(
       'perf.thresholds.steps names "I order a {string}", which is not the expression of a step definition the load uses.'
     );
+  });
+
+  describe("a scenario name two features share (AM3609)", () => {
+    const COFFEE = "Order a coffee";
+    const twins = {
+      scenarios: [
+        { fullName: COFFEE, uri: "features/orders.feature" },
+        { fullName: COFFEE, uri: "features/kiosk.feature" },
+        { fullName: MENU, uri: "features/menu.feature" },
+      ],
+      steps: [],
+    };
+    const twinOutcome: Extract<LoadOutcome, { kind: "ran" }> = {
+      ...outcome,
+      figures: {
+        ...outcome.figures,
+        scenarios: [
+          { scenario: COFFEE, uri: "features/orders.feature", latency: histogram(100, 100), service: histogram(1), errors: 0, late: 0 },
+          { scenario: COFFEE, uri: "features/kiosk.feature", latency: histogram(900, 900), service: histogram(1), errors: 0, late: 0 },
+        ],
+      },
+    };
+
+    it("refuses the bare name before the load starts, naming both files and the qualified form", () => {
+      let thrown: unknown;
+      try {
+        checkThresholdNames({ scenarios: { [COFFEE]: { p95: "< 1s" } } }, twins);
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toMatchObject({
+        code: AM3609,
+        exitCode: 2,
+        message:
+          `AM3609: perf.thresholds.scenarios names "${COFFEE}", which two features have: features/orders.feature and ` +
+          `features/kiosk.feature. Say which, as "<file>: <full name>": "features/orders.feature: ${COFFEE}", ` +
+          `"features/kiosk.feature: ${COFFEE}".`,
+      });
+    });
+
+    it("accepts the qualified form, and a full name only one feature has", () => {
+      expect(() =>
+        checkThresholdNames({ scenarios: { [`features/kiosk.feature: ${COFFEE}`]: { p95: "< 1s" }, [MENU]: { p95: "< 1s" } } }, twins)
+      ).not.toThrow();
+    });
+
+    it("judges the one the qualified form names, and keeps its file on the result", () => {
+      const [kiosk] = evaluateThresholds({ scenarios: { [`features/kiosk.feature: ${COFFEE}`]: { p95: "< 1s" } } }, twinOutcome);
+      expect(kiosk).toMatchObject({ target: "scenario", name: COFFEE, uri: "features/kiosk.feature", passed: true });
+      expect(kiosk?.measured).toBeGreaterThan(800);
+      const [orders] = evaluateThresholds({ scenarios: { [`features/orders.feature: ${COFFEE}`]: { p95: "< 1s" } } }, twinOutcome);
+      expect(orders).toMatchObject({ uri: "features/orders.feature" });
+      expect(orders?.measured).toBeLessThan(200);
+    });
   });
 
   it("print a line each, failed ones marked, and a count of the failed", () => {

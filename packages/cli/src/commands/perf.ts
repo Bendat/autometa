@@ -195,7 +195,7 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
     throw noScenario();
   }
   checkThresholdNames(perf.thresholds, {
-    scenarios: mix.map(({ scenario }) => scenario.fullName),
+    scenarios: mix.map(({ scenario }) => ({ fullName: scenario.fullName, ...(scenario.uri ? { uri: scenario.uri } : {}) })),
     steps: stepExpressionsOf(registered.plans),
   });
 

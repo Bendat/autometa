@@ -310,6 +310,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM3606`](#am3606) | error | `@autometa/cli` | emitted |
 | [`AM3607`](#am3607) | error | `@autometa/cli` | emitted |
 | [`AM3608`](#am3608) | error | `@autometa/cli` | emitted |
+| [`AM3609`](#am3609) | error | `@autometa/cli` | emitted |
 | [`AM4101`](#am4101) | error | `@autometa/http` | emitted |
 | [`AM4102`](#am4102) | error | `@autometa/http` | emitted |
 | [`AM4103`](#am4103) | error | `@autometa/http` | retired |
@@ -4643,6 +4644,24 @@ AM3608: Worker 2 of the load ended before its share was done (exit code 134).
 
 The fluent request builder of `@autometa/http` raises these itself, before a request is sent or instead of one, as an `HTTPBuilderError` (its `code` is the one on this page, and its message starts with it). `HTTPStatusError`, which `res.expect(...)` throws, is a failure and has no code (see [What an error carries](#what-an-error-carries)). See [Typing and validating a response](../api/http-client.md#typing-and-validating-a-response-returns) and the sections after it for how each method is used.
 
+
+### `AM3609` {#am3609}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2.
+
+**Meaning.** `perf.thresholds.scenarios` names a scenario by its full name, and two features of the load have a scenario of that name. The load does not start: a bound that could mean either would judge the wrong one. Name it with its feature's file instead, as `"<file>: <full name>"`; that form always names one scenario.
+
+**Emitted by.** `@autometa/cli` (`packages/cli/src/perf/thresholds.ts`).
+
+**Message.**
+
+```text
+AM3609: perf.thresholds.scenarios names "Order a coffee", which two features have: features/orders.feature and features/kiosk.feature. Say which, as "<file>: <full name>": "features/orders.feature: Order a coffee", "features/kiosk.feature: Order a coffee".
+```
+
+**Triggered by.** Two features that each have a scenario of one name, such as a counter and a kiosk that both order a coffee, with a threshold on that name.
+
+**Fix.** Copy the qualified form for the one you mean from the message: `scenarios: { "features/kiosk.feature: Order a coffee": { p95: "< 1s" } }`. To bound both, write both.
 ### `AM4101` {#am4101}
 
 **Status:** emitted. **Severity:** error.
