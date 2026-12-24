@@ -855,28 +855,46 @@ export type PerfBoundInput =
        */
       below: string;
       /**
-       * Stop the load when the bound fails: it is checked once a second on the figures so far, once `delay` has passed, and the first failure stops it (exit code 8). Default: `false`.
+       * Stop the load when the bound keeps failing: checked once a second on the figures so far, once `delay` has
+       * passed, it stops the load (exit code 8) when the bound has failed on every check for `hold`. `true` takes a
+       * 30s delay and a 10s hold; an object sets them. Default: `false`.
        *
        * @example
        * environments: {
-       *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, iterations: 20 }, thresholds: { run: { errorRate: { below: "5%", abortOnFail: true, delay: "30s" } } } } },
+       *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, iterations: 20 }, thresholds: { run: { errorRate: { below: "5%", abortOnFail: { delay: "1m", hold: "15s" } } } } } },
        * }
        *
    * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
        */
-      abortOnFail?: boolean | undefined;
-      /**
-       * How long into the load `abortOnFail` waits before it may stop it. Default: `"30s"`.
-       *
-       * @example
-       * environments: {
-       *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, iterations: 20 }, thresholds: { run: { errorRate: { below: "5%", abortOnFail: true, delay: "1m" } } } } },
-       * }
-       *
-   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
-       */
-      delay?: PerfDurationInput | undefined;
+      abortOnFail?: boolean | PerfAbortInput | undefined;
     };
+
+/** When `abortOnFail` may stop a load, and for how long a bound must keep failing first (D-207). */
+export interface PerfAbortInput {
+  /**
+   * How long into the load before the bound is checked, in ms or with a unit. Default: `"30s"`.
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, iterations: 20 }, thresholds: { run: { errorRate: { below: "5%", abortOnFail: { delay: "1m" } } } } } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  delay?: number | string | undefined;
+  /**
+   * How long the bound must fail on every check before the load stops, in ms or with a unit. A check it passes starts
+   * the count again. Default: `"10s"`.
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, iterations: 20 }, thresholds: { run: { errorRate: { below: "5%", abortOnFail: { hold: "20s" } } } } } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  hold?: number | string | undefined;
+}
 
 /**
  * The load's thresholds, grouped by what they bound, each by metric: `p50`, `p90`, `p95`, `p99`, `p99.9`, `max` and `mean`

@@ -24,13 +24,13 @@ import { summaryLines } from "../perf/summary";
 import { installTargetGuard, type TargetRefusal } from "../perf/targets";
 import {
   THRESHOLDS_FAILED_EXIT_CODE,
-  abortingThreshold,
+  createAbortWatch,
   abortsOnFail,
   checkThresholdNames,
   describeResult,
   evaluateThresholds,
   thresholdLines,
-  type ThresholdResult,
+  type AbortingThreshold,
 } from "../perf/thresholds";
 import { registerFeatures } from "../runtime/standalone-features";
 import { resolveFeatureFiles } from "../runtime/standalone-run";
@@ -198,13 +198,15 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
       stop.abort();
     },
   });
-  // A bound with abortOnFail is checked once a second, on the figures so far, once its delay has passed.
-  let stoppedBy: ThresholdResult | undefined;
+  // A bound with abortOnFail is checked once a second on the figures so far, past its delay, and stops the load once it
+  // has failed on every check for its hold (D-207).
+  let stoppedBy: AbortingThreshold | undefined;
+  const aborting = createAbortWatch(perf.thresholds);
   const watch = abortsOnFail(perf.thresholds)
     ? {
         everyMs: THRESHOLD_CHECK_MS,
-        check: (soFar: Parameters<typeof abortingThreshold>[1]) => {
-          const failed = stop.signal.aborted ? undefined : abortingThreshold(perf.thresholds, soFar);
+        check: (soFar: Parameters<typeof aborting>[0]) => {
+          const failed = stop.signal.aborted ? undefined : aborting(soFar);
           if (failed !== undefined) {
             stoppedBy = failed;
             stop.abort();
@@ -239,7 +241,7 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
     for (const line of summaryLines(outcome)) write(line);
     if (stoppedBy !== undefined) {
       write("");
-      write(`A threshold stopped the load: ${describeResult(stoppedBy)}.`);
+      write(`A threshold stopped the load: ${describeResult(stoppedBy.result)}, failing for ${formatDuration(stoppedBy.failingMs)}.`);
     }
     const results = evaluateThresholds(perf.thresholds, outcome);
     write("");

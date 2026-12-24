@@ -54,7 +54,7 @@ describe("an environment's perf block", () => {
         run: { errorRate: "< 1%", dropped: "= 0" },
         scenarios: { "Ordering › Order a drink": { p95: "< 500ms", rate: ">= 5" } },
         steps: { "I place an order for {string}": { p95: "< 300ms" } },
-        operations: { createOrder: { p99: { below: "1s", abortOnFail: true, delay: "30s" } } },
+        operations: { createOrder: { p99: { below: "1s", abortOnFail: { delay: "30s", hold: "10s" } } } },
       },
     };
     const input = { default: base, environments: { load: { perf } } };
@@ -124,6 +124,21 @@ describe("an environment's perf block", () => {
         },
       })
     ).not.toThrow();
+  });
+
+  it("refuses an abortOnFail delay or hold that is not a time, and the old delay beside below (D-207)", () => {
+    expect(refusal({ ...load, thresholds: { run: { errorRate: { below: "5%", abortOnFail: { hold: "10%" } } } } })).toContain(
+      'abortOnFail.hold is a time: write it in ms, s, m or h (a bare number is ms), not "10%"'
+    );
+    expect(refusal({ ...load, thresholds: { run: { errorRate: { below: "5%", abortOnFail: { delay: "soon" } } } } })).toContain(
+      'abortOnFail.delay is a time: write it in ms, s, m or h (a bare number is ms), not "soon"'
+    );
+    expect(refusal({ ...load, thresholds: { run: { errorRate: { below: "5%", abortOnFail: { hold: 0 } } } } })).toContain(
+      "abortOnFail.hold is a time above 0"
+    );
+    expect(refusal({ ...load, thresholds: { run: { errorRate: { below: "5%", abortOnFail: true, delay: "1m" } } } })).toContain(
+      "delay belongs in abortOnFail: { delay, hold }"
+    );
   });
 
   it("refuses a duration that is not one", () => {

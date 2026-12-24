@@ -12,15 +12,22 @@ describe("a perf bound, read", () => {
     expect(readPerfBound("rate", ">= 20")).toMatchObject({ comparison: ">=", figure: 20 });
   });
 
-  it("reads below as < with its stop rule: 30s by default", () => {
+  it("reads below as < with its stop rule: a 30s delay and a 10s hold by default (D-207)", () => {
     expect(readPerfBound("errorRate", { below: "5%", abortOnFail: true })).toMatchObject({
       comparison: "<",
       figure: 0.05,
       text: "< 5%",
       abortOnFail: true,
       delayMs: 30_000,
+      holdMs: 10_000,
     });
-    expect(readPerfBound("p99", { below: "1s", abortOnFail: true, delay: "1m" }).delayMs).toBe(60_000);
+    expect(readPerfBound("p99", { below: "1s", abortOnFail: { delay: "1m", hold: "5s" } })).toMatchObject({
+      abortOnFail: true,
+      delayMs: 60_000,
+      holdMs: 5000,
+    });
+    expect(readPerfBound("p99", { below: "1s", abortOnFail: { hold: 2500 } })).toMatchObject({ delayMs: 30_000, holdMs: 2500 });
+    expect(readPerfBound("p99", { below: "1s", abortOnFail: false })).toMatchObject({ abortOnFail: false });
   });
 
   it("compares a measured figure with it", () => {

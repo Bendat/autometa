@@ -211,17 +211,38 @@ export const describeResult = (result: ThresholdResult): string =>
 /** Whether any bound says `abortOnFail`: whether the load needs watching while it runs. */
 export const abortsOnFail = (thresholds: Thresholds | undefined): boolean =>
   [thresholds?.run ?? {}, ...Object.values(thresholds?.scenarios ?? {}), ...Object.values(thresholds?.steps ?? {}), ...Object.values(thresholds?.operations ?? {})].some(
-    (bounds) => Object.values(bounds).some((bound) => typeof bound === "object" && bound.abortOnFail === true)
+    (bounds) => Object.values(bounds).some((bound) => typeof bound === "object" && bound.abortOnFail !== undefined && bound.abortOnFail !== false)
   );
 
+/** A bound with `abortOnFail` that stopped the load, and how long it had failed on every check. */
+export interface AbortingThreshold {
+  readonly result: ThresholdResult;
+  readonly failingMs: number;
+}
+
 /**
- * The first `abortOnFail` bound the figures so far fail, once its `delay` has passed: the load stops on it. A bound with
- * nothing measured yet does not stop it.
+ * The `abortOnFail` rule (D-207, PF28), as a function to call once a second with the figures so far: each bound is
+ * checked once its `delay` has passed, and the load stops when one has failed on every check for its `hold`. A check
+ * it passes, or one with nothing measured yet, starts its count again, so one slow second never stops a load.
  */
-export function abortingThreshold(thresholds: Thresholds | undefined, soFar: Extract<LoadOutcome, { kind: "ran" }>): ThresholdResult | undefined {
-  return evaluateThresholds(thresholds, soFar).find(
-    (result) => result.bound.abortOnFail && soFar.wallMs >= result.bound.delayMs && result.measured !== undefined && !result.passed
-  );
+export function createAbortWatch(thresholds: Thresholds | undefined): (soFar: Extract<LoadOutcome, { kind: "ran" }>) => AbortingThreshold | undefined {
+  // When each bound, by its place in the results, began to fail on every check.
+  const failingSince = new Map<number, number>();
+  return (soFar) => {
+    let stop: AbortingThreshold | undefined;
+    evaluateThresholds(thresholds, soFar).forEach((result, index) => {
+      if (!result.bound.abortOnFail || soFar.wallMs < result.bound.delayMs) return;
+      if (result.measured === undefined || result.passed) {
+        failingSince.delete(index);
+        return;
+      }
+      const since = failingSince.get(index) ?? soFar.wallMs;
+      failingSince.set(index, since);
+      const failingMs = soFar.wallMs - since;
+      if (stop === undefined && failingMs >= result.bound.holdMs) stop = { result, failingMs };
+    });
+    return stop;
+  };
 }
 
 /** The thresholds as the summary prints them: one line each, then how many failed when any did. */

@@ -220,11 +220,11 @@ A failed threshold makes the command exit with `8`, so a CI job fails on it. To 
 
 ```ts
 thresholds: {
-  run: { errorRate: { below: "5%", abortOnFail: true, delay: "1m" } },
+  run: { errorRate: { below: "5%", abortOnFail: { delay: "1m", hold: "15s" } } },
 },
 ```
 
-The bound is checked once a second on the figures so far, from a minute in, and the first time it fails the load stops: no new iteration starts, the figures so far are printed with the line `A threshold stopped the load`, and the command exits with `8`. A scenario or step that the load does not have is refused before the load starts ([AM3606](../../reference/technical/error-codes.md#am3606)). The metrics and their units are in the [configuration reference](../../reference/technical/configuration.md#perf).
+From a minute in, the bound is checked once a second on the figures so far, the same figures the verdict at the end uses. The load stops only when the bound has failed on every check for 15 seconds, so one slow second (a pause, a p99 over a handful of calls) does not stop it, and a check it passes starts the count again. When it stops, no new iteration starts, the figures so far are printed with a line that names the bound and how long it had been failing, and the command exits with `8`. `abortOnFail: true` takes a 30 second delay and a 10 second hold. A scenario or step that the load does not have is refused before the load starts ([AM3606](../../reference/technical/error-codes.md#am3606)). The metrics and their units are in the [configuration reference](../../reference/technical/configuration.md#perf).
 
 ## Exit codes
 
