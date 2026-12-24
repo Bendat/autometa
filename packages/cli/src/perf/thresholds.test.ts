@@ -211,3 +211,151 @@ describe("stopOnFail (D-207)", () => {
     expect(seconds.find((second) => watch(at(second * 1000, 50)) !== undefined)).toBe(40);
   });
 });
+
+/**
+ * The café over two seconds, in a quiet first second and a busy second: the load's own figures hold both, and each
+ * period its own.
+ */
+const overPeriods: typeof outcome = {
+  ...outcome,
+  groups: [{ name: "default", scenarios: [ORDER, MENU], startMs: 0, endMs: 2000 }],
+  figures: {
+    ...outcome.figures,
+    periods: [
+      {
+        name: "quiet",
+        scenarios: [{ scenario: ORDER, latency: histogram(100, 100, 100, 100), errors: 0 }],
+        steps: [],
+        operations: [],
+        dropped: 0,
+      },
+      {
+        name: "busy",
+        scenarios: [
+          { scenario: ORDER, latency: histogram(400, 400), errors: 2 },
+          { scenario: MENU, latency: histogram(10, 10), errors: 0 },
+        ],
+        steps: [{ definition: "I order an {string}", latency: histogram(50, 250), errors: 1 }],
+        operations: [{ key: "createOrder", latency: histogram(40, 40, 40, 40), errors: 1 }],
+        dropped: 1,
+      },
+    ],
+  },
+};
+const windows = [
+  { name: "quiet", fromMs: 0, toMs: 1000, baseline: true as const },
+  { name: "busy", fromMs: 1000, toMs: 2000 },
+  { name: "never", fromMs: 5000, toMs: 6000 },
+];
+const inPeriods = (thresholds: Parameters<typeof evaluateThresholds>[0], of = overPeriods, periods = windows) =>
+  evaluateThresholds(thresholds, of, periods).map((result) => [
+    result.period,
+    result.target,
+    result.bound.metric,
+    result.passed,
+    result.measured,
+  ]);
+
+describe("a period's thresholds (PF55)", () => {
+  it("are judged on the period's figures only, after the load's own", () => {
+    const judged = inPeriods({
+      run: { errorRate: "< 25%" },
+      periods: {
+        quiet: { scenarios: { [ORDER]: { p95: "< 300ms" } } },
+        busy: {
+          run: { errorRate: "< 10%", rate: ">= 5", dropped: "= 0" },
+          scenarios: { [ORDER]: { p95: "< 300ms" } },
+          steps: { "I order an {string}": { errorRate: "< 60%", max: "< 200" } },
+          operations: { createOrder: { errorRate: "< 30%", errors: "< 1" } },
+        },
+      },
+    });
+    expect(judged.map(([period, target, metric, passed]) => [period, target, metric, passed])).toEqual([
+      [undefined, "run", "errorRate", true],
+      ["quiet", "scenario", "p95", true],
+      ["busy", "run", "errorRate", false],
+      ["busy", "run", "rate", false],
+      ["busy", "run", "dropped", false],
+      ["busy", "scenario", "p95", false],
+      ["busy", "step", "errorRate", true],
+      ["busy", "step", "max", false],
+      ["busy", "operation", "errorRate", true],
+      ["busy", "operation", "errors", false],
+    ]);
+    const measured = judged.map((each) => each[4] as number);
+    expect(measured[0]).toBeCloseTo(0.2);
+    // The busy second: two of its four iterations failed, four in one second, one arrival dropped.
+    expect(measured.slice(2, 5)).toEqual([0.5, 4, 1]);
+    expect(measured[5]).toBeGreaterThan(390);
+    expect(measured[1]).toBeLessThan(110);
+    expect(measured[8]).toBeCloseTo(0.25);
+  });
+
+  it("take a rate over the part of the period its scenario's group was measured in", () => {
+    const groups = [{ name: "default", scenarios: [ORDER, MENU], startMs: 0, endMs: 1500 }];
+    const [run, scenario] = inPeriods(
+      { periods: { busy: { run: { rate: ">= 1" }, scenarios: { [ORDER]: { rate: ">= 1" } } } } },
+      { ...overPeriods, groups }
+    );
+    // Half a second of the period was measured: four iterations, two of them orders.
+    expect([run?.[4], scenario?.[4]]).toEqual([8, 4]);
+  });
+
+  it("fail, not measured, for a period that never opened", () => {
+    const results = evaluateThresholds(
+      { periods: { never: { run: { p95: "< 1h", dropped: "= 0" }, operations: { createOrder: { p95: "< 1h" } } } } },
+      overPeriods,
+      windows
+    );
+    expect(results.map((result) => [result.period, result.passed, result.measured])).toEqual([
+      ["never", false, undefined],
+      ["never", false, undefined],
+      ["never", false, undefined],
+    ]);
+  });
+
+  it("say their period in the summary's line", () => {
+    const lines = thresholdLines(
+      evaluateThresholds(
+        { periods: { busy: { operations: { createOrder: { p95: "< 10ms" } } }, never: { run: { p95: "< 1s" } } } },
+        overPeriods,
+        windows
+      )
+    );
+    expect(lines[1]).toMatch(/^ {2}✗ operation "createOrder" p95 < 10ms in busy {2}\([\d.]+ ms\)$/u);
+    expect(lines[2]).toBe("  ✗ run p95 < 1s in never  (nothing was measured)");
+  });
+
+  it("check stopOnFail only while the period is open", () => {
+    const thresholds = { periods: { busy: { run: { errorRate: { below: "5%", stopOnFail: { delay: "1ms", hold: "1s" } } } } } };
+    expect(stopsOnFail(thresholds)).toBe(true);
+    /** The load's clock and the measured time at `ms`: the same here, with no warm-up. */
+    const at = (ms: number): typeof outcome => ({ ...overPeriods, wallMs: ms, clockMs: ms });
+    const open = (ms: number) => [{ name: "busy", fromMs: 1000, toMs: ms }];
+    const stopping = (toMs: number, checks: readonly number[]) => {
+      const watch = createStopCheck(thresholds, open(toMs));
+      return checks.map((ms) => watch(at(ms))?.result.period);
+    };
+    // Failing from the first check inside the period: the hold is reached a second on, while it is still open.
+    expect(stopping(4000, [500, 1200, 2200])).toEqual([undefined, undefined, "busy"]);
+    // Before it opens nothing is counted, and once it has closed nothing is checked, though the figures still fail.
+    expect(stopping(2000, [500, 1200, 2000, 3000])).toEqual([undefined, undefined, undefined, undefined]);
+  });
+
+  it("refuse a period that is not declared, and a name the load does not have in one that is (AM3606)", () => {
+    const names = { scenarios: [{ fullName: ORDER }], steps: ["I order an {string}"], periods: ["quiet", "busy"] };
+    expect(() => checkThresholdNames({ periods: { busy: { scenarios: { [ORDER]: { p95: "< 1s" } } } } }, names)).not.toThrow();
+    expect(() => checkThresholdNames({ periods: { lunch: { run: { p95: "< 1s" } } } }, names)).toThrow(
+      'AM3606: perf.thresholds.periods names "lunch", which is not a period of perf.periods. Name one it declares: "quiet", "busy".'
+    );
+    expect(() => checkThresholdNames({ periods: { lunch: {} } }, { scenarios: [], steps: [] })).toThrow(
+      "and perf.periods declares none"
+    );
+    expect(() => checkThresholdNames({ periods: { busy: { scenarios: { Brunch: { p95: "< 1s" } } } } }, names)).toThrow(
+      'perf.thresholds.periods.busy.scenarios names "Brunch", which is not a scenario of the load.'
+    );
+    expect(() => checkThresholdNames({ periods: { busy: { steps: { "I brunch": { p95: "< 1s" } } } } }, names)).toThrow(
+      'perf.thresholds.periods.busy.steps names "I brunch"'
+    );
+  });
+});
