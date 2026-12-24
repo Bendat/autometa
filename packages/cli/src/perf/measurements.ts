@@ -203,9 +203,17 @@ interface StepEntry {
   readonly definition?: string;
   readonly setUp: boolean;
   readonly latency: LatencyHistogram;
+  /** Per operation: the calls made in the step, and their time. */
+  readonly operations: Map<string, CallSum>;
   /** Per bucket index: per operation, the summed time of its calls, and the time outside them. */
   readonly parts: Map<number, PartSums>;
   errors: number;
+}
+
+/** An operation's calls, and their time. */
+interface CallSum {
+  count: number;
+  totalMs: number;
 }
 
 /** One bucket's parts while they are summed: per operation, then outside requests, then the step's own time. */
@@ -269,12 +277,11 @@ export class LoadMeasurements {
   private readonly failedSteps = new WeakMap<Iteration, string>();
   /** The iterations that are inside a set-up step now: their HTTP calls are not tabled. */
   private readonly inSetUp = new WeakSet<Iteration>();
-  /** The step each iteration is in now, by its key, so a call is counted under the step that made it. */
-  private readonly inStep = new WeakMap<Iteration, string>();
-  /** The time of each operation's calls in the step each iteration is in now, for its bucket's parts. */
-  private readonly callsInStep = new WeakMap<Iteration, Map<string, number>>();
-  /** Per step key, per operation: calls and their time. */
-  private readonly stepOperations = new Map<string, Map<string, { count: number; totalMs: number }>>();
+  /**
+   * Per operation, the calls of the step each iteration is in now. They are counted into the step when it completes,
+   * with its latency and its bucket's parts, so a drain while it runs leaves all of them to the same window.
+   */
+  private readonly callsInStep = new WeakMap<Iteration, Map<string, CallSum>>();
   private unattributed = 0;
   private readonly definitionOf: (definitionId: string) => StepDefinitionInfo | undefined;
 
@@ -309,15 +316,12 @@ export class LoadMeasurements {
           const iteration = currentIteration();
           if (!iteration) return;
           if (this.definitionFor(event.metadata)?.setUp) this.inSetUp.add(iteration);
-          const index = typeof event.metadata?.index === "number" ? event.metadata.index : -1;
-          this.inStep.set(iteration, `${idOf(iteration)}\u0000${index}`);
           this.callsInStep.set(iteration, new Map());
         },
         onStepCompleted: ({ event }) => {
           const iteration = currentIteration();
           if (!iteration) return;
           const wasSetUp = this.inSetUp.delete(iteration);
-          this.inStep.delete(iteration);
           const calls = this.callsInStep.get(iteration);
           this.callsInStep.delete(iteration);
           if (!iteration.timed) return;
@@ -338,10 +342,17 @@ export class LoadMeasurements {
               ...(definition ? { definition: definition.expression } : {}),
               setUp: definition?.setUp ?? false,
               latency: new LatencyHistogram(),
+              operations: new Map(),
               parts: new Map(),
               errors: 0,
             };
             this.stepEntries.set(key, entry);
+          }
+          for (const [operation, made] of calls ?? []) {
+            const sum = entry.operations.get(operation) ?? { count: 0, totalMs: 0 };
+            sum.count += made.count;
+            sum.totalMs += made.totalMs;
+            entry.operations.set(operation, sum);
           }
           const duration = event.metadata?.durationMs;
           if (typeof duration === "number" && Number.isFinite(duration) && duration >= 0) {
@@ -374,19 +385,12 @@ export class LoadMeasurements {
           }
           entry.latency.record(Math.max(0, record.durationMs));
           this.series?.operation(key, record.durationMs);
-          const step = this.inStep.get(iteration);
-          if (step !== undefined) {
-            let calls = this.stepOperations.get(step);
-            if (!calls) {
-              calls = new Map();
-              this.stepOperations.set(step, calls);
-            }
-            const call = calls.get(key) ?? { count: 0, totalMs: 0 };
+          const inStep = this.callsInStep.get(iteration);
+          if (inStep) {
+            const call = inStep.get(key) ?? { count: 0, totalMs: 0 };
             call.count += 1;
             call.totalMs += Math.max(0, record.durationMs);
-            calls.set(key, call);
-            const now = this.callsInStep.get(iteration);
-            now?.set(key, (now.get(key) ?? 0) + Math.max(0, record.durationMs));
+            inStep.set(key, call);
           }
           const outcome = record.status !== undefined ? String(record.status) : (record.error?.type ?? "no response");
           entry.outcomes.set(outcome, (entry.outcomes.get(outcome) ?? 0) + 1);
@@ -459,7 +463,7 @@ export class LoadMeasurements {
 
   /**
    * The figures since the last drain, and starts afresh: what a worker sends the main process each second (PF26), which
-   * adds them up with `mergeFigures`. An iteration still running is counted in the window it ends in.
+   * adds them up (`FiguresAccumulator`). An iteration still running is counted in the window it ends in.
    */
   drain(): LoadFigures {
     const figures = this.figures();
@@ -467,7 +471,6 @@ export class LoadMeasurements {
     this.stepEntries.clear();
     this.operationEntries.clear();
     this.errorGroups.clear();
-    this.stepOperations.clear();
     this.unattributed = 0;
     this.openPeriods();
     return figures;
@@ -483,7 +486,7 @@ export class LoadMeasurements {
         errors: entry.errors,
         late: entry.late,
       })),
-      steps: inStepOrder([...this.stepEntries], ([, entry]) => entry).map(([stepKey, entry]) => ({
+      steps: inStepOrder([...this.stepEntries.values()], (entry) => entry).map((entry) => ({
           scenario: entry.scenario,
           ...(entry.uri !== undefined ? { uri: entry.uri } : {}),
           index: entry.index,
@@ -494,7 +497,7 @@ export class LoadMeasurements {
           latency: entry.latency.toJSON(),
           totalMs: entry.latency.sum,
           meanMs: entry.latency.count > 0 ? entry.latency.sum / entry.latency.count : 0,
-          operations: [...(this.stepOperations.get(stepKey) ?? [])].map(([key, call]) => ({ key, count: call.count, totalMs: call.totalMs })),
+          operations: [...entry.operations].map(([key, call]) => ({ key, count: call.count, totalMs: call.totalMs })),
           ...(entry.parts.size > 0 ? { bucketParts: bucketPartsOf(entry.parts) } : {}),
           errors: entry.errors,
         })),
@@ -513,7 +516,7 @@ export class LoadMeasurements {
 }
 
 /** Adds one run of a step to its bucket's parts: each call's time, and the rest as outside requests. */
-function addParts(entry: StepEntry, durationMs: number, calls: ReadonlyMap<string, number> | undefined): void {
+function addParts(entry: StepEntry, durationMs: number, calls: ReadonlyMap<string, CallSum> | undefined): void {
   const bucket = bucketOf(durationMs);
   let parts = entry.parts.get(bucket);
   if (!parts) {
@@ -521,9 +524,9 @@ function addParts(entry: StepEntry, durationMs: number, calls: ReadonlyMap<strin
     entry.parts.set(bucket, parts);
   }
   let inCalls = 0;
-  for (const [key, ms] of calls ?? []) {
-    parts.operations.set(key, (parts.operations.get(key) ?? 0) + ms);
-    inCalls += ms;
+  for (const [key, { totalMs }] of calls ?? []) {
+    parts.operations.set(key, (parts.operations.get(key) ?? 0) + totalMs);
+    inCalls += totalMs;
   }
   // Calls made in parallel can take longer in all than the step: then nothing is outside them.
   parts.outsideMs += Math.max(0, durationMs - inCalls);

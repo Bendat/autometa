@@ -248,6 +248,30 @@ describe("what a load measures", () => {
     expect(measurements.drain().steps[0]).toMatchObject({ totalMs: 43, operations: [{ key: "createOrder", count: 1, totalMs: 28 }] });
   });
 
+  it("keeps a step's calls when a drain falls between the call's end and the step's", async () => {
+    const dispatcher = EventDispatcher.create();
+    const measurements = new LoadMeasurements({ definitionOf });
+    const stop = measurements.listen(dispatcher);
+    const windows: ReturnType<LoadMeasurements["drain"]>[] = [];
+    const load = createLoadRuntime();
+    load.runtime.suite("Feature: Ordering", () => {
+      load.runtime.test("Order a drink", async () => {
+        await dispatcher.dispatch(stepEvent("step.started", 1, "When ", "I order an espresso", "order"));
+        await dispatcher.dispatch(exchange({ method: "POST", operationId: "createOrder", status: 201, durationMs: 28 }));
+        windows.push(measurements.drain());
+        await dispatcher.dispatch(stepCompleted(1, "When ", "I order an espresso", "order", 1043));
+      });
+    });
+    await load.iterate(load.scenarios()[0] as LoadScenario, { vu: 1, timed: true });
+    stop();
+    windows.push(measurements.drain());
+    expect(windows[0]?.steps).toEqual([]);
+    expect(windows[1]?.steps[0]?.operations).toEqual([{ key: "createOrder", count: 1, totalMs: 28 }]);
+    expect(windows[1]?.steps[0]?.bucketParts).toEqual({
+      [String(bucketOf(1043))]: { operations: { createOrder: 28 }, outsideMs: 1015, stepMs: 1043 },
+    });
+  });
+
   it("counts an exchange recorded outside any iteration as unattributed", async () => {
     const dispatcher = EventDispatcher.create();
     const measurements = new LoadMeasurements();
