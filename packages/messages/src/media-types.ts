@@ -173,6 +173,11 @@ export interface AssertionRecord {
     readonly message: string;
     readonly expected?: unknown;
     readonly actual?: unknown;
+    /**
+     * A limit (members, depth or size) left part of `expected` or `actual` out, so the two may read the same where the
+     * values differ: `message` is then what says how.
+     */
+    readonly lossy?: boolean;
   };
 }
 

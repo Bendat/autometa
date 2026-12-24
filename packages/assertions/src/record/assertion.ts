@@ -5,7 +5,7 @@ import { EnsureAggregateError } from "../soft/failures";
 import type { AssertionEntry } from "./entry";
 import { recordMode, unrecorded } from "./modes";
 import { Fold, folding, isRecording, record, wantsPass } from "./recorder";
-import { comparedValue, diffValue, expectedText, messageText, redactText, tableCompared, watchingMasks } from "./render";
+import { comparedValue, diffSides, expectedText, messageText, redactText, tableCompared, watchingMasks } from "./render";
 
 /** The matchers whose passing record may say what they compared: the ones that compare values (`assertionChecks`). */
 const COMPARING = new Set([
@@ -141,8 +141,10 @@ function failureOf(call: MatcherCall, error: EnsureError | EnsureAggregateError)
   const missing = actual === undefined && expected !== undefined && !call.custom && call.subject() === undefined;
   return {
     message: messageText(error.message),
-    ...(expected !== undefined ? { expected: diffValue(expected) } : {}),
-    ...(actual !== undefined || missing ? { actual: diffValue(actual) } : {}),
+    ...diffSides({
+      ...(expected !== undefined ? { expected } : {}),
+      ...(actual !== undefined || missing ? { actual } : {}),
+    }),
   };
 }
 
@@ -403,12 +405,12 @@ export function recordCheck(check: Check): void {
       : {
           failure: {
             message: messageText(message ?? ""),
-            ...(values?.expected !== undefined
-              ? { expected: diffValue(values.expected) }
-              : expected !== undefined
-                ? { expected: redactText(expected) }
-                : {}),
-            ...(values !== undefined && "actual" in values ? { actual: diffValue(values.actual) } : {}),
+            // With no expected value of the caller's, the row's words for it stand in.
+            ...(values?.expected === undefined && expected !== undefined ? { expected: redactText(expected) } : {}),
+            ...diffSides({
+              ...(values?.expected !== undefined ? { expected: values.expected } : {}),
+              ...(values !== undefined && "actual" in values ? { actual: values.actual } : {}),
+            }),
           },
         }),
       };

@@ -108,7 +108,7 @@ export const ASSERTION_SCHEMA: RecordSchema = {
     failure: {
       type: "object",
       required: ["message"],
-      properties: { message: { type: "string" }, expected: {}, actual: {} },
+      properties: { message: { type: "string" }, expected: {}, actual: {}, lossy: { type: "boolean" } },
     },
   },
 };
