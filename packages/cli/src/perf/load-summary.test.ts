@@ -88,9 +88,9 @@ describe("the load-summary record", () => {
 
   it("holds each threshold's outcome and the bound that stopped the load", () => {
     expect(record.thresholds).toEqual([
-      { target: "run", metric: "errorRate", bound: "< 5%", measured: 0.6, passed: false },
-      { target: "run", metric: "p99", bound: "< 1s", measured: expect.any(Number), passed: true },
+      { target: "run", metric: "errorRate", bound: "< 5%", comparison: "<", figure: 0.05, measured: 0.6, passed: false },
+      { target: "run", metric: "p99", bound: "< 1s", comparison: "<", figure: 1000, measured: expect.any(Number), passed: true },
     ]);
-    expect(record.stoppedBy).toEqual({ target: "run", metric: "errorRate", bound: "< 5%", failingMs: 1000 });
+    expect(record.stoppedBy).toEqual({ target: "run", metric: "errorRate", bound: "< 5%", comparison: "<", figure: 0.05, failingMs: 1000 });
   });
 });

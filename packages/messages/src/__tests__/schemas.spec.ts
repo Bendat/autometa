@@ -81,7 +81,7 @@ const LOAD_SUMMARY: LoadSummaryRecord = {
   operations: [{ key: "createOrder", latency: HISTOGRAM, outcomes: { "201": 2 } }],
   errors: {},
   unattributed: 0,
-  thresholds: [{ target: "run", metric: "errorRate", bound: "< 1%", measured: 0, passed: true }],
+  thresholds: [{ target: "run", metric: "errorRate", bound: "< 1%", comparison: "<", figure: 0.01, measured: 0, passed: true }],
 };
 
 describe("record schemas", () => {
@@ -118,7 +118,7 @@ describe("record schemas", () => {
         model: { kind: "closed", vus: 2, durationMs: 1000, pacingMs: 10 },
         stopped: true,
         generator: { windows: 12, loopDelayP99Ms: 61.5, overloadedWindows: 6, overloaded: true, cpuMs: 8400 },
-        stoppedBy: { target: "operation", name: "createOrder", metric: "p99", bound: "< 1s", failingMs: 10_000 },
+        stoppedBy: { target: "operation", name: "createOrder", metric: "p99", bound: "< 1s", comparison: "<", figure: 1000, failingMs: 10_000 },
       },
       loadSummaryAttachment({ ...LOAD_SUMMARY, model: { kind: "closed", vus: 2, iterations: 3 } }),
     ],
@@ -149,7 +149,7 @@ describe("record schemas", () => {
         model: { kind: "ramp" },
         scenarios: [{ ...LOAD_SUMMARY.scenarios[0], latency: { count: 1 } }],
         steps: [{ ...LOAD_SUMMARY.steps[0], operations: [{ key: "createOrder" }] }],
-        thresholds: [{ target: "suite", metric: "p95", bound: "< 1s", passed: true }],
+        thresholds: [{ target: "suite", metric: "p95", bound: "< 1s", comparison: "<", figure: 1000, passed: true }],
       })
     ).toEqual(
       expect.arrayContaining([

@@ -290,12 +290,14 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
       type: "array",
       items: {
         type: "object",
-        required: ["target", "metric", "bound", "passed"],
+        required: ["target", "metric", "bound", "comparison", "figure", "passed"],
         properties: {
           target: thresholdTargetSchema,
           name: { type: "string" },
           metric: { type: "string" },
           bound: { type: "string" },
+          comparison: { enum: ["<", "<=", ">", ">=", "="] },
+          figure: { type: "number" },
           measured: { type: "number" },
           passed: { type: "boolean" },
         },
@@ -314,12 +316,14 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
     },
     stoppedBy: {
       type: "object",
-      required: ["target", "metric", "bound", "failingMs"],
+      required: ["target", "metric", "bound", "comparison", "figure", "failingMs"],
       properties: {
         target: thresholdTargetSchema,
         name: { type: "string" },
         metric: { type: "string" },
         bound: { type: "string" },
+        comparison: { enum: ["<", "<=", ">", ">=", "="] },
+        figure: { type: "number" },
         failingMs: { type: "number", minimum: 0 },
       },
     },

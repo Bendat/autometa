@@ -38,6 +38,8 @@ const thresholdOf = (result: ThresholdResult): LoadThresholdOutcome => ({
   ...(result.name !== undefined ? { name: result.name } : {}),
   metric: result.bound.metric,
   bound: result.bound.text,
+  comparison: result.bound.comparison,
+  figure: result.bound.figure,
   ...(result.measured !== undefined ? { measured: result.measured } : {}),
   passed: result.passed,
 });
@@ -77,6 +79,8 @@ export function loadSummaryOf(input: LoadSummaryInput): LoadSummaryRecord {
             ...(stoppedBy.result.name !== undefined ? { name: stoppedBy.result.name } : {}),
             metric: stoppedBy.result.bound.metric,
             bound: stoppedBy.result.bound.text,
+            comparison: stoppedBy.result.bound.comparison,
+            figure: stoppedBy.result.bound.figure,
             failingMs: stoppedBy.failingMs,
           },
         }

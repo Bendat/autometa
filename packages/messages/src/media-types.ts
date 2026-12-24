@@ -269,6 +269,10 @@ export interface LoadThresholdOutcome {
   readonly metric: string;
   /** The bound as written: `"< 300ms"`, `"< 1%"`. */
   readonly bound: string;
+  /** How `measured` is compared with `figure`. */
+  readonly comparison: "<" | "<=" | ">" | ">=" | "=";
+  /** The bound's figure in the metric's unit, as `measured` is: `300` for `"< 300ms"`, `0.01` for `"< 1%"`. */
+  readonly figure: number;
   /** Absent when nothing was measured. */
   readonly measured?: number;
   readonly passed: boolean;
