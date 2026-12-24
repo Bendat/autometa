@@ -122,7 +122,7 @@ Given("the order is named", ({ unique }) => {
     const [, firstId, secondId, firstInt, secondInt] = (named as string).split(" ");
     expect(secondId).toBe(firstId);
     expect(secondInt).toBe(firstInt);
-    expect(firstId).toMatch(new RegExp(`^${id}-0-[0-9a-z]{5}-[0-9a-z]+$`, "u"));
+    expect(firstId).toMatch(new RegExp(`^${id}-0-[0-9a-z]{9}-[0-9a-z]+$`, "u"));
   }, 60_000);
 
   it("is a new run id for each run", async () => {
@@ -169,7 +169,7 @@ Given("the order is named", ({ unique }) => {
     // An id a worker made carries the run's id and the worker's number.
     for (const line of trace().filter((entry) => entry.startsWith("named "))) {
       const [, id] = line.split(" ");
-      expect(id).toMatch(new RegExp(`^${stream}-[1-4]-[0-9a-z]{5}-[0-9a-z]+$`, "u"));
+      expect(id).toMatch(new RegExp(`^${stream}-[1-4]-[0-9a-z]{9}-[0-9a-z]+$`, "u"));
     }
   }, 120_000);
 
