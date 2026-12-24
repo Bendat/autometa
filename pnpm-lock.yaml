@@ -806,6 +806,9 @@ importers:
 
   packages/cli:
     dependencies:
+      '@autometa/assertions':
+        specifier: workspace:*
+        version: link:../assertions
       '@autometa/config':
         specifier: workspace:*
         version: link:../config
