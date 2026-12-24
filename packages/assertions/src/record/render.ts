@@ -1,6 +1,9 @@
 /**
  * Turns the values of an assertion into what a record may hold. Every string is redacted as it is read, before anything
  * is cut: a secret cut in half would no longer be found.
+ *
+ * Recording must not change what is under test, so no getter is called: properties are read by their descriptors, and an
+ * accessor is named as `inspect` names it.
  */
 import { inspect } from "node:util";
 
@@ -41,12 +44,105 @@ interface Walk {
 
 const note = (walk: Walk, text: string): unknown => (walk.json ? text : new Bare(text));
 
+/** The descriptor of `key` on `object` or what it inherits from. */
+function descriptorOf(object: object, key: PropertyKey): PropertyDescriptor | undefined {
+  for (let at: object | null = object; at !== null; at = Object.getPrototypeOf(at) as object | null) {
+    const found = Object.getOwnPropertyDescriptor(at, key);
+    if (found !== undefined) {
+      return found;
+    }
+  }
+  return undefined;
+}
+
+/** A data property's value; `undefined` for an accessor, which is not called. */
+const dataOf = (object: object, key: PropertyKey): unknown => descriptorOf(object, key)?.value;
+
+/** What a row shows of one property. */
+function property(descriptor: PropertyDescriptor | undefined, walk: Walk, depth: number): unknown {
+  if (descriptor?.get !== undefined) {
+    return note(walk, descriptor.set !== undefined ? "[Getter/Setter]" : "[Getter]");
+  }
+  if (descriptor?.set !== undefined) {
+    return note(walk, "[Setter]");
+  }
+  return safe(descriptor?.value, walk, depth);
+}
+
+/** The first members of a `Map` or `Set`, by the built-in iterator, and how many it holds. */
+function firstOf(value: Map<unknown, unknown> | Set<unknown>): { readonly first: unknown[]; readonly total: number } {
+  const prototype = value instanceof Map ? Map.prototype : Set.prototype;
+  const total = Object.getOwnPropertyDescriptor(prototype, "size")?.get?.call(value) as number;
+  const first: unknown[] = [];
+  const members = value instanceof Map ? Map.prototype.entries.call(value) : Set.prototype.values.call(value);
+  for (const member of members) {
+    if (first.length === MAX_MEMBERS) {
+      break;
+    }
+    first.push(member);
+  }
+  return { first, total };
+}
+
+/** The members of an array or a `Set`, as a list that says how many it left out. */
+function listed(value: readonly unknown[] | Set<unknown>, walk: Walk, depth: number): unknown[] {
+  let members: unknown[];
+  let total: number;
+  if (value instanceof Set) {
+    const held = firstOf(value);
+    total = held.total;
+    members = held.first.map((member) => safe(member, walk, depth + 1));
+  } else {
+    total = value.length;
+    members = Array.from({ length: Math.min(total, MAX_MEMBERS) }, (_, index) =>
+      property(Object.getOwnPropertyDescriptor(value, index), walk, depth + 1)
+    );
+  }
+  if (total > MAX_MEMBERS) {
+    members.push(note(walk, `... ${total - MAX_MEMBERS} more`));
+  }
+  return members;
+}
+
+/** The named members of an object: at most {@link MAX_MEMBERS}, chosen before any of them is read. */
+function named(value: object, walk: Walk, depth: number): Record<string, unknown> {
+  let keys: unknown[];
+  let total: number;
+  let read: (key: unknown, index: number) => unknown;
+  const ofKey = (key: unknown): unknown => property(descriptorOf(value, key as PropertyKey), walk, depth + 1);
+  if (value instanceof Error) {
+    keys = ["name", "message"];
+    total = keys.length;
+    read = ofKey;
+  } else if (value instanceof Map || dataOf(value, Symbol.toStringTag) === "Headers") {
+    const held = value instanceof Map ? firstOf(value) : undefined;
+    const pairs = (held?.first ?? [...(value as Iterable<unknown>)]) as [unknown, unknown][];
+    total = held?.total ?? pairs.length;
+    keys = pairs.slice(0, MAX_MEMBERS).map(([key]) => key);
+    read = (_key, index) => safe(pairs[index]?.[1], walk, depth + 1);
+  } else {
+    const all = Object.keys(value);
+    total = all.length;
+    keys = all.slice(0, MAX_MEMBERS);
+    read = ofKey;
+  }
+  const out: Record<string, unknown> = {};
+  keys.forEach((key, index) => {
+    const name = redactText(String(key));
+    out[name] = CREDENTIAL_KEY.test(name) ? MASKED : read(key, index);
+  });
+  if (total > MAX_MEMBERS) {
+    out["..."] = note(walk, `${total - MAX_MEMBERS} more`);
+  }
+  return out;
+}
+
 function safe(value: unknown, walk: Walk, depth: number): unknown {
   if (typeof value === "string") {
     return redactText(value);
   }
   if (typeof value === "function") {
-    return note(walk, `[Function ${value.name || "anonymous"}]`);
+    return note(walk, `[Function ${(dataOf(value, "name") as string | undefined) || "anonymous"}]`);
   }
   if (typeof value === "undefined") {
     return note(walk, "undefined");
@@ -61,12 +157,13 @@ function safe(value: unknown, walk: Walk, depth: number): unknown {
     return value;
   }
   if (value instanceof Date) {
-    return note(walk, Number.isNaN(value.getTime()) ? "Invalid Date" : value.toISOString());
+    const time = Date.prototype.getTime.call(value);
+    return note(walk, Number.isNaN(time) ? "Invalid Date" : new Date(time).toISOString());
   }
   if (value instanceof RegExp) {
     return note(walk, redactText(String(value)));
   }
-  if (typeof (value as { asymmetricMatch?: unknown }).asymmetricMatch === "function") {
+  if (typeof dataOf(value, "asymmetricMatch") === "function") {
     return note(walk, redactText(String(value)));
   }
   if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) {
@@ -81,32 +178,7 @@ function safe(value: unknown, walk: Walk, depth: number): unknown {
   walk.seen.add(value);
   walk.nodes += 1;
   try {
-    if (Array.isArray(value) || value instanceof Set) {
-      const all = [...value];
-      const members = all.slice(0, MAX_MEMBERS).map((member) => safe(member, walk, depth + 1));
-      if (all.length > MAX_MEMBERS) {
-        members.push(note(walk, `... ${all.length - MAX_MEMBERS} more`));
-      }
-      return members;
-    }
-    const isError = value instanceof Error;
-    const pairs: [unknown, unknown][] = isError
-      ? [
-          ["name", value.name],
-          ["message", value.message],
-        ]
-      : value instanceof Map || (value as { [Symbol.toStringTag]?: unknown })[Symbol.toStringTag] === "Headers"
-        ? [...(value as Iterable<[unknown, unknown]>)]
-        : Object.keys(value).map((key) => [key, (value as Record<string, unknown>)[key]]);
-    const out: Record<string, unknown> = {};
-    for (const [key, member] of pairs.slice(0, MAX_MEMBERS)) {
-      const name = redactText(String(key));
-      out[name] = CREDENTIAL_KEY.test(name) ? MASKED : safe(member, walk, depth + 1);
-    }
-    if (pairs.length > MAX_MEMBERS) {
-      out["..."] = note(walk, `${pairs.length - MAX_MEMBERS} more`);
-    }
-    return out;
+    return Array.isArray(value) || value instanceof Set ? listed(value, walk, depth) : named(value, walk, depth);
   } finally {
     walk.seen.delete(value);
   }
@@ -150,7 +222,13 @@ export function expectedText(args: readonly unknown[]): string | undefined {
   try {
     const shown = args
       // A class is named (`toBeInstanceOf(Date)`); a callback says nothing a reader can use.
-      .map((arg) => (typeof arg === "function" ? (/^[A-Z]/.test(arg.name) ? redactText(arg.name) : undefined) : written(arg, Infinity)))
+      .map((arg) => {
+        if (typeof arg !== "function") {
+          return written(arg, Infinity);
+        }
+        const name = String(dataOf(arg, "name") ?? "");
+        return /^[A-Z]/.test(name) ? redactText(name) : undefined;
+      })
       .filter((text): text is string => text !== undefined);
     if (shown.length === 0) {
       return undefined;

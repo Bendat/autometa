@@ -1831,6 +1831,8 @@ A step keeps at most 200 rows. One more row then says how many were left out; fa
 
 **A poll that passed keeps no value of an earlier attempt.** Its last failure is the matcher's sentence without the values, or, for a matcher of your own, only its name; a producer that threw is named by the kind of error.
 
+**No getter is called** to write a record: a property with one reads `[Getter]`, so recording changes nothing in what is under test.
+
 **What is never recorded:** [declared secrets](../technical/environment.md) are masked, and so are the values of `authorization`, `proxy-authorization`, `cookie` and `set-cookie` keys. The assertions of the built-in HTTP body, attribute and header steps, and of their `check` escape, are recorded **without values**, because those steps mask fields by name and the step's error is where the masked comparison is shown.
 
 The field masks of an HTTP client do not reach an assertion you write yourself. Declare a value as a secret when it must not appear in a report.

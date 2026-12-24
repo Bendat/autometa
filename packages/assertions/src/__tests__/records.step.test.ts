@@ -378,3 +378,64 @@ describe("the frames of a failed matcher", () => {
     expect(stack).toContain("records.step.test");
   });
 });
+
+describe("rendering a recorded value", () => {
+  /** An object whose getter counts how often it is read, in an object, an array and a map. */
+  function counting() {
+    let reads = 0;
+    const lazy = {
+      get next() {
+        return ++reads;
+      },
+      set ignored(_value: number) {
+        // nothing to keep
+      },
+    };
+    const list = [0];
+    Object.defineProperty(list, 0, { enumerable: true, get: () => ++reads });
+    return { lazy, list, reads: () => reads };
+  }
+
+  it("never calls a getter, and says there is one", async () => {
+    const { lazy, list, reads } = counting();
+    const subjects = [lazy, list, new Map([["held", lazy]]), new Set([lazy])];
+    const passed = await step(() => {
+      for (const subject of subjects) {
+        ensure(subject).toBe(subject);
+      }
+    });
+    expect(reads()).toBe(0);
+    // A failing matcher reads the getter itself, to print what it received. Recording the failure adds no read to those.
+    expect(() => unrecorded(() => ensure(lazy).toBe(1))).toThrow();
+    const printing = reads();
+    const failed = await step(() => {
+      ensure(lazy).toBe(1);
+    });
+    expect(reads() - printing).toBe(printing);
+    expect(passed.rows[0]?.compared?.actual).toContain("next: [Getter]");
+    expect(passed.rows[0]?.compared?.actual).toContain("ignored: [Setter]");
+    expect(passed.rows[1]?.compared?.actual).toContain("[Getter]");
+    expect(JSON.stringify(failed.rows[0]?.failure?.actual)).toContain("[Getter]");
+  });
+
+  it("reads no member past the hundred it shows", async () => {
+    const asked = new Map<string | symbol, number>();
+    const wide: Record<string, unknown> = {};
+    for (let index = 0; index < 101; index += 1) {
+      wide[`k${index}`] = index;
+    }
+    const last = new Proxy(wide, {
+      getOwnPropertyDescriptor(target, key) {
+        asked.set(key, (asked.get(key) ?? 0) + 1);
+        return Reflect.getOwnPropertyDescriptor(target, key);
+      },
+    });
+    const { rows } = await step(() => {
+      ensure(last).toBe(last);
+    });
+    expect(rows[0]?.compared?.actual).toBeDefined();
+    // Listing the keys asks each whether it is listed. A shown one is asked once more for its value; the one past the
+    // hundred is not, so it is asked half as often.
+    expect(asked.get("k100")).toBe((asked.get("k0") as number) / 2);
+  });
+});
