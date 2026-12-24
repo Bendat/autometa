@@ -19,6 +19,7 @@ import {
   flaggedScenarios,
   gateOf,
   type GateRow,
+  groupNamesOf,
   iterationBreakdown,
   leadOf,
   loadSummaryOf,
@@ -933,6 +934,8 @@ interface Listing {
   filter: Filter;
   /** A group or module the list is narrowed to (D-209's picker), by id. */
   node?: string | undefined;
+  /** A load group the list is narrowed to (D-220), by name. */
+  group?: string | undefined;
   query: string;
   limit: number;
 }
@@ -966,6 +969,7 @@ function Scenarios({
     .map((entry) => ({ entry, id: scenarioIdOf(entry) }))
     .sort((a, b) => Number(flagged.has(b.id)) - Number(flagged.has(a.id)) || worse(a.id, b.id))
     .filter(({ id }) => listing.filter === "all" || flagged.has(id))
+    .filter(({ entry }) => listing.group === undefined || entry.group === listing.group)
     .filter(
       ({ entry }) =>
         listing.node === undefined || (entry.uri !== undefined && within(nodeOfFile(run.value ?? {}, entry.uri), listing.node))
@@ -980,11 +984,28 @@ function Scenarios({
   const grouped = hasGroups.value && record.scenarios.some((entry) => entry.uri !== undefined);
   const nodeChoices = grouped ? nodeOptions(nodes) : [];
   const picked = listing.node === undefined ? undefined : pickedText(nodeChoices, listing.node);
+  const loadGroups = groupNamesOf(record);
+  const narrow = (group: string | undefined): void => change({ group, limit: PAGE, scenario: undefined, step: undefined });
+  // A load group alone leaves nothing to show: no search or picker to blame, and no words of the reader's to quote.
+  const emptyGroup = query || picked !== undefined ? undefined : listing.group;
+  const tools = large || flagged.size > 0 || grouped;
   return (
     <section id="ld-mix" class="sheet ld-sec" aria-label="Scenarios">
       <Disclosure title="Scenarios" summary={summary} open={listing.open} onToggle={(open) => change({ open })}>
-        {(large || flagged.size > 0 || grouped) && (
+        {(tools || loadGroups.length > 0) && (
           <div class="ld-tools">
+            {loadGroups.length > 0 && (
+              <div class="seg" role="group" aria-label="Which group">
+                <button aria-pressed={listing.group === undefined} onClick={() => narrow(undefined)}>
+                  All
+                </button>
+                {loadGroups.map((name) => (
+                  <button key={name} aria-pressed={listing.group === name} onClick={() => narrow(name)}>
+                    {name}
+                  </button>
+                ))}
+              </div>
+            )}
             {large && (
               <label class="field sm">
                 <span class="sr">Find a scenario, step or operation</span>
@@ -1015,14 +1036,16 @@ function Scenarios({
                 onPick={(node) => change({ node: node || undefined, limit: PAGE, scenario: undefined, step: undefined })}
               />
             )}
-            <div class="seg" role="group" aria-label="Which scenarios">
-              <button aria-pressed={listing.filter === "attention"} onClick={() => pick("attention")}>
-                Needs attention · {flagged.size}
-              </button>
-              <button aria-pressed={listing.filter === "all"} onClick={() => pick("all")}>
-                All · {total}
-              </button>
-            </div>
+            {tools && (
+              <div class="seg" role="group" aria-label="Which scenarios">
+                <button aria-pressed={listing.filter === "attention"} onClick={() => pick("attention")}>
+                  Needs attention · {flagged.size}
+                </button>
+                <button aria-pressed={listing.filter === "all"} onClick={() => pick("all")}>
+                  All · {total}
+                </button>
+              </div>
+            )}
             <span class="note" aria-live="polite">
               Showing {shown.length} of {list.length}
               {query ? " matching" : ""}
@@ -1093,7 +1116,17 @@ function Scenarios({
             );
           })}
         </ul>
-        {list.length === 0 && (
+        {list.length === 0 && emptyGroup !== undefined && (
+          <p class="muted">
+            {listing.filter === "attention" ? `No flagged scenario in ${emptyGroup}.` : `No scenario of ${emptyGroup} was measured.`}{" "}
+            {listing.filter === "attention" && (
+              <button class="btn" onClick={() => pick("all")}>
+                Show all scenarios
+              </button>
+            )}
+          </p>
+        )}
+        {list.length === 0 && emptyGroup === undefined && (
           <p class="muted">
             {listing.filter === "attention" ? "No flagged scenario" : "No scenario, step or operation"} matches “
             {listing.query}”.{" "}
@@ -1242,11 +1275,13 @@ function Panel({ record }: { record: LoadSummaryRecord }) {
   const [selected, setSelected] = useState(0);
   const lead = failed[Math.min(selected, failed.length - 1)];
   const showFlagged = (): void => {
-    change({ open: true, filter: "attention", node: undefined, scenario: undefined, step: undefined, query: "", limit: PAGE });
+    const narrowings = { node: undefined, group: undefined };
+    change({ open: true, filter: "attention", ...narrowings, scenario: undefined, step: undefined, query: "", limit: PAGE });
     scrollTo("ld-mix");
   };
   const jump = (place: Place): void => {
-    change({ open: true, filter: "all", node: undefined, scenario: place.scenario, step: place.step, query: "", limit: Infinity });
+    const narrowings = { node: undefined, group: undefined };
+    change({ open: true, filter: "all", ...narrowings, scenario: place.scenario, step: place.step, query: "", limit: Infinity });
     scrollTo(stepId(record, place));
   };
   return (

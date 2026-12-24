@@ -829,3 +829,87 @@ describe("a request threshold's row", () => {
     expect(text(document)).toContain("The step's wall time, mean");
   });
 });
+
+describe("a load with groups (PF52)", () => {
+  const grouped = (): LoadSummaryRecord => {
+    const base = cafeLoad({
+      thresholds: [
+        { target: "scenario", name: "Order a coffee", metric: "p99", bound: "< 1.8s", comparison: "<", figure: 1800, measured: 2090, passed: false },
+        { target: "scenario", name: "Read the menu", metric: "p95", bound: "< 1s", comparison: "<", figure: 1000, measured: 114, passed: true },
+      ],
+    });
+    const [order, menu] = base.scenarios;
+    const feed = { kind: "open" as const, maxVus: 50, stages: [{ durationMs: 60_000, from: 20, to: 20 }] };
+    return {
+      ...base,
+      model: feed,
+      scenarios: [
+        { ...must(order), group: "feed", share: 1 },
+        { ...must(menu), group: "search", share: 1 },
+      ],
+      groups: [
+        { name: "feed", model: feed, startMs: 0, endMs: 60_000, scenarios: ["Order a coffee"], iterations: 100 },
+        { name: "search", model: { kind: "closed", vus: 5, durationMs: 60_000 }, startMs: 0, endMs: 60_000, scenarios: ["Read the menu"], iterations: 100 },
+      ],
+    };
+  };
+  const groupButtons = (document: ReportDocument): HTMLElement[] => all(document, '.seg[aria-label="Which group"] button');
+  const pressGroup = async (document: ReportDocument, name: string): Promise<void> => {
+    groupButtons(document)
+      .find((button) => button.textContent === name)
+      ?.click();
+    await tick();
+  };
+
+  it("filters the scenarios to a group, or shows all of them", async () => {
+    const document = await open(grouped());
+    await press(document, /^Scenarios/);
+    await press(document, /^All · 2/);
+    expect(groupButtons(document).map((button) => button.textContent)).toEqual(["All", "feed", "search"]);
+    expect(scenarioRows(document)).toHaveLength(2);
+    await pressGroup(document, "search");
+    expect(scenarioRows(document)).toEqual(["Read the menu"]);
+    expect(groupButtons(document).map((button) => button.getAttribute("aria-pressed"))).toEqual(["false", "false", "true"]);
+    await pressGroup(document, "feed");
+    expect(scenarioRows(document)).toEqual(["Order a coffee"]);
+    await pressGroup(document, "All");
+    expect(scenarioRows(document)).toHaveLength(2);
+  });
+
+  it("says a group has nothing flagged, and lifts the narrowing to what needs attention", async () => {
+    const record = grouped();
+    const document = await open({ ...record, scenarios: record.scenarios.map((each) => ({ ...each, errors: 0 })) });
+    await press(document, /^Scenarios/);
+    await pressGroup(document, "search");
+    expect(scenarioRows(document)).toEqual([]);
+    expect(section(document, "Scenarios")?.textContent).toContain("No flagged scenario in search.");
+    await press(document, "Show all scenarios");
+    expect(scenarioRows(document)).toEqual(["Read the menu"]);
+  });
+
+  it("opens a place its evidence names whatever group the list was narrowed to", async () => {
+    const document = await open(grouped());
+    await press(document, /^Scenarios/);
+    await press(document, /^All · 2/);
+    await pressGroup(document, "search");
+    await press(document, "Open the scenario");
+    expect(scenarioRows(document)).toHaveLength(2);
+  });
+
+  it("names the group in a scenario threshold's path", () => {
+    const gate = gateOf(grouped());
+    expect(gate.failed.map((row) => row.path)).toEqual(["Scenario in feed · from when the iteration was due"]);
+    expect(gate.held.map((row) => row.path)).toEqual(["Scenario in search · from when the iteration was due"]);
+  });
+
+  it("offers no switch, and names no group, for one group or none", async () => {
+    const record = grouped();
+    const one = { ...record, groups: [must(record.groups?.[0])] };
+    expect(gateOf(one).failed[0]?.path).toBe("Scenario · from when the iteration was due");
+    for (const each of [one, cafeLoad()]) {
+      const document = await open(each);
+      await press(document, /^Scenarios/);
+      expect(groupButtons(document)).toEqual([]);
+    }
+  });
+});

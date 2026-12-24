@@ -653,6 +653,16 @@ function placeOf(record: LoadSummaryRecord, outcome: LoadThresholdOutcome): Plac
   return step ? stepPlace(step) : undefined;
 }
 
+/** The groups of a load with two or more (D-220), by name: what the scenarios narrow to and a threshold's path names. */
+export const groupNamesOf = (record: LoadSummaryRecord): string[] =>
+  record.groups && record.groups.length > 1 ? record.groups.map((group) => group.name) : [];
+
+/** What a threshold bounds, in a path: `Scenario in search` for a scenario of a load with groups. */
+function levelOf(record: LoadSummaryRecord, outcome: LoadThresholdOutcome): string {
+  const group = outcome.target === "scenario" && groupNamesOf(record).length > 0 ? entryNamed(record, outcome)?.group : undefined;
+  return group === undefined ? LEVEL_WORD[outcome.target] : `${LEVEL_WORD[outcome.target]} in ${group}`;
+}
+
 function gateRow(record: LoadSummaryRecord, outcome: LoadThresholdOutcome): GateRow {
   const step =
     outcome.target === "step"
@@ -673,7 +683,7 @@ function gateRow(record: LoadSummaryRecord, outcome: LoadThresholdOutcome): Gate
     mono: outcome.target === "operation",
     path: step
       ? `${LEVEL_WORD.step} in ${step.scenario} · ${MEASURES.step}`
-      : `${LEVEL_WORD[outcome.target]} · ${MEASURES[outcome.target]}`,
+      : `${levelOf(record, outcome)} · ${MEASURES[outcome.target]}`,
     against: `against ${outcome.bound}`,
     ...(outcome.passed ? {} : { over: overText(outcome) }),
     place: placeOf(record, outcome),
