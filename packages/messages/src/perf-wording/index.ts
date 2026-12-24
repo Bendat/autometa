@@ -435,9 +435,8 @@ const teardownParts = (failure: LoadTeardownFailure): string[] => {
   if (failure.count === 0) {
     return [what, "the smoke pass only"];
   }
-  // What the whole run does once has no workers or users to count. A hook says it by its name alone, which is all the
-  // record holds: an `AfterRun` hook with a name of its own reads as any other hook does.
-  if (failure.kind === "fixture" ? failure.scope === "run" : failure.name === "AfterRun") {
+  // What the whole run does once has no workers or users to count.
+  if (failure.kind === "fixture" ? failure.scope === "run" : failure.hook === "afterRun") {
     return [what];
   }
   const unit = failure.kind === "fixture" && failure.scope === "vu" ? "user" : "worker";

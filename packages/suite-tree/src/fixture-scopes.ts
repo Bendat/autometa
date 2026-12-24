@@ -7,6 +7,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import { redact } from "@autometa/env";
+import type { HookKind } from "@autometa/events";
 
 import {
   SuiteTreeError,
@@ -37,7 +38,13 @@ export interface Teardown {
 }
 
 /** The hook each scope ends in: what a failed cleanup that is no fixture's is said under. */
-const ENDS_IN: Record<Scope, string> = { run: "AfterRun", worker: "AfterAll", vu: "AfterAll", feature: "AfterFeature", scenario: "After" };
+const ENDS_IN: Record<Scope, { readonly name: string; readonly hook: HookKind }> = {
+  run: { name: "AfterRun", hook: "afterRun" },
+  worker: { name: "AfterAll", hook: "afterAll" },
+  vu: { name: "AfterAll", hook: "afterAll" },
+  feature: { name: "AfterFeature", hook: "afterFeature" },
+  scenario: { name: "After", hook: "afterScenario" },
+};
 
 type Instance =
   | { readonly state: "creating" }
@@ -196,7 +203,7 @@ export class ScopeStore {
   private readonly originOf: OriginOf = (fixture, thrown, error) => ({
     ...(fixture !== undefined && this.scope !== "scenario"
       ? { kind: "fixture", name: fixture, scope: this.scope, error: thrown }
-      : { kind: "hook", name: ENDS_IN[this.scope], error }),
+      : { kind: "hook", ...ENDS_IN[this.scope], error }),
     ...(this.virtualUser === undefined ? {} : { virtualUser: this.virtualUser }),
   });
 

@@ -444,13 +444,18 @@ describe("a teardown that failed", () => {
 
   it("names no workers or users for what the whole run does once", () => {
     expect(teardownText({ ...till, scope: "run", count: 1 })).toBe('Teardown failed · fixture "till" (run) · the figures are complete');
-    expect(teardownText({ kind: "hook", name: "AfterRun", error: "gone", count: 1 })).toBe(
-      'Teardown failed · hook "AfterRun" · the figures are complete'
+    expect(teardownText({ kind: "hook", name: "lock up", hook: "afterRun", error: "gone", count: 1 })).toBe(
+      'Teardown failed · hook "lock up" · the figures are complete'
     );
   });
 
+  it("takes a hook's unit from its kind, not from its name", () => {
+    expect(teardownText({ kind: "hook", name: "AfterRun", hook: "afterAll", error: "gone", count: 2 })).toContain("· 2 workers ·");
+    expect(teardownText({ kind: "hook", name: "close the till", hook: "afterFeature", error: "gone", count: 1 })).toContain("· 1 worker ·");
+  });
+
   it("says a hook by its name, counted in workers", () => {
-    expect(teardownText({ kind: "hook", name: "AfterAll", error: "gone", count: 2 })).toBe(
+    expect(teardownText({ kind: "hook", name: "AfterAll", hook: "afterAll", error: "gone", count: 2 })).toBe(
       'Teardown failed · hook "AfterAll" · 2 workers · the figures are complete'
     );
   });

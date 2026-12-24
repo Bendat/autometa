@@ -123,13 +123,12 @@ export function endEpoch(epoch: Epoch): Promise<void> {
 async function endScopes(epoch: Epoch): Promise<void> {
   const failures: unknown[] = [];
   const origins: TeardownOrigin[] = [];
-  const attempt = async (work: () => Promise<void>, hook = "AfterAll", level?: "run" | "worker"): Promise<void> => {
+  const attempt = async (work: () => Promise<void>, hook: "afterAll" | "afterRun" = "afterAll", name?: string): Promise<void> => {
     try {
       await work();
     } catch (error) {
       failures.push(error);
-      const found = teardownFailuresOf(error, hook);
-      origins.push(...(level === "run" ? found.map((origin) => (origin.kind === "hook" ? { ...origin, run: true as const } : origin)) : found));
+      origins.push(...teardownFailuresOf(error, hook, name));
     }
   };
   // A virtual user is narrower than the worker: its fixtures end first, while what AfterAll takes down is still there.
@@ -140,13 +139,13 @@ async function endScopes(epoch: Epoch): Promise<void> {
   // Sorted here, not taken in the order the features reported them: that is the order the features finished in.
   const hooks = [...epoch.after.values()].sort(teardownOrder);
   for (const level of ["worker", "run"] as const) {
-    const phrase = level === "run" ? "AfterRun" : "AfterAll";
+    const kind = level === "run" ? "afterRun" : "afterAll";
     for (const hook of hooks.filter((entry) => entry.level === level)) {
-      await attempt(hook.run, hook.name ?? phrase, level);
+      await attempt(hook.run, kind, hook.name);
     }
     // The teardowns and cleanups of this scope run outside every hook the runner knows of, so they get a hook's scope here:
     // an assertion one of them forgets to await fails the end of the run, and does not surface later as an unhandled rejection.
-    await attempt(() => runHookScope(() => redacting(() => epoch[level].end())), phrase, level);
+    await attempt(() => runHookScope(() => redacting(() => epoch[level].end())), kind);
   }
   if (failures.length === 1) {
     throw withTeardownOrigins(failures[0], origins);

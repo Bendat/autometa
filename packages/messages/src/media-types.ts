@@ -9,6 +9,8 @@
  * Each record carries `version`, and a reader must ignore fields it does not know. A new
  * *version* is only needed when a field changes meaning; adding an optional field is not one.
  */
+import type { HookDescriptor } from "@autometa/events";
+
 import type { ScenarioView } from "./view/types.js";
 
 export const AUTOMETA_MEDIA_TYPE_PREFIX = "application/vnd.autometa.";
@@ -339,8 +341,11 @@ export type LoadTeardownFailure = (
   | ((
       /** A fixture's cleanup, by the fixture's name. `vu` counts in virtual users, `run` once, the others in processes. */
       | { readonly kind: "fixture"; readonly name: string; readonly scope: "run" | "worker" | "vu" | "feature" }
-      /** A hook that runs when a feature, a rule, the worker or the run ends, by its name: `AfterRun` once, else by process. */
-      | { readonly kind: "hook"; readonly name: string }
+      /**
+       * A hook that runs when a feature, a rule, the worker or the run ends, by its name (`AfterAll`) and its kind: an
+       * `afterRun` hook counts once, the others in processes.
+       */
+      | { readonly kind: "hook"; readonly name: string; readonly hook: HookDescriptor["kind"] }
     ) & {
       /** The untimed smoke pass failed this way too. `count` leaves it out, so it is 0 when only the smoke pass failed. */
       readonly smokePass?: true;

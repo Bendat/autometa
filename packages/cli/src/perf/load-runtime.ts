@@ -14,7 +14,7 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 
-import type { ScenarioOutcome } from "@autometa/events";
+import type { HookKind, ScenarioOutcome } from "@autometa/events";
 import type { ExecutorRuntime, HookHandler, SuiteFn, TestFn } from "@autometa/executor";
 import { runAsVirtualUser, teardownFailuresOf, type TeardownOrigin } from "@autometa/suite-tree/internal";
 
@@ -263,7 +263,7 @@ export function createLoadRuntime(): LoadRuntime {
   };
 
   /** Runs a tear-down hook; what it failed at goes to `failed`, under `hook` when the error does not say. */
-  const attempt = async (run: HookHandler, hook: string, failed: TeardownOrigin[]): Promise<void> => {
+  const attempt = async (run: HookHandler, hook: HookKind, failed: TeardownOrigin[]): Promise<void> => {
     try {
       await run();
     } catch (error) {
@@ -279,7 +279,7 @@ export function createLoadRuntime(): LoadRuntime {
     const { kind } = (node.heading.metadata ?? {}) as { kind?: unknown };
     for (const hook of [...node.afterAll].reverse()) {
       // eslint-disable-next-line no-await-in-loop
-      await attempt(hook, kind === "rule" ? "AfterRule" : "AfterFeature", failed);
+      await attempt(hook, kind === "rule" ? "afterRule" : "afterFeature", failed);
     }
   };
 
@@ -293,7 +293,7 @@ export function createLoadRuntime(): LoadRuntime {
       await tearDownSuite(root, failed);
       for (const hook of afterWorker) {
         // eslint-disable-next-line no-await-in-loop
-        await attempt(hook, "AfterAll", failed);
+        await attempt(hook, "afterAll", failed);
       }
       return processTeardownFailures(failed);
     },

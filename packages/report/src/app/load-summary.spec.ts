@@ -425,7 +425,7 @@ describe("tones (D-218 L1)", () => {
   });
 
   it("is red when only the tear-down failed, since the run exits non-zero for it (PF15)", () => {
-    const teardownFailures = [{ kind: "hook", name: "AfterAll", error: "gone", count: 1 }] as const;
+    const teardownFailures = [{ kind: "hook", name: "AfterAll", hook: "afterAll", error: "gone", count: 1 }] as const;
     const holding = cafeLoad({ teardownFailures, thresholds: cafeLoad().thresholds.filter((each) => each.passed) });
     expect(verdictOf(holding)).toMatchObject({ tone: "fail", label: "Failed" });
     expect(verdictOf(holding).headline).toMatch(/thresholds? held, but teardown failed\.$/u);

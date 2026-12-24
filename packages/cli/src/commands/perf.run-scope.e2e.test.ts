@@ -233,18 +233,19 @@ export default defineConfig({
     expect((await perf({ workers })).exitCode).toBe(1);
     expect(record().iterations).toBe(12);
     expect(record().teardownFailures).toStrictEqual([
-      { kind: "hook", name: "AfterRun", error: expect.stringContaining("the lights stayed on"), count: 1 },
+      { kind: "hook", name: "AfterRun", hook: "afterRun", error: expect.stringContaining("the lights stayed on"), count: 1 },
     ]);
     expect(teardownLines()).toEqual([`Teardown failed · hook "AfterRun" · the figures are complete`]);
     expect(noted("shift-closed")).toHaveLength(1);
   });
 
-  it("counts a named AfterRun hook once, with no smoke pass", { timeout: 120_000 }, async () => {
+  it("says a named AfterRun hook is the run's, with no smoke pass and no workers", { timeout: 120_000 }, async () => {
     project({ afterRun: `throw new Error("the lights stayed on");`, afterRunOptions: `{ name: "lock up" }, ` });
     expect((await perf({ workers: 2 })).exitCode).toBe(1);
     expect(record().teardownFailures).toStrictEqual([
-      { kind: "hook", name: "lock up", error: expect.stringContaining("the lights stayed on"), count: 1 },
+      { kind: "hook", name: "lock up", hook: "afterRun", error: expect.stringContaining("the lights stayed on"), count: 1 },
     ]);
+    expect(teardownLines()).toEqual([`Teardown failed · hook "lock up" · the figures are complete`]);
   });
 
   it.each([1, 2])("refuses a run fixture that is not data, with %i worker(s)", { timeout: 120_000 }, async (workers) => {

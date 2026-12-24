@@ -65,7 +65,7 @@ describe("teardownFailuresOf", () => {
     );
     await iterate("1", root);
     await iterate("2", root);
-    expect(teardownFailuresOf(await ended(), "AfterAll")).toEqual([
+    expect(teardownFailuresOf(await ended(), "afterAll")).toEqual([
       { kind: "fixture", name: "session", scope: "vu", error: 'cleanup "sign out" failed: busy', virtualUser: "1" },
       { kind: "fixture", name: "session", scope: "vu", error: 'cleanup "sign out" failed: busy', virtualUser: "2" },
       { kind: "fixture", name: "till", scope: "worker", error: 'cleanup "lock it" failed: the till is stuck' },
@@ -86,7 +86,7 @@ describe("teardownFailuresOf", () => {
       ["session"]
     );
     await iterate("1", root);
-    expect(teardownFailuresOf(await ended(), "AfterAll")).toHaveLength(1);
+    expect(teardownFailuresOf(await ended(), "afterAll")).toHaveLength(1);
   });
 
   it("names an AfterAll hook, by its own name when it has one", async () => {
@@ -94,23 +94,23 @@ describe("teardownFailuresOf", () => {
     root.AfterAll(fail("the board would not wipe"));
     root.AfterAll({ name: "close the till" }, fail("the till is stuck"));
     await run(root);
-    expect(teardownFailuresOf(await ended(), "AfterAll")).toEqual(
+    expect(teardownFailuresOf(await ended(), "afterAll")).toEqual(
       expect.arrayContaining([
-        { kind: "hook", name: "AfterAll", error: "the board would not wipe" },
-        { kind: "hook", name: "close the till", error: "the till is stuck" },
+        { kind: "hook", name: "AfterAll", error: "the board would not wipe", hook: "afterAll" },
+        { kind: "hook", name: "close the till", error: "the till is stuck", hook: "afterAll" },
       ])
     );
   });
 
-  it("marks what an AfterRun hook failed at as the run's", async () => {
+  it("says which kind of hook failed, whatever its name", async () => {
     const root = cafe(() => ({}), []);
     root.AfterRun(fail("the lights stayed on"));
     root.AfterRun({ name: "lock up" }, fail("the door is open"));
     await run(root);
-    expect(teardownFailuresOf(await ended(), "AfterAll")).toEqual(
+    expect(teardownFailuresOf(await ended(), "afterAll")).toEqual(
       expect.arrayContaining([
-        { kind: "hook", name: "AfterRun", error: "the lights stayed on", run: true },
-        { kind: "hook", name: "lock up", error: "the door is open", run: true },
+        { kind: "hook", name: "AfterRun", error: "the lights stayed on", hook: "afterRun" },
+        { kind: "hook", name: "lock up", error: "the door is open", hook: "afterRun" },
       ])
     );
   });
@@ -125,17 +125,17 @@ describe("teardownFailuresOf", () => {
     );
     const failures = await run(root);
     expect(failures.join("\n")).toContain('cleanup "fixture "menu"" failed');
-    expect(teardownFailuresOf(await ended(), "AfterAll")).toEqual([
+    expect(teardownFailuresOf(await ended(), "afterAll")).toEqual([
       { kind: "fixture", name: "oven", scope: "run", error: 'cleanup "cool" failed: too hot' },
     ]);
   });
 
   it("says an error it knows nothing of under the hook it was asked for", () => {
-    expect(teardownFailuresOf(new Error("gone"), "AfterFeature")).toEqual([{ kind: "hook", name: "AfterFeature", error: "gone" }]);
-    expect(teardownFailuresOf("gone", "AfterRule")).toEqual([{ kind: "hook", name: "AfterRule", error: "gone" }]);
+    expect(teardownFailuresOf(new Error("gone"), "afterFeature")).toEqual([{ kind: "hook", name: "AfterFeature", hook: "afterFeature", error: "gone" }]);
+    expect(teardownFailuresOf("gone", "afterRule")).toEqual([{ kind: "hook", name: "AfterRule", hook: "afterRule", error: "gone" }]);
     // What a host combined is taken apart again.
     const combined = Object.assign(new Error("2 things failed"), { cause: [new Error("one"), new Error("two")] });
-    expect(teardownFailuresOf(combined, "AfterAll")).toEqual([{ kind: "hook", name: "AfterAll", error: "2 things failed" }]);
+    expect(teardownFailuresOf(combined, "afterAll")).toEqual([{ kind: "hook", name: "AfterAll", hook: "afterAll", error: "2 things failed" }]);
   });
 
   it("keeps what it knows when a secret is masked in the error", async () => {
@@ -145,7 +145,7 @@ describe("teardownFailuresOf", () => {
       ["session"]
     );
     await iterate("1", root);
-    const [failure] = teardownFailuresOf(await ended(), "AfterAll");
+    const [failure] = teardownFailuresOf(await ended(), "afterAll");
     expect(failure).toMatchObject({ kind: "fixture", name: "session", scope: "vu" });
     expect(failure?.error).not.toContain("maya-till-token-77310");
   });

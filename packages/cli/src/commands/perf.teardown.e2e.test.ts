@@ -259,6 +259,7 @@ export default defineConfig({
       {
         kind: "hook",
         name: "AfterAll",
+        hook: "afterAll",
         error: expect.stringContaining("the till would not close"),
         count: workers,
         ...(workers === 1 ? {} : { smokePass: true }),

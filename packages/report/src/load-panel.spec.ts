@@ -560,7 +560,7 @@ describe("a large mix, and a stopped load", () => {
         workers: 2,
         teardownFailures: [
           { kind: "fixture", name: "session", scope: "vu", error: 'cleanup "sign out" failed: Received: 500', count: 200 },
-          { kind: "hook", name: "AfterAll", error: "the till is stuck", count: 2, smokePass: true },
+          { kind: "hook", name: "AfterAll", hook: "afterAll", error: "the till is stuck", count: 2, smokePass: true },
           { kind: "fixture", name: "oven", scope: "run", error: "too hot", count: 0, smokePass: true },
           { kind: "worker", worker: 2, error: "AM3608: Worker 2 of the load ended while it tore down.", count: 1 },
         ],
@@ -585,7 +585,7 @@ describe("a large mix, and a stopped load", () => {
         workers: 2,
         stopped: true,
         stoppedBy: { worker: 2, error: "AM3608: Worker 2 of the load ended before its share was done (exit code 3)." },
-        teardownFailures: [{ kind: "hook", name: "AfterAll", error: "the till is stuck", count: 1 }],
+        teardownFailures: [{ kind: "hook", name: "AfterAll", hook: "afterAll", error: "the till is stuck", count: 1 }],
       })
     );
     const card = section(document, "Teardown failed");

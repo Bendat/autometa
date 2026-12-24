@@ -1,3 +1,5 @@
+import { HookKind } from "@autometa/events";
+
 import {
   ACTIVITY_MEDIA_TYPE,
   ASSERTION_MEDIA_TYPE,
@@ -495,10 +497,11 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
           },
           {
             type: "object",
-            required: ["kind", "name", "error", "count"],
+            required: ["kind", "name", "hook", "error", "count"],
             properties: {
               kind: { const: "hook" },
               name: { type: "string" },
+              hook: { enum: Object.values(HookKind) },
               error: { type: "string" },
               count: { type: "integer", minimum: 0 },
               smokePass: { const: true },

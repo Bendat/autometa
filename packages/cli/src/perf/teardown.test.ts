@@ -5,7 +5,7 @@ import { mergeTeardownFailures, TEARDOWN_ERRORS_KEPT, teardownFailuresOfLoad } f
 
 const session = (error: string, count = 1): LoadTeardownFailure => ({ kind: "fixture", name: "session", scope: "vu", error, count });
 const till = (error: string): LoadTeardownFailure => ({ kind: "fixture", name: "session", scope: "worker", error, count: 1 });
-const hook: LoadTeardownFailure = { kind: "hook", name: "AfterAll", error: "gone", count: 1 };
+const hook: LoadTeardownFailure = { kind: "hook", name: "AfterAll", hook: "afterAll", error: "gone", count: 1 };
 const smokeOnly = (error: string): LoadTeardownFailure => ({ ...session(error, 0), smokePass: true });
 const died = (worker: number): LoadTeardownFailure => ({ kind: "worker", worker, error: "ended", count: 1 });
 
