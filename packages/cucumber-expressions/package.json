@@ -46,6 +46,7 @@
     "node": ">=22.19.0"
   },
   "dependencies": {
+    "@autometa/errors": "workspace:*",
     "@cucumber/cucumber-expressions": "^16.1.2"
   },
   "devDependencies": {

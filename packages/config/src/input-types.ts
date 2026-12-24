@@ -610,8 +610,23 @@ export interface ReportInput {
   panels?: string[] | undefined;
 }
 
+/** `reporting.ciGroups`: a CI provider's log groups, `auto` to read the environment, or `off`. */
+export type CiGroupsInput = "auto" | "off" | "github" | "gitlab" | "azure";
+
 /** The `reporting` block. */
 export interface ReportingInput {
+  /**
+   * Whether `autometa run --standalone` folds each passed scenario's output into a CI log group, leaving a failed one
+   * open. `auto` (the default) picks GitHub Actions, GitLab or Azure Pipelines from the environment; `off` writes the
+   * plain report; `"github"`, `"gitlab"` or `"azure"` uses that provider's syntax wherever the run is. `--ci-groups` wins
+   * over it.
+   *
+   * @example
+   * reporting: { ciGroups: "off" }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#reportingcigroups
+   */
+  ciGroups?: CiGroupsInput | undefined;
   /**
    * What the terminal prints as a run goes (the standalone runtime's report). `logs` is which entries a step wrote
    * with `log(...)` a scenario that passed shows: `auto` (the default) shows the console's and the `warn` and `error`

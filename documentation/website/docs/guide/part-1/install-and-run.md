@@ -26,27 +26,27 @@ Make a folder for the project, run `pnpm init` (or the equivalent for your packa
 }
 ```
 
-A project installs one Autometa package, `@autometa/autometa`, and TypeScript. You import everything you write steps with from that package, and the `autometa` command comes with it.
+A project installs one Autometa package, `@autometa/autometa`, TypeScript, and Node's types, which the café's own server file needs. You import everything you write steps with from that package, and the `autometa` command comes with it.
 
 <Tabs groupId="package-manager">
 <TabItem value="pnpm" label="pnpm" default>
 
 ```bash
-pnpm add --save-dev @autometa/autometa typescript
+pnpm add --save-dev @autometa/autometa typescript @types/node
 ```
 
 </TabItem>
 <TabItem value="npm" label="npm">
 
 ```bash
-npm install --save-dev @autometa/autometa typescript
+npm install --save-dev @autometa/autometa typescript @types/node
 ```
 
 </TabItem>
 <TabItem value="yarn" label="yarn">
 
 ```bash
-yarn add --dev @autometa/autometa typescript
+yarn add --dev @autometa/autometa typescript @types/node
 ```
 
 </TabItem>
@@ -88,7 +88,7 @@ export default defineConfig({
 
 `roots.features` lists the folders that hold `.feature` files. `roots.steps` lists the files that declare steps. A step exists only once its file is loaded, so a new step file has to match a pattern here. `defineConfig` is the only thing you import from a subpath, `@autometa/autometa/config`, in the first half of the guide.
 
-A config with no `runner` runs the built-in runtime, which is what this guide uses from the start, so the key is left out. Chapter 14 adds the other hosts, each with its own `runner`.
+A config with no `runner` runs the built-in runtime, which is what this guide uses from the start, so the key is left out. Chapter 16 adds the other hosts, each with its own `runner`.
 
 ## Make the root
 
@@ -101,13 +101,13 @@ export const root = defineSuite({});
 export const { Given } = root;
 ```
 
-The root is empty. Later chapters give it an environment, parameter types, state and fixtures, and chapter 10 adds groups below it.
+The root is empty. Later chapters give it parameter types, an environment, fixtures, state and matchers, and chapter 10 adds groups below it.
 
 ## Write a feature and a step
 
 A feature is plain Gherkin. This one has a single scenario with a single step, and its words say what the café does and nothing about how.
 
-```gherkin title="src/features/opening.feature" file=examples/cafe-guide/src/features/opening.feature region=opening-feature
+```gherkin title="src/features/opening.feature" file=examples/cafe-guide/src/features/opening.feature
 Feature: Opening the café
 
   Scenario: The café opens
@@ -116,7 +116,7 @@ Feature: Opening the café
 
 A step pairs a phrase with a function. The function receives the **world** as its last argument: the things a step needs, such as `log` here.
 
-```ts title="src/steps/opening.steps.ts" file=examples/cafe-guide/src/steps/opening.steps.ts region=opening-step
+```ts title="src/steps/opening.steps.ts" file=examples/cafe-guide/integration/stages/first-scenario/src/steps/opening.steps.ts
 import { Given } from "../suite";
 
 Given("the café is open", ({ log }) => {
@@ -156,6 +156,14 @@ pnpm exec autometa run --standalone src/features/terrace.feature
 ```
 
 ```text title="Output" output=run-undefined
+Preflight: 1 undefined step.
+
+Undefined steps (1)
+  src/features/terrace.feature
+    line 4  Given the terrace is open
+      AM2101: no definition matches; runs on the root
+
+The run continues, and the scenarios with these steps fail as they do without a preflight. `autometa steps` lists every step finding.
 Feature: The terrace
   ✗ Scenario: The terrace is open (5 ms)
     ✗ Given the terrace is open  src/features/terrace.feature:4
@@ -171,17 +179,9 @@ Feature: The terrace
 
         10 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
 Environment: default | Total: 1 | Failed: 1 | Duration: 300 ms
-Preflight: 1 undefined step.
-
-Undefined steps (1)
-  src/features/terrace.feature
-    line 4  Given the terrace is open
-      AM2101: no definition matches; runs on the root
-
-The run continues, and the scenarios with these steps fail as they do without a preflight. `autometa steps` lists every step finding.
 ```
 
-The scenario fails with [AM2101](../../reference/technical/error-codes.md#am2101), and the message does three things: it names the step, it names the scenario and the feature it is in, and it suggests the nearest phrase that does exist. The preflight at the end lists every undefined step in the run, with its file and line, before the scenarios have all run.
+The scenario fails with [AM2101](../../reference/technical/error-codes.md#am2101), and the message does three things: it names the step, it names the scenario and the feature it is in, and it suggests the nearest phrase that does exist. The preflight comes before the first scenario, and lists every undefined step in the run, with its file and line.
 
 To fix it, write the step, or correct the phrase. Delete `terrace.feature` now: the rest of the guide does not use it.
 

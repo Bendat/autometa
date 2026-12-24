@@ -31,12 +31,13 @@ export default defineConfig({
 ```
 
 ```ts title="src/suite.ts"
-import { defineSuite, httpClient, slot } from "@autometa/autometa";
+import { defineEnv, defineSuite, e, httpClient, slot } from "@autometa/autometa";
 
 export const root = defineSuite({
+  env: defineEnv({ CAFE_URL: e.url() }),
   state: { placed: slot<{ id: number }>() },
   fixtures() {
-    return { http: httpClient({ baseUrl: `${process.env.CAFE_URL}/v1`, spec: "cafe" }) };
+    return { http: httpClient(({ env }) => ({ baseUrl: `${env.CAFE_URL}/v1`, spec: "cafe" })) };
   },
 });
 export const { When } = root;
@@ -186,7 +187,7 @@ The report reads the document and counts nothing itself. See [The Coverage tab](
 
 **Operation states.** `full`: called, and every declared status seen. `partial`: called, some declared status not seen. `not-hit`: never called.
 
-**Measures.** *Operations* is the operations called over the operations in the spec. *Statuses* is the declared status conditions seen over the declared status conditions. They are reported on their own lines: there is no blended score. *Exercised*, not verified: a call counts whether or not a step checked the answer (design 7.3).
+**Measures.** *Operations* is the operations called over the operations in the spec. *Statuses* is the declared status conditions seen over the declared status conditions. They are reported on their own lines: there is no blended score. *Exercised*, not verified: a call counts whether or not a step checked the answer.
 
 **Findings.**
 

@@ -38,7 +38,53 @@ const cafeEnv = defineEnv({
 
 Each `e.` builder says how to read the text of a variable: `e.string()` keeps it, `e.url()` checks that it is a URL, and there are builders for numbers, booleans, durations and lists. Add `.default(value)` for a value to use when nothing sets it, `.optional()` when a step can do without, and `.secret()` when the value must never appear in output. A secret is masked, as `‹CAFE_API_KEY›`, wherever Autometa or the HTTP client writes text.
 
-Import `defineEnv` and `e` from `@autometa/autometa`, and give the declaration to the root with `defineSuite({ env: cafeEnv })`. `CAFE_URL` and `LOYALTY_URL` are optional so that, by default, the scenarios call the café that the project starts itself. Chapter 6 uses them, and chapter 9 explains where that café comes from. Set them and the same scenarios run against a deployed café.
+The declaration is given to the root with `env: cafeEnv`, and `defineEnv` and `e` come from `@autometa/autometa`. `CAFE_URL` and `LOYALTY_URL` are optional so that, by default, the scenarios call the café that the project starts itself. Chapter 6 starts that café, and chapter 7 calls it. Set them and the same scenarios run against a deployed café.
+
+<details>
+<summary><code>src/suite.ts</code> at the end of this chapter</summary>
+
+```ts title="src/suite.ts" file=examples/cafe-guide/integration/stages/environment/src/suite.ts
+import { defineEnv, defineParameterType, defineSuite, e } from "@autometa/autometa";
+import { DRINKS, isDrink, type Drink } from "./menu";
+
+/** `{drink}` in a step's text: one of the drinks the café sells, handed to the step as a `Drink`. */
+const drink = defineParameterType({
+  name: "drink",
+  regexp: new RegExp(DRINKS.join("|")),
+  transformer: (text: string): Drink => {
+    if (!isDrink(text)) throw new Error(`"${text}" is not on the menu`);
+    return text;
+  },
+});
+
+/**
+ * What the café reads from its environment. The values come from `.env` (committed, with demo values), then
+ * `.env.<profile>`, `.env.local` (never committed) and the process environment.
+ */
+const cafeEnv = defineEnv({
+  CAFE_NAME: e.string().default("The Corner Cafe"),
+  // Unset, the scenarios call the café the worker started (see the `cafe` fixture).
+  CAFE_URL: e.url().optional(),
+  LOYALTY_URL: e.url().optional(),
+  // Sent with every call as the `api-key` header. A secret: it is masked wherever the client writes text.
+  CAFE_API_KEY: e.string().secret().default("demo-cafe-key-0001"),
+  // Optional at the root: only the loyalty group needs the key.
+  CAFE_LOYALTY_KEY: e.string().secret().optional(),
+});
+
+/**
+ * The root of the tree. Every group and module below it sees these steps, hooks, parameter types and matchers.
+ * `defineSuite` returns the node, and the functions that declare on it.
+ */
+export const root = defineSuite({
+  env: cafeEnv,
+  parameterTypes: [drink],
+});
+
+export const { Given, Then, tableOf, docStringOf } = root;
+```
+
+</details>
 
 ## Read a value in a step
 
@@ -58,7 +104,20 @@ Given("the café is called {string}", (name: string, { env, ensure }) => {
 });
 ```
 
-Nothing in a step reads `process.env`. `env.CAFE_NAME` is a `string`, and `env.CAFE_NAME2` is a compile error. This step goes in `src/steps/opening.steps.ts`, below the one from chapter 2.
+Nothing in a step reads `process.env`. `env.CAFE_NAME` is a `string`, and `env.CAFE_NAME2` is a compile error. This step goes in `src/steps/opening.steps.ts`, below the one from chapter 2:
+
+```ts title="src/steps/opening.steps.ts" file=examples/cafe-guide/src/steps/opening.steps.ts
+import { Given } from "../suite";
+
+Given("the café is open", ({ log }) => {
+  log("the doors are unlocked");
+});
+
+// `env` is typed from the schema: CAFE_NAME is a string.
+Given("the café is called {string}", (name: string, { env, ensure }) => {
+  ensure(env.CAFE_NAME).toBe(name);
+});
+```
 
 ## Run it
 
@@ -123,7 +182,26 @@ environments: {
 },
 ```
 
-This block goes beside `default`, inside the object `defineConfig` receives. The profile's values are in the file:
+This block goes beside `default`, inside the object `defineConfig` receives:
+
+```ts title="autometa.config.ts" file=examples/cafe-guide/integration/stages/environment/autometa.config.ts
+import { defineConfig } from "@autometa/autometa/config";
+
+export default defineConfig({
+  default: {
+    roots: {
+      features: ["src/features"],
+      steps: ["src/suite.ts", "src/steps/**/*.ts"],
+    },
+  },
+  // `-e ci` reads `.env.ci` on top of `.env`.
+  environments: {
+    ci: {},
+  },
+});
+```
+
+The profile's values are in the file:
 
 ```bash title=".env.ci" file=examples/cafe-guide/.env.ci
 CAFE_API_KEY=ci-cafe-key-0002
@@ -150,8 +228,8 @@ A variable that is missing, or that does not parse, stops a scenario with [AM252
 - An environment declared in one place, typed in every step.
 - Values in `.env`, a `ci` profile in `.env.ci`, and a rule for which one wins.
 - A secret that is masked wherever it would be printed.
-- The files `.env`, `.env.ci` and `src/features/environment.feature`, and a `cafeEnv` on the root.
+- The files `.env`, `.env.ci` and `src/features/environment.feature`, a `cafeEnv` on the root and a `ci` profile in `autometa.config.ts`.
 
 ## Next
 
-[Call the API: the http fixture](./call-the-api.md) uses the base URL and the key to make the first request.
+[Fixtures and scopes](./fixtures-and-scopes.md) starts the café itself and gives each customer a tab.

@@ -44,6 +44,8 @@ await adminUsers.get();
 | `signal` | an `AbortSignal` added to the inherited ones: aborting any of them (and a per-call `abortSignal`, and the timeout) aborts the call. A call made after a signal aborted fails at once |
 | `keepCredentials` | `true` sends the client's credentials to other origins than its base URL's too: [credentials and other origins](#credentials-and-other-origins) |
 | `transport` | the transport of the new client |
+| `redirects` | `"follow"` (the default) or `"manual"`, which returns the 3xx itself as the response: [redirects](#redirects) |
+| `mask` | header names, query parameters and JSON fields to mask where an exchange is recorded: [masking by name](#masking-by-name) |
 
 `withoutHeader(name)` returns a client without a header it inherited, in any casing of its name. `template(pathTemplate)` tags the client's request template (such as `"/orders/{id}"`) for the exchange ledger. Plugins are shared with the client it derives from, so a ledger or a plugin added to the root sees the calls of every derived client. An abort of a `signal` while a call waits out a retry's backoff ends the wait at once: the call rejects and is not retried.
 
@@ -730,8 +732,8 @@ Feature: Export a sales report
 ```
 
 ```ts title="src/suite.ts"
-import { defineSuite, ensure, slot } from "@autometa/autometa";
-import { HTTP, HTTPPollTimeoutError } from "@autometa/autometa";
+import { defineEnv, defineSuite, e, ensure, httpClient, slot } from "@autometa/autometa";
+import { HTTPPollTimeoutError } from "@autometa/autometa";
 
 type JobStatus = "queued" | "running" | "completed" | "failed";
 
@@ -743,21 +745,25 @@ interface ExportJob {
 }
 
 // The job is kept in a state slot, so the steps of one scenario share it.
-export const root = defineSuite({ state: { exportJob: slot<ExportJob>() } });
+export const root = defineSuite({
+  env: defineEnv({ REPORTS_API_URL: e.url().default("http://localhost:4000") }),
+  state: { exportJob: slot<ExportJob>() },
+  fixtures() {
+    return { http: httpClient(({ env }) => ({ baseUrl: env.REPORTS_API_URL })) };
+  },
+});
 export const { Then, When } = root;
 
 const TERMINAL: ReadonlySet<JobStatus> = new Set(["completed", "failed"]);
 
-const api = HTTP.create().url(process.env.REPORTS_API_URL ?? "http://localhost:4000");
-
-When("I request a sales report export", async ({ state }) => {
-  const response = await api.route("reports", "exports").data({ report: "sales" }).returns<ExportJob>().post();
+When("I request a sales report export", async ({ state, http }) => {
+  const response = await http.route("reports", "exports").data({ report: "sales" }).returns<ExportJob>().post();
   ensure(response.status).toBe(202);
   state.exportJob = response.data;
 });
 
-Then("the export eventually completes", async ({ state }) => {
-  const job = await api
+Then("the export eventually completes", async ({ state, http }) => {
+  const job = await http
     .route("reports", "exports", state.exportJob.id)
     // Each status check is a normal request: a brief 503 is retried inside the
     // same poll attempt, with 100ms, 200ms, 400ms between retries.
@@ -932,19 +938,26 @@ In a suite tree, pass `plugins: [...]` to `httpClient(...)` rather than calling 
 The ledger records each HTTP call a client makes as one small record on the step that made it. Reports and coverage tools read these records from the run's [Cucumber Messages stream](../technical/messages.md#autometa-media-types); a step can read them too. Add the plugin to a client:
 
 ```ts title="src/suite.ts"
-import { defineSuite, slot } from "@autometa/autometa";
+import { defineEnv, defineSuite, e, slot } from "@autometa/autometa";
 import { HTTP, ledgerPlugin } from "@autometa/autometa";
 
-export const root = defineSuite({ state: { price: slot<{ price: number }>() } });
+export const root = defineSuite({
+  env: defineEnv({
+    MENU_URL: e.url().default("http://localhost:4000"),
+    MENU_TOKEN: e.string().secret(),
+  }),
+  state: { price: slot<{ price: number }>() },
+  fixtures() {
+    return { menu: ({ env }) => HTTP.create({ plugins: [ledgerPlugin()] }).url(env.MENU_URL) };
+  },
+});
 export const { When } = root;
 
-const menu = HTTP.create({ plugins: [ledgerPlugin()] }).url(process.env.MENU_URL ?? "http://localhost:4000");
-
-When("I ask the menu service for the espresso price", async ({ state }) => {
-  const reply = await menu
+When("I ask the menu service for the espresso price", async ({ state, app, env }) => {
+  const reply = await app.menu
     .route("v1", "menu", "espresso")
     .param("size", "small")
-    .header("Authorization", `Bearer ${process.env.MENU_TOKEN}`)
+    .header("Authorization", `Bearer ${env.MENU_TOKEN}`)
     .returns<{ price: number }>().get();
   state.price = reply.data;
 });
@@ -996,12 +1009,13 @@ Run it with `autometa run --standalone --format messages:reports/run.ndjson` and
 **Attaching an OpenAPI spec.** Give the client its spec and the ledger names the operation each call belongs to. [`autometa coverage openapi`](../../how-to/http-and-apis/openapi-coverage.md) counts these records (coverage is computed from the run, never from your step code). The spec is the one the config already names in `openapi.specs`, so the client takes it by that name:
 
 ```ts title="src/suite.ts"
-import { defineSuite, httpClient, slot } from "@autometa/autometa";
+import { defineEnv, defineSuite, e, httpClient, slot } from "@autometa/autometa";
 
 export const root = defineSuite({
+  env: defineEnv({ CAFE_URL: e.url().default("http://localhost:4000") }),
   state: { order: slot<{ id: number }>() },
   fixtures() {
-    return { http: httpClient({ baseUrl: process.env.CAFE_URL ?? "http://localhost:4000", spec: "cafe" }) };
+    return { http: httpClient(({ env }) => ({ baseUrl: env.CAFE_URL, spec: "cafe" })) };
   },
 });
 export const { When } = root;
@@ -1251,7 +1265,7 @@ While a request with Autometa's `traceparent` is being sent through `fetch`, a s
 
 ### The `httpClient` fixture
 
-`@autometa/http/runner` exports `httpClient(options | (world) => options, { scope }?)`, the client as a [package fixture](../../guide/suite-tree.md#http) of the suite tree: it puts `http` at the top of the world, one client per scenario by default. A project that uses HTTP lists `@autometa/http` and imports it from here; `@autometa/autometa` does not export it from its root. It is a separate entry point, so `@autometa/http` itself imports nothing from the suite tree; `@autometa/suite-tree` and `@autometa/env` are optional peer dependencies, needed only by `/runner` (install them if you use `@autometa/http` without core). The entry point shares the main entry's classes: a client it builds is an `instanceof HTTP`, its failures are `instanceof HTTPError`, and `HTTP.registerSharedPlugin` reaches it. `@autometa/http` exports `HTTP`, `HTTPError`, `HTTPTransportError`, `HTTPSchemaValidationError` and `HTTPPollTimeoutError` as values, so `rejects.toThrow(HTTPError)` works with an import from that package alone.
+`@autometa/http/runner` exports `httpClient(options | (world) => options, { scope }?)`, the client as a [package fixture](../../guide/suite-tree.md#http) of the suite tree: it puts `http` at the top of the world, one client per scenario by default. `@autometa/autometa` exports it from its root, so a project imports `httpClient` from there; a project that installs `@autometa/http` on its own imports it from `@autometa/http/runner`. It is a separate entry point, so `@autometa/http` itself imports nothing from the suite tree; `@autometa/suite-tree` and `@autometa/env` are optional peer dependencies, needed only by `/runner` (install them if you use `@autometa/http` without core). The entry point shares the main entry's classes: a client it builds is an `instanceof HTTP`, its failures are `instanceof HTTPError`, and `HTTP.registerSharedPlugin` reaches it. `@autometa/http` exports `HTTP`, `HTTPError`, `HTTPTransportError`, `HTTPSchemaValidationError` and `HTTPPollTimeoutError` as values, so `rejects.toThrow(HTTPError)` works with an import from that package alone.
 
 | Option | Meaning |
 | --- | --- |
@@ -1406,7 +1420,7 @@ The axios transport is a recipe, not an export: `@autometa/http` does not depend
 // src/http/axios-transport.ts
 import type { HTTPRequest } from "@autometa/autometa";
 import type { HTTPTransport } from "@autometa/autometa";
-import type { HTTPAdditionalOptions, StatusCode } from "@autometa/autometa";
+import type { HTTPAdditionalOptions, HttpStatusCode } from "@autometa/autometa";
 
 export interface AxiosRequestConfigLike extends Record<string, unknown> {
   url?: string;
@@ -1455,7 +1469,7 @@ export function createAxiosTransport(
         data: request.rawBody ? rawBytes(request.data) : request.data,
         validateStatus: () => true,
         // The body as bytes: axios would otherwise guess at JSON itself, turning a text `123` into a number. The client
-        // reads the bytes by the response's `Content-Type` (D-163).
+        // reads the bytes by the response's `Content-Type`.
         responseType: "arraybuffer",
         ...restOptions,
       };
@@ -1477,7 +1491,7 @@ export function createAxiosTransport(
       const response = await axios.request(config);
 
       return {
-        status: response.status as StatusCode,
+        status: response.status as HttpStatusCode,
         statusText: response.statusText,
         headers: response.headers ?? {},
         data: response.data as TResponse,
@@ -1552,7 +1566,7 @@ If your runner executes scenarios concurrently, prefer storing logs in a `state`
 
 ```ts
 import { createLoggingPlugin, type HTTPLogEvent, HTTP } from "@autometa/autometa";
-import { registerTestListener } from "@autometa/events";
+import { registerTestListener } from "@autometa/autometa/events";
 
 let activeScenarioId: string | undefined;
 const logsByScenario = new Map<string, HTTPLogEvent[]>();

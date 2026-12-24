@@ -126,4 +126,4 @@ Both errors extend `DependencyInjectionError`.
 
 ## See also
 
-- [Dependency injection in listeners](../technical/events.md#dependency-injection-in-listeners)
+- [Sharing services with listeners](../technical/events.md#sharing-services-with-listeners)

@@ -226,6 +226,23 @@ Feature: Orders
 
 The option `logs` of `createTerminalReport` changes this: `"auto"` is the rule above, `"all"` shows every entry of every scenario, `"failed"` shows entries only for scenarios that did not pass.
 
+## CI log groups
+
+In GitHub Actions, GitLab CI and Azure Pipelines, `autometa run` on the built-in runtime folds each scenario that passed into a collapsed group. [`reporting.ciGroups`](./configuration.md#reportingcigroups) and `--ci-groups` choose the syntax or turn it off.
+
+- One group holds one scenario: its line and the entries under it. The headings of its feature, rule and outline stay outside, so they are always visible. Groups are not nested.
+- The group's title is `✓ <feature> › <scenario> (<duration>)`. A row of a Scenario Outline has its values after its name.
+- A scenario that did not pass is never folded. Skipped and pending scenarios are written as they are.
+- With `--workers`, a scenario is written in one piece, so its group holds its own lines only.
+- The lines inside a group are the masked lines the report writes anywhere else, and the titles and annotations are masked too.
+
+On GitHub, a failed scenario is followed by an [error annotation](https://docs.github.com/en/actions/reference/workflow-commands-for-github-actions#setting-an-error-message) at the failing step's line in the feature file, with the error's name and message. The file is named from `GITHUB_WORKSPACE`, so a project in a folder of the repository is annotated too. GitLab and Azure get no annotation.
+
+### Limits
+
+- Under Vitest, Jest and Playwright the runner owns the output, and nothing is folded.
+- What a scenario writes straight to the terminal (`test.console: "inherit"`, `process.stdout.write`) appears as it is written, outside the group.
+
 ## Retries, repeats and quarantine
 
 These are printed from the scenario's `outcome`, so a feature that adds one adds no layout of its own.
@@ -331,7 +348,7 @@ Without a terminal that takes colour (`NO_COLOR` is set, or the output is a pipe
 The renderer draws a **scenario view**: plain data (it survives `JSON.stringify`), versioned (`version: 1`), with every string already masked by the redactor. `createScenarioViews` from `@autometa/messages/view` builds one from the events of a run, and calls you when a scenario is over. The page [Events](./events.md#one-result-per-scenario-createscenarioviews) shows the listener.
 
 ```ts
-import { registerTestListener } from "@autometa/events";
+import { registerTestListener } from "@autometa/autometa/events";
 import { isFrameworkStackFile } from "@autometa/errors/node";
 import { redact } from "@autometa/autometa/env";
 import { createScenarioViews } from "@autometa/messages/view";

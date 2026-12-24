@@ -82,7 +82,7 @@ export default defineConfig({
 });
 ```
 
-Use additional keys (e.g. `playwright`, `vitest`) when you need host-specific overrides. The `default` block is always required and acts as the fallback for every environment.
+`default`, `environments` and `environment` are the only keys at the top: any other is unknown ([AM1004](./error-codes.md#am1004)). To give one host its own settings, write an environment for it (`environments: { playwright: { ... } }`) and select it with `-e playwright` or `AUTOMETA_ENVIRONMENT=playwright`. The `default` block is always required and acts as the fallback for every environment.
 
 ## Field reference
 
@@ -187,6 +187,7 @@ are added, and the first name that is not blank wins:
 | Key | Description |
 | --- | --- |
 | `reporting` | What is masked, what the terminal prints and how the report looks. Unset by default: the built-in masking applies and the report keeps its own look. Example: `reporting: { redact: ["CAFE_RELAY_ADDRESS"], report: { accent: "plum" } }`. |
+| `reporting.ciGroups` | Whether `autometa run` on the built-in runtime folds each passed scenario's output into a CI log group: `"auto"` (the default), `"off"`, `"github"`, `"gitlab"` or `"azure"`. See [`reporting.ciGroups`](#reportingcigroups). |
 | `reporting.terminal` | What the terminal prints as a standalone run goes. Defaults to `{ logs: "auto" }`. Example: `reporting: { terminal: { logs: "failed" } }`. |
 | `reporting.terminal.logs` | Which scenarios of `autometa run --standalone` show their log entries (what a step wrote with `log(...)` or the console): `"auto"` (the default) shows every entry of a scenario that did not pass, and of one that passed only the entries from the console and the `warn` and `error` ones; `"all"` shows every entry of every scenario; `"failed"` only those of a scenario that did not pass. See [Terminal output](./terminal-output.md#log-entries). |
 | `reporting.redact` | Names of environment variables whose values are masked from the start of every run. Names, not values: see [`reporting.redact`](#reportingredact). |
@@ -280,6 +281,31 @@ export default defineConfig({
 The Vitest plugin, the Jest transformer and the Playwright loader do not read `runner`: they run when their host
 starts them, whatever the key says.
 
+### reporting.ciGroups
+
+In CI, the standalone runtime folds the lines of each scenario that passed into one collapsed log group and leaves a scenario that failed open.
+
+| Value | What the run writes |
+| --- | --- |
+| `"auto"` | The default. The syntax of the CI the environment names: GitHub Actions (`GITHUB_ACTIONS=true`), GitLab CI (`GITLAB_CI=true`) or Azure Pipelines (`TF_BUILD=True`). With none of them, the plain report. |
+| `"off"` | The plain report, wherever the run is. |
+| `"github"` | `::group::` and `::endgroup::` around a passed scenario, and an `::error` annotation after a failed one. |
+| `"gitlab"` | `section_start` and `section_end` markers with `collapsed=true` around a passed scenario. |
+| `"azure"` | `##[group]` and `##[endgroup]` around a passed scenario. |
+
+```ts title="autometa.config.ts"
+import { defineConfig } from "@autometa/autometa/config";
+
+export default defineConfig({
+  default: {
+    roots: { features: ["features"], steps: ["src/suite.ts"] },
+    reporting: { ciGroups: "off" },
+  },
+});
+```
+
+[`--ci-groups`](./cli.md#options) wins over the key. The groups and annotations are described in [Terminal output](./terminal-output.md#ci-log-groups).
+
 ### reporting.redact
 
 `reporting.redact` lists the **names** of environment variables whose values Autometa masks wherever it prints them: in an error, a log line, an attachment and the Messages stream. It is for a value whose name does not look like a secret. A variable named `SERVICE_TOKEN` or `DB_PASSWORD` is already masked by its name (see [Redaction](./messages.md#redaction)); a variable such as `CAFE_RELAY_ADDRESS` is not, so list it:
@@ -317,7 +343,7 @@ What to know before you use it:
 - **Profiles add names.** An environment's `reporting.redact` is added to the default's list, duplicates removed. A profile cannot turn off masking for a name the default lists.
 - **Workers see the same list.** Vitest, Jest and Playwright workers register the names from the config they run under, reading the same layers, so a failure inside a worker is masked too.
 
-`reporting.redact` masks a value that is already in the environment when the run starts. It does not stop a value from being printed by your own `console.log`, and it does not mask a value you split or transform before you print it.
+`reporting.redact` masks a value that is already in the environment when the run starts. What a step prints with `console.log` is masked where Autometa captures the console: on the standalone runtime (unless `test.console` is `inherit`) and on Playwright, not on Vitest or Jest. It does not mask a value you split or transform before you print it.
 
 ### reporting.mask
 

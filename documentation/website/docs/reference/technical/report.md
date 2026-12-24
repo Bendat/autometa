@@ -459,7 +459,96 @@ The tests step goes on when it fails (`continue-on-error`), so the report is bui
 
 A cache can be evicted (GitHub removes entries that have not been used for a week), and a pull request can only read the caches of its own branch and of its base branch. When the file is gone the report starts a new history, and says so: "1 run with this one". If that matters to you, keep the file in a branch or in storage you own instead (commit `history.jsonl` to a branch such as `autometa-history` after each run on main, and check it out before the report is built). It is a text file of about 30 bytes for each scenario in each run (the 48-scenario cafe suite is 1.3 KB a run), and git keeps it well.
 
-### Panels
+- **The History tab.** The runs as thin columns, oldest to newest (the height is the pass rate; a run with a CI link opens it). Under them, a row for each scenario of this run: its status now, its name, a strip of one cell for each run, how many times it **flipped** between pass and fail, how many times it **failed**, and its average time. The default order puts what fails now first, then the flakiest; the sort box also offers most flaky, failing longest, slowest, and name. *Flaky only* and a name filter narrow the list.
+- **A hero trend.** In a run with problems, a small line of the pass rate over the runs sits beside the hero. It opens **Trends** under *About this run*: the pass rate over the runs, and the failed scenarios with the duration, as two charts. In a run where everything passed there is no line, only a quiet note if some scenarios that passed are flaky.
+- **Notes.** A failing scenario that passed in the run before is marked *new since last run* in *Needs attention*. One that has been failing for more than one run says *failing for 3 runs* on hover, and in its callout, with its strip of statuses and when it last passed.
+- **The flaky mark.** A scenario is **flaky** when it flipped between pass and fail twice or more in the history. A run in which it failed an attempt and then passed counts as a fail and a pass (two flips). The mark is drawn in the tree and on the scenario, and passed scenarios that are flaky are listed under *Flaky lately* at the end of *Needs attention*.
+- **One run.** With a history of one run the tab and the Trends row say so, and draw nothing: a chart of one point is not a trend.
+
+**The report compares with the runs before it.** What the History tab and the notes use is the runs in the file that started before this one (the newest of them, so that with this run there are at most `--history-limit`), then this run, always last. A run that started later is not shown, and this run is never the one that is cut. So rebuilding the report of an older run, or of one that finished after a newer one (overlapping CI runs), still says "failing for 3 runs" about *that* run. The file itself keeps the newest runs by their start, whatever the order the builds ran in.
+
+A scenario that was not in a run (the suite was filtered, or the scenario is new) is a gap in its strip, and is not a pass or a failure. A scenario that was pending or skipped does not count as a run for flips or failures.
+
+### What a history file holds
+
+A line looks like this (broken up to read; the file has it on one line):
+
+```json
+{
+  "version": 1,
+  "id": "62cf16c4-fd82-4d4d-8e12-c24398fc7377",
+  "at": 1797179203333,
+  "label": "7b5848c",
+  "branch": "main",
+  "url": "https://ci.example.com/runs/412",
+  "environment": "ci",
+  "durationMs": 222,
+  "totals": { "passed": 47, "pending": 1 },
+  "coverage": { "library": [37, 68] },
+  "scenarios": {
+    "452d73cb494c2d": ["p", 7],
+    "8d7b71b7105566": ["f", 36],
+    "7f1c0a9be3d210.1059bcad": ["p", 41, 2]
+  }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `version` | `1`. A line of another version is [AM3408](./error-codes.md#am3408); a reader ignores a field it does not know. |
+| `id`, `at` | The run's id (`testRunStarted.id`) and its start, in epoch milliseconds. Points are ordered by `at`; a point with the same `id` and `at` replaces the one already there. |
+| `label`, `branch`, `url` | From the run's CI details when it has them: the first seven characters of the revision (else the build number), the branch, and the link to the CI run. |
+| `environment` | Optional. The [environment](#a-history-and-environments) the run used. Absent when its stream records none, and in a line written before the history kept it. |
+| `durationMs`, `totals` | The run's duration, and the scenarios of each status (a status with none is left out). |
+| `coverage` | Optional. For each coverage document the report was built with, under its label (the spec's name, with its file when two share a name, and with the last folder or folders of its path when two files of one name share a basename too: `library (run-a/library.coverage.json)`): `[called, total]`, the operations called over the operations of the areas the run touched (a small spec's whole figure). It is what the [Coverage tab](#a-large-spec) draws its trend from. A line without it still reads; a point without a figure for a spec is left out of that spec's line. |
+| `scenarios` | One entry for each scenario that finished, under its key: `[status, durationMs]`, or `[status, durationMs, attempts]` when it ran more than once. The status is one letter: `p` passed, `f` failed, `n` pending, `s` skipped, `i` inconclusive, `j` judge-error, `b` budget-exceeded, `h` held by quarantine. A report older than the `h` letter does not read a line that has one ([AM3408](./error-codes.md#am3408)). |
+
+There is no scenario name, step text, tag, file path or error message in it, only keys and numbers (and, with coverage, the spec names you gave). A history is written only from the run after it was redacted (see [What is in the stream](#what-is-in-the-stream-and-what-the-report-infers)), and the report masks secret-shaped values in the file again as it reads it, so a secret cannot get into it, and cannot get back into a report from it.
+
+### How a scenario is told from one run to the next
+
+The key of a scenario is made so that the same scenario has the same key in every run, and a different one has a different key:
+
+- It is a hash of **the feature file and the scenario's name**: the first 14 hex digits of the SHA-1 of `<feature file>#<name>`, with the file as the Messages stream has it (relative to the project root, with forward slashes). For an outline, the name is the outline's.
+- When **another scenario of the feature has the same name**, the name of the scenario's `Rule:` joins the key: the SHA-1 is of `<feature file>#<rule name>`, a line break, then `<name>`. This is when a [quarantine entry](./quarantine.md#which-scenario-an-entry-names) needs `rule`, and every scenario of the feature counts, whether the run selected it or not. A scenario outside every `Rule:` has no rule to add, so its key is the one without it.
+- An **Examples row** adds a dot and a hash of the row's cells: 8 hex digits of the SHA-1 of the sorted `name=value` pairs joined with `&`. A row is told by what is in it, not by where it is, so rows can be added, removed or reordered without moving the history of the others.
+- A tag **`@id:<value>`** replaces the file and the name: `@id:orders-pay` is the same scenario in any file and under any name, so a scenario can be renamed or moved to another file and keep its history. Each value belongs to one scenario: the same value on two is an error ([AM2115](./error-codes.md#am2115)).
+- Two scenarios that still have the same key (the same file, `Rule:` and name, and the same row) take `~2`, `~3` after the first, in the order they are in the file. Nothing tells them apart, so moving one swaps their histories: `autometa verify` warns about them ([AM2114](./error-codes.md#am2114)).
+
+It does **not** depend on the line the scenario is on, on its steps, on its tags (other than `@id:`), or on any id in the Messages stream, which differ from run to run and between the shards of one run. Move a scenario within its file, edit its steps, or run the suite in shards, and its history carries on. One exception: a scenario whose name another scenario of the feature shares is keyed by its `Rule:` as well.
+
+Take this feature:
+
+```gherkin title="features/pay.feature"
+Feature: Pay
+
+  Scenario: Refund
+    Given a paid order
+
+  Rule: Cards
+    Scenario: Pay
+      Given a card
+
+  Rule: Vouchers
+    Scenario: Pay
+      Given a voucher
+```
+
+| Scenario | What its key is made of |
+| --- | --- |
+| `Refund` | `features/pay.feature#Refund` |
+| `Pay` under `Cards` | `features/pay.feature#Cards`, a line break, `Pay` |
+| `Pay` under `Vouchers` | `features/pay.feature#Vouchers`, a line break, `Pay` |
+
+Swapping the two Rules changes no key. Adding a second `Refund` under a Rule changes the key of the new one only, because the first is in no Rule. Renaming a `Rule:`, or adding the first namesake of a scenario that is in a `Rule:`, starts that scenario's history again; tag it `@id:` to keep it through either.
+
+**A history written by an earlier release** is read as it is, and every key whose name is unique in its feature is unchanged. Scenarios in a `Rule:` that shared a name were keyed `<key>` and `<key>~2` by their order, and they take new keys: the old points are left in the file and are given to neither, because the order does not say for certain which was which. A scenario outside every `Rule:` keeps its key and its history.
+
+**A rename starts a new history.** Rename the scenario, move its file, or change the values or the column names of an Examples row, and it is a new scenario with no past (use `@id:` to keep it). The old key stays in the file, ages out with the limit, and is left out of the report, which only shows the scenarios of the run it was built from.
+
+The report makes one point from the files it is given. If the suite is cut into shards and you give it only one shard's file, the point holds only that shard's scenarios, and the others are gaps in their strips. Give it [every shard's file](#one-report-from-several-shards) when you want the history to be of the whole suite.
+
+## Panels
 
 A **panel** adds a tab to the report. It is a small module of your own that reads the run (the already-redacted model the report itself shows) and draws what it wants: who owns what, a link to your issue tracker's view of the failures, a table from a tag convention of yours. A panel can be a tab of the report's header, of a group or module page, of a feature page, or of a scenario page. The report's own Coverage tab is registered through the same API, so what it needs, a panel can have.
 
@@ -579,97 +668,6 @@ A panel is given the redacted model: the run is read with secret-shaped values m
 
 ## What the report shows
 
-- **The History tab.** The runs as thin columns, oldest to newest (the height is the pass rate; a run with a CI link opens it). Under them, a row for each scenario of this run: its status now, its name, a strip of one cell for each run, how many times it **flipped** between pass and fail, how many times it **failed**, and its average time. The default order puts what fails now first, then the flakiest; the sort box also offers most flaky, failing longest, slowest, and name. *Flaky only* and a name filter narrow the list.
-- **A hero trend.** In a run with problems, a small line of the pass rate over the runs sits beside the hero. It opens **Trends** under *About this run*: the pass rate over the runs, and the failed scenarios with the duration, as two charts. In a run where everything passed there is no line, only a quiet note if some scenarios that passed are flaky.
-- **Notes.** A failing scenario that passed in the run before is marked *new since last run* in *Needs attention*. One that has been failing for more than one run says *failing for 3 runs* on hover, and in its callout, with its strip of statuses and when it last passed.
-- **The flaky mark.** A scenario is **flaky** when it flipped between pass and fail twice or more in the history. A run in which it failed an attempt and then passed counts as a fail and a pass (two flips). The mark is drawn in the tree and on the scenario, and passed scenarios that are flaky are listed under *Flaky lately* at the end of *Needs attention*.
-- **One run.** With a history of one run the tab and the Trends row say so, and draw nothing: a chart of one point is not a trend.
-
-**The report compares with the runs before it.** What the History tab and the notes use is the runs in the file that started before this one (the newest of them, so that with this run there are at most `--history-limit`), then this run, always last. A run that started later is not shown, and this run is never the one that is cut. So rebuilding the report of an older run, or of one that finished after a newer one (overlapping CI runs), still says "failing for 3 runs" about *that* run. The file itself keeps the newest runs by their start, whatever the order the builds ran in.
-
-A scenario that was not in a run (the suite was filtered, or the scenario is new) is a gap in its strip, and is not a pass or a failure. A scenario that was pending or skipped does not count as a run for flips or failures.
-
-### What a history file holds
-
-A line looks like this (broken up to read; the file has it on one line):
-
-```json
-{
-  "version": 1,
-  "id": "62cf16c4-fd82-4d4d-8e12-c24398fc7377",
-  "at": 1797179203333,
-  "label": "7b5848c",
-  "branch": "main",
-  "url": "https://ci.example.com/runs/412",
-  "environment": "ci",
-  "durationMs": 222,
-  "totals": { "passed": 47, "pending": 1 },
-  "coverage": { "library": [37, 68] },
-  "scenarios": {
-    "452d73cb494c2d": ["p", 7],
-    "8d7b71b7105566": ["f", 36],
-    "7f1c0a9be3d210.1059bcad": ["p", 41, 2]
-  }
-}
-```
-
-| Field | Meaning |
-| --- | --- |
-| `version` | `1`. A line of another version is [AM3408](./error-codes.md#am3408); a reader ignores a field it does not know. |
-| `id`, `at` | The run's id (`testRunStarted.id`) and its start, in epoch milliseconds. Points are ordered by `at`; a point with the same `id` and `at` replaces the one already there. |
-| `label`, `branch`, `url` | From the run's CI details when it has them: the first seven characters of the revision (else the build number), the branch, and the link to the CI run. |
-| `environment` | Optional. The [environment](#a-history-and-environments) the run used. Absent when its stream records none, and in a line written before the history kept it. |
-| `durationMs`, `totals` | The run's duration, and the scenarios of each status (a status with none is left out). |
-| `coverage` | Optional. For each coverage document the report was built with, under its label (the spec's name, with its file when two share a name, and with the last folder or folders of its path when two files of one name share a basename too: `library (run-a/library.coverage.json)`): `[called, total]`, the operations called over the operations of the areas the run touched (a small spec's whole figure). It is what the [Coverage tab](#a-large-spec) draws its trend from. A line without it still reads; a point without a figure for a spec is left out of that spec's line. |
-| `scenarios` | One entry for each scenario that finished, under its key: `[status, durationMs]`, or `[status, durationMs, attempts]` when it ran more than once. The status is one letter: `p` passed, `f` failed, `n` pending, `s` skipped, `i` inconclusive, `j` judge-error, `b` budget-exceeded, `h` held by quarantine. A report older than the `h` letter does not read a line that has one ([AM3408](./error-codes.md#am3408)). |
-
-There is no scenario name, step text, tag, file path or error message in it, only keys and numbers (and, with coverage, the spec names you gave). A history is written only from the run after it was redacted (see [What is in the stream](#what-is-in-the-stream-and-what-the-report-infers)), and the report masks secret-shaped values in the file again as it reads it, so a secret cannot get into it, and cannot get back into a report from it.
-
-### How a scenario is told from one run to the next
-
-The key of a scenario is made so that the same scenario has the same key in every run, and a different one has a different key:
-
-- It is a hash of **the feature file and the scenario's name**: the first 14 hex digits of the SHA-1 of `<feature file>#<name>`, with the file as the Messages stream has it (relative to the project root, with forward slashes). For an outline, the name is the outline's.
-- When **another scenario of the feature has the same name**, the name of the scenario's `Rule:` joins the key: the SHA-1 is of `<feature file>#<rule name>`, a line break, then `<name>`. This is when a [quarantine entry](./quarantine.md#which-scenario-an-entry-names) needs `rule`, and every scenario of the feature counts, whether the run selected it or not. A scenario outside every `Rule:` has no rule to add, so its key is the one without it.
-- An **Examples row** adds a dot and a hash of the row's cells: 8 hex digits of the SHA-1 of the sorted `name=value` pairs joined with `&`. A row is told by what is in it, not by where it is, so rows can be added, removed or reordered without moving the history of the others.
-- A tag **`@id:<value>`** replaces the file and the name: `@id:orders-pay` is the same scenario in any file and under any name, so a scenario can be renamed or moved to another file and keep its history. Each value belongs to one scenario: the same value on two is an error ([AM2115](./error-codes.md#am2115)).
-- Two scenarios that still have the same key (the same file, `Rule:` and name, and the same row) take `~2`, `~3` after the first, in the order they are in the file. Nothing tells them apart, so moving one swaps their histories: `autometa verify` warns about them ([AM2114](./error-codes.md#am2114)).
-
-It does **not** depend on the line the scenario is on, on its steps, on its tags (other than `@id:`), or on any id in the Messages stream, which differ from run to run and between the shards of one run. Move a scenario within its file, edit its steps, or run the suite in shards, and its history carries on. One exception: a scenario whose name another scenario of the feature shares is keyed by its `Rule:` as well.
-
-Take this feature:
-
-```gherkin title="features/pay.feature"
-Feature: Pay
-
-  Scenario: Refund
-    Given a paid order
-
-  Rule: Cards
-    Scenario: Pay
-      Given a card
-
-  Rule: Vouchers
-    Scenario: Pay
-      Given a voucher
-```
-
-| Scenario | What its key is made of |
-| --- | --- |
-| `Refund` | `features/pay.feature#Refund` |
-| `Pay` under `Cards` | `features/pay.feature#Cards`, a line break, `Pay` |
-| `Pay` under `Vouchers` | `features/pay.feature#Vouchers`, a line break, `Pay` |
-
-Swapping the two Rules changes no key. Adding a second `Refund` under a Rule changes the key of the new one only, because the first is in no Rule. Renaming a `Rule:`, or adding the first namesake of a scenario that is in a `Rule:`, starts that scenario's history again; tag it `@id:` to keep it through either.
-
-**A history written by an earlier release** is read as it is, and every key whose name is unique in its feature is unchanged. Scenarios in a `Rule:` that shared a name were keyed `<key>` and `<key>~2` by their order, and they take new keys: the old points are left in the file and are given to neither, because the order does not say for certain which was which. A scenario outside every `Rule:` keeps its key and its history.
-
-**A rename starts a new history.** Rename the scenario, move its file, or change the values or the column names of an Examples row, and it is a new scenario with no past (use `@id:` to keep it). The old key stays in the file, ages out with the limit, and is left out of the report, which only shows the scenarios of the run it was built from.
-
-The report makes one point from the files it is given. If the suite is cut into shards and you give it only one shard's file, the point holds only that shard's scenarios, and the others are gaps in their strips. Give it [every shard's file](#one-report-from-several-shards) when you want the history to be of the whole suite.
-
-## What the report shows
-
 **The overview** answers one question: does anything need attention? A run where nothing fails says so in one line, and stops there. A run with problems lists them under *Needs attention*, by cause (many scenarios failing for one reason are one row), by feature, or by group. A feature that failed before its scenarios ran (such as [AM2506](./error-codes.md#am2506)) is listed there as well, so a run that did not run never looks green. *About this run* holds the environment, the slowest scenarios and the step totals, collapsed. Its *Autometa* line names the release the run used (the project's installed `@autometa/autometa`) and the CLI beside it, as *autometa 1.0.0, cli 1.0.1*: [the run record](./messages.md#the-run-record) carries the second. A project that installs the CLI alone shows the CLI's version once.
 
 **The tree** has the groups and modules (with `--project`; each has [a page of its own](#groups-and-modules)), the features, their Rules, outlines with their Examples and rows, and the scenarios. It starts with what did not pass; *Show all* lists everything. Search, status, tag and group or module filters narrow it (see [Filters on the Features tab](#filters-on-the-features-tab)), and the arrow keys move through it.
@@ -753,7 +751,7 @@ The three purple statuses are the ones that end without a verdict: the evidence 
 A scenario that failed and passed on a retry is shown as passed, with a *passed on retry* mark. Flaky is told from the [history](#history-and-trends), which a single run does not have, and is drawn in the same place.
 ### Scenarios the tag filter left out
 
-A scenario the run did not select (`--tags`, `test.tagFilter` or `test.exclude` left it out) is not a skipped scenario. As in the [terminal](./terminal-output.md), it is counted as *not selected* and is in no other count: not in the total, the ring, the tree, the filters or the history. The overview has one line, `2 not selected by the tag filter`, and opening it names each one with its file and line. `autometa report` says it at the end of its line too: `7 scenarios, 7 passed, 0 failed, 12 not selected.` A scenario that [`test.skipTag`](./configuration.md) skips (`@skip` by default) was selected, so it is *Skipped*.
+A scenario the run did not select (`--tags`, `test.tagFilter` or `test.exclude` left it out) is not a skipped scenario. As in the [terminal](./terminal-output.md), it is counted as *not selected* and is in no other count: not in the total, the ring, the tree, the filters or the history. The overview has one line, `2 not selected by the tag filter`, and opening it names each one with its file and line. `autometa-report` says it at the end of its line too: `7 scenarios, 7 passed, 0 failed, 12 not selected.` A scenario that [`test.skipTag`](./configuration.md) skips (`@skip` by default) was selected, so it is *Skipped*.
 
 ### Quarantined scenarios
 

@@ -1,3 +1,4 @@
 Feature: The menu matches what the café sells
   ✓ Scenario: Every drink on the menu is one the café sells (5 ms)
-Environment: default | Total: 1 | Passed: 1 | Duration: 300 ms
+  ✓ Scenario: An order for a drink on the menu is queued (5 ms)
+Environment: default | Total: 2 | Passed: 2 | Duration: 300 ms

@@ -18,7 +18,7 @@ It finds four kinds of problem:
 | **Out of scope** | a definition matches, but on a group or module the feature cannot see | [AM2103](../../reference/technical/error-codes.md#am2103), [AM2104](../../reference/technical/error-codes.md#am2104) |
 | **Unused** | a step definition no scenario uses | [AM2109](../../reference/technical/error-codes.md#am2109) |
 
-It also lists warnings about the definitions themselves: two with the same expression ([AM2107](../../reference/technical/error-codes.md#am2107)), a Cucumber expression that does not compile ([AM2106](../../reference/technical/error-codes.md#am2106)), a step file whose steps are registered on a different node than the folder it sits in ([AM2105](../../reference/technical/error-codes.md#am2105)). The command reference is [`autometa steps`](../../reference/technical/cli.md#autometa-steps). To check the project in stages, with a verdict and an exit code that fail on any error, see [Verify your project](./verify-your-project.md): its `resolve` stage is this report.
+It also lists warnings about the definitions themselves: two with the same expression ([AM2107](../../reference/technical/error-codes.md#am2107)) and a Cucumber expression that does not compile ([AM2106](../../reference/technical/error-codes.md#am2106)). The command reference is [`autometa steps`](../../reference/technical/cli.md#autometa-steps). To check the project in stages, with a verdict and an exit code that fail on any error, see [Verify your project](./verify-your-project.md): its `resolve` stage is this report.
 
 ## Before you start
 
@@ -371,7 +371,6 @@ pnpm exec autometa steps --json | jq -r '.diagnostics[] | select(.code == "AM210
 ## What it does not check
 
 - **It imports your step files.** To list the definitions it has to run the top level of every event, support and step file, as `autometa run` does before a feature. It loads TypeScript directly and does not use the `builder` options of your config (`tsconfig`, `external`), which `autometa run --standalone` bundles with, so a file that depends on a `tsconfig` `paths` alias can fail to load here; the command then exits `3` and names the error. The `#groups/*` alias of a suite tree is a `package.json` `imports` entry, which Node resolves, so it loads.
-- **Tables and doc strings** are not checked against what a step declares. [`autometa verify`](./verify-your-project.md#tables-and-doc-strings) checks them.
 - **Custom parameter types** are exact: the check compiles each expression against the types its own runner registered, so `{drinkSize}` matches what a run matches, and a misspelt `{drnkSize}` is reported as [AM2106](../../reference/technical/error-codes.md#am2106).
 - **A step written outside a feature file** (a step called from code) is not seen, so a definition used only that way reads as unused.
 

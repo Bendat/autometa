@@ -1,0 +1,38 @@
+import { defineEnv, defineParameterType, defineSuite, e } from "@autometa/autometa";
+import { DRINKS, isDrink, type Drink } from "./menu";
+
+/** `{drink}` in a step's text: one of the drinks the café sells, handed to the step as a `Drink`. */
+const drink = defineParameterType({
+  name: "drink",
+  regexp: new RegExp(DRINKS.join("|")),
+  transformer: (text: string): Drink => {
+    if (!isDrink(text)) throw new Error(`"${text}" is not on the menu`);
+    return text;
+  },
+});
+
+/**
+ * What the café reads from its environment. The values come from `.env` (committed, with demo values), then
+ * `.env.<profile>`, `.env.local` (never committed) and the process environment.
+ */
+const cafeEnv = defineEnv({
+  CAFE_NAME: e.string().default("The Corner Cafe"),
+  // Unset, the scenarios call the café the worker started (see the `cafe` fixture).
+  CAFE_URL: e.url().optional(),
+  LOYALTY_URL: e.url().optional(),
+  // Sent with every call as the `api-key` header. A secret: it is masked wherever the client writes text.
+  CAFE_API_KEY: e.string().secret().default("demo-cafe-key-0001"),
+  // Optional at the root: only the loyalty group needs the key.
+  CAFE_LOYALTY_KEY: e.string().secret().optional(),
+});
+
+/**
+ * The root of the tree. Every group and module below it sees these steps, hooks, parameter types and matchers.
+ * `defineSuite` returns the node, and the functions that declare on it.
+ */
+export const root = defineSuite({
+  env: cafeEnv,
+  parameterTypes: [drink],
+});
+
+export const { Given, Then, tableOf, docStringOf } = root;

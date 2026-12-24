@@ -35,7 +35,10 @@ Autometa replaces `<drink>` and `<price>` with the text of each row before it lo
 
 A step's phrase is a Cucumber expression: ordinary text, with `{...}` holes that match a part of the phrase and hand it to the function as an argument. Autometa has the usual built-in types: `{int}`, `{float}`, `{word}` and `{string}`.
 
-```ts title="src/steps/menu.steps.ts" file=examples/cafe-guide/src/steps/menu.steps.ts region=menu-steps
+```ts title="src/steps/menu.steps.ts" file=examples/cafe-guide/integration/stages/parameter-types/src/steps/menu.steps.ts
+import { PRICES } from "../menu";
+import { Given, Then } from "../suite";
+
 // `{drink}` arrives as a `Drink`, `{int}` as a number, and the world comes last.
 Given("the café sells {drink}", (name, { log }) => {
   log(`selling ${name} at ${PRICES[name]}`);
@@ -48,13 +51,14 @@ Then("{drink} costs {int}", (name, price: number, { ensure }) => {
 
 The function receives one argument for each hole, in order, and the world after them. `{int}` becomes a `number`. `{drink}` is not built in, so it needs a definition.
 
-The file imports `PRICES` from `../menu`, and `Given` and `Then` from `../suite`.
-
 ## Declare a parameter type
 
 `defineParameterType` says what a hole matches and what it becomes. `{drink}` matches the name of a drink the café sells, and becomes a `Drink`, which TypeScript knows to be one of three strings.
 
-```ts title="src/suite.ts" file=examples/cafe-guide/src/suite.ts region=drink-type
+```ts title="src/suite.ts" file=examples/cafe-guide/integration/stages/parameter-types/src/suite.ts
+import { defineParameterType, defineSuite } from "@autometa/autometa";
+import { DRINKS, isDrink, type Drink } from "./menu";
+
 /** `{drink}` in a step's text: one of the drinks the café sells, handed to the step as a `Drink`. */
 const drink = defineParameterType({
   name: "drink",
@@ -64,11 +68,19 @@ const drink = defineParameterType({
     return text;
   },
 });
+
+/**
+ * The root of the tree. Every group and module below it sees these steps, hooks, parameter types and matchers.
+ * `defineSuite` returns the node, and the functions that declare on it.
+ */
+export const root = defineSuite({
+  parameterTypes: [drink],
+});
+
+export const { Given, Then } = root;
 ```
 
-It reads the menu, so a drink added to `src/menu.ts` is a drink the phrase matches. In `src/suite.ts`, import `defineParameterType`, `DRINKS`, `isDrink` and `Drink`, and give the type to the root: `defineSuite({ parameterTypes: [drink] })`. A parameter type declared on a node is seen by that node's steps and by every node below it.
-
-Export `Then` from the root beside `Given`, as `export const { Given, Then } = root;`, so the steps file can import it.
+It reads the menu, so a drink added to `src/menu.ts` is a drink the phrase matches. The type is given to the root with `parameterTypes`. A parameter type declared on a node is seen by that node's steps and by every node below it. The root also exports `Then` beside `Given`, for the steps file to import.
 
 ## Run it
 

@@ -60,6 +60,7 @@
   },
   "dependencies": {
     "@autometa/assertions": "workspace:*",
+    "@autometa/cucumber-expressions": "workspace:*",
     "@autometa/env": "workspace:*",
     "@autometa/errors": "workspace:*",
     "@autometa/events": "workspace:*",

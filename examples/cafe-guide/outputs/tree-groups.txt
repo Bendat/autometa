@@ -1,6 +1,4 @@
 src/features/
-├── loyalty/
-│   └── loyalty.feature
 ├── orders/
 │   ├── takeaway/
 │   │   └── takeaway.feature
@@ -16,9 +14,6 @@ src/features/
 ├── published-menu.feature
 └── tabs.feature
 src/glue/
-├── loyalty/
-│   ├── loyalty.steps.ts
-│   └── node.ts
 └── orders/
     ├── takeaway/
     │   ├── node.ts
@@ -26,5 +21,4 @@ src/glue/
     ├── node.ts
     └── orders.steps.ts
 src/lib/
-└── loyalty/
-    └── loyalty-cards.ts
+└── tab.ts

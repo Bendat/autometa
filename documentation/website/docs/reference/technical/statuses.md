@@ -13,7 +13,7 @@ A scenario ends with one of **seven statuses**. Four are the ones every BDD tool
 | --- | --- | --- |
 | `passed` | Every step passed. | Yes |
 | `failed` | A hook or a step threw, or timed out. | No |
-| `skipped` | It did not run (`@skip`, a tag filter, skip mode, no steps), or a step ended it with `skip(reason)`. The terminal report counts one the tag filter left out as not selected instead. | Yes |
+| `skipped` | It did not run (`@skip`, a tag filter, skip mode, no steps). The terminal report counts one the tag filter left out as not selected instead. | Yes |
 | `pending` | A step is marked pending (`Pending(...)`, or `skip(reason)` from a step or a `Before` hook). | Yes |
 | `inconclusive` | The evidence does not decide: a judge abstained. | No |
 | `judge-error` | The grader failed, not the subject: the judge was down, or answered nonsense. | No |
@@ -134,7 +134,7 @@ interface ScenarioOutcome {
 A scenario that is not retried makes one attempt, so `outcome.status` equals the event's `status` and `outcome.attempts` is `1` (`0` for a scenario Autometa skipped without running it, see [Skipped scenarios](./events.md#skipped-scenarios)). With [retries](#flaky-scenarios) the scenario reports every attempt, and `outcome` is on the last one. A listener that wants one result for each scenario reads the `scenario.completed` that has `outcome`:
 
 ```ts title="src/support/outcomes.events.ts"
-import { outcomeFailsRun, registerTestListener } from "@autometa/events";
+import { outcomeFailsRun, registerTestListener } from "@autometa/autometa/events";
 
 registerTestListener({
   onScenarioCompleted({ event }) {
@@ -171,7 +171,7 @@ Only a failure is retried. A scenario that is `skipped`, `pending` or has ended 
 A listener sees each attempt as its own `scenario.started` and `scenario.completed`, with `attempt` (zero-based) and `willBeRetried` on the completed event:
 
 ```ts title="src/support/flaky.events.ts"
-import { registerTestListener } from "@autometa/events";
+import { registerTestListener } from "@autometa/autometa/events";
 
 registerTestListener({
   onScenarioCompleted({ event }) {

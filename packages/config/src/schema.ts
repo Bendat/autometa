@@ -160,8 +160,15 @@ export type ReportAccent = (typeof REPORT_ACCENTS)[number];
 
 export const ReportAccentSchema = z.enum(REPORT_ACCENTS);
 
+/**
+ * `reporting.ciGroups`: whether the standalone runtime folds each passed scenario's output into a CI log group, and in
+ * which provider's syntax. `auto` reads the environment.
+ */
+export const CiGroupsSchema = z.enum(["auto", "off", "github", "gitlab", "azure"]);
+
 export const ReporterSchema = z
   .object({
+    ciGroups: CiGroupsSchema.optional(),
     terminal: z
       .object({
         logs: z.enum(["auto", "all", "failed"]).optional(),

@@ -1000,6 +1000,10 @@ const mergeReporting = (
     }
   }
 
+  if (override.ciGroups !== undefined) {
+    result.ciGroups = override.ciGroups;
+  }
+
   if (override.terminal !== undefined) {
     const terminal = result.terminal ? { ...result.terminal } : {};
     if (override.terminal?.logs !== undefined) {
@@ -1311,6 +1315,9 @@ const cloneReporting = (
   reporting: ReportingConfigValue
 ): ReportingConfigValue => {
   const clone: ReportingConfigValue = {};
+  if (reporting.ciGroups !== undefined) {
+    clone.ciGroups = reporting.ciGroups;
+  }
   if (reporting.terminal) {
     clone.terminal = { ...reporting.terminal };
   }

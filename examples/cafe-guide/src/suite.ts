@@ -1,5 +1,6 @@
-import { defineEnv, defineMatcher, defineParameterType, defineSuite, e, httpClient, response, type HTTPResponse } from "@autometa/autometa";
+import { assertionChecks, defineEnv, defineMatcher, defineParameterType, defineSuite, e, httpChecks, httpClient, response, type HTTPResponse } from "@autometa/autometa";
 import { startCafeApi } from "./cafe-api/server";
+import { Tab } from "./lib/tab";
 import { DRINKS, isDrink, type Drink } from "./menu";
 
 // #region drink-type
@@ -15,9 +16,28 @@ const drink = defineParameterType({
 // #endregion
 
 // #region matcher
-/** `ensure(name).toBeOnTheMenu()`, and `is.toBeOnTheMenu()` inside `toEqual`. */
+/** `ensure(name).toBeOnTheMenu()`, and `is.toBeOnTheMenu()` inside an object or a list. */
 const toBeOnTheMenu = defineMatcher({
-  check: (actual: string) => ({ pass: isDrink(actual) }),
+  // What a failure calls the value, in place of `value`.
+  subject: "the drink",
+  check: (actual: string) => ({
+    pass: isDrink(actual),
+    message: (negated) => `"${actual}" is ${negated ? "" : "not "}on the menu (${DRINKS.join(", ")})`,
+    actual,
+  }),
+});
+// #endregion
+
+// #region domain-matcher
+/** `ensure(reply).toBeAQueuedOrderFor("latte")`: the café accepted the order, and it is waiting to be made. */
+const toBeAQueuedOrderFor = defineMatcher({
+  subject: "the order",
+  check: (actual: HTTPResponse<OrderReply>, name: Drink) => {
+    // The same checks as `toHaveStatus` and `toMatchObject`, so a failure reads as theirs do.
+    const accepted = httpChecks.toHaveStatus(actual, 201);
+    if (!accepted.pass) return accepted;
+    return assertionChecks.toMatchObject(actual.data, { drink: name, status: "queued" });
+  },
 });
 // #endregion
 
@@ -58,7 +78,7 @@ export interface OrderReply {
 export const root = defineSuite({
   env: cafeEnv,
   parameterTypes: [drink],
-  assertions: { matchers: { toBeOnTheMenu } },
+  assertions: { matchers: { toBeOnTheMenu, toBeAQueuedOrderFor } },
   // #region state
   // What a scenario remembers, named the way the business names it: the answer to the order it placed.
   state: { order: response<HTTPResponse<OrderReply>>("Place Order") },
@@ -79,17 +99,8 @@ export const root = defineSuite({
         ),
         // #endregion
         // #region tab-fixture
-        // One tab per scenario: the totals of what the scenario ordered. It is closed when the scenario ends.
-        tab: fixture(
-          ({ cleanup }) => {
-            const tab = { totals: [] as number[], closed: false };
-            cleanup.add("close the tab", () => {
-              tab.closed = true;
-            });
-            return tab;
-          },
-          { scope: "scenario" }
-        ),
+        // A new tab for each scenario: what the customer in it has put on it.
+        tab: fixture(() => new Tab(), { scope: "scenario" }),
         // #endregion
       },
       {
