@@ -6,6 +6,5 @@
 ---
 
 A parameter type's RegExp keeps its `u` flag: `/\p{Lu}[\p{L} ]*/u` now matches accented names. An expression that names
-such a type is compiled with `u`. The other flags (`i`, `s`, `m`, `g`, `y`, `v`) cannot apply to one parameter of a step
-expression, so `defineParameterType` now refuses them, naming the type and the flag. Before, `s` and `v` were dropped
-silently; remove them if a suite has them.
+such a type is compiled with `u`. `i`, `m`, `g` and `y` were already refused by Cucumber, and the error now names the
+type. `s` and `v` are still ignored, now with the warning AM2541; 2.0 will refuse them.

@@ -26,6 +26,8 @@ export {
 	isParameterPatternError,
 	parameterFlagProblem,
 	rememberPatterns,
+	warnIgnoredFlags,
+	IGNORED_FLAG_CODE,
 } from "./parameter-flags";
 
 export type { CachedStep, StepDiff, StepDiffList, LimitedStepDiffs } from "./types";

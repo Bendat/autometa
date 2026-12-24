@@ -1,3 +1,5 @@
+import { parameterFlagProblem, warnIgnoredFlags } from "@autometa/cucumber-expressions";
+
 import { invalid } from "./errors";
 import { refuseUnknownKeys } from "./unknown-keys";
 import type { FacetContext, FacetDef, MatcherDef, Narrowing, ParameterType } from "./types";
@@ -61,15 +63,11 @@ export function defineParameterType<const N extends string, T>(
   if (patterns.length === 0 || !patterns.every((pattern) => pattern instanceof RegExp)) {
     throw invalid(`defineParameterType("${name}"): regexp must be a RegExp, or a list of them.`);
   }
-  // Cucumber joins the patterns' texts into one RegExp per expression: `u` is carried over and `d` changes no match.
-  for (const pattern of patterns as RegExp[]) {
-    const flag = pattern.flags.replace(/[du]/gu, "")[0];
-    if (flag !== undefined) {
-      throw invalid(
-        `defineParameterType("${name}"): the regexp ${String(pattern)} has the flag "${flag}", which cannot be applied to one parameter of a step expression. Only "u" (and "d") may be set.`
-      );
-    }
+  const flagProblem = parameterFlagProblem(name, patterns);
+  if (flagProblem) {
+    throw invalid(`defineParameterType("${name}"): ${flagProblem}`);
   }
+  warnIgnoredFlags(name, patterns);
   if (typeof transformer !== "function") {
     throw invalid(`defineParameterType("${name}"): transformer must be a function.`);
   }

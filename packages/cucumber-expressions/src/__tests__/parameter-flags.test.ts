@@ -1,5 +1,5 @@
 import { CucumberExpression, ParameterTypeRegistry } from "@cucumber/cucumber-expressions";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { createDefaultParameterTypes, defineParameterType } from "../parameter-types";
 
@@ -62,10 +62,25 @@ describe("parameter type regexp flags", () => {
     expect(() => new CucumberExpression("{letters} in {city}", registry)).toThrow(/parameter type "letters".*add the u flag/u);
   });
 
-  it.each(["i", "s", "m", "g", "y", "v"])("refuses the %s flag, naming the type and the flag", (flag) => {
+  it.each(["i", "m", "g", "y"])("refuses the %s flag, naming the type and the flag", (flag) => {
     expect(() => registryWith({ name: "drink", pattern: new RegExp("tea", flag) })).toThrow(
       new RegExp(`parameter type "drink".*flag "${flag}"`, "u")
     );
+  });
+
+  it.each(["s", "v"])("ignores the %s flag, as 1.0.0 did, and warns once naming the type and the flag", (flag) => {
+    const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
+    const type = { name: `ignored-${flag}`, pattern: new RegExp("t.a", flag) };
+
+    expect(valuesOf(`a {ignored-${flag}}`, registryWith(type), "a tea")).toEqual(["tea"]);
+    expect(valuesOf(`a {ignored-${flag}}`, registryWith(type), "a t\u2028a")).toBeUndefined();
+    expect(warn.mock.calls).toEqual([
+      [
+        expect.stringMatching(new RegExp(`^AM2541: parameter type "ignored-${flag}".*flag "${flag}".*ignored.*refused in 2\\.0`, "u")),
+        { type: "AutometaParameterTypeWarning", code: "AM2541" },
+      ],
+    ]);
+    warn.mockRestore();
   });
 
   it("accepts the d flag, which changes nothing about what matches", () => {

@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { createStepArgumentMatcher } from "@autometa/executor/internal";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SuiteTreeError, defineParameterType, defineSuite, getRegistry, readNode, resetRegistry } from "../index";
 import { createTreeEnvironment } from "../executor";
@@ -35,7 +35,7 @@ describe("a parameter type's regexp flags", () => {
     expect(argumentsFor(root, `I visit ${name}`)).toEqual([name]);
   });
 
-  it.each(["i", "s", "m"])("refuses the %s flag at the definition, with AM2502", (flag) => {
+  it.each(["i", "m", "g", "y"])("refuses the %s flag at the definition, with AM2502", (flag) => {
     let refusal: unknown;
     try {
       defineParameterType({ name: "drink", regexp: [/tea/, new RegExp("latte", flag)], transformer: (text) => text });
@@ -44,6 +44,18 @@ describe("a parameter type's regexp flags", () => {
     }
     expect(refusal).toBeInstanceOf(SuiteTreeError);
     expect((refusal as SuiteTreeError).code).toBe("AM2502");
-    expect((refusal as SuiteTreeError).message).toContain(`defineParameterType("drink"): the regexp /latte/${flag} has the flag "${flag}"`);
+    expect((refusal as SuiteTreeError).message).toContain(`defineParameterType("drink"): parameter type "drink": the regexp /latte/${flag} has the flag "${flag}"`);
+  });
+
+  it.each(["s", "v"])("accepts the %s flag with a warning, and runs the step as before", (flag) => {
+    const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
+    const drink = defineParameterType({ name: `tea-${flag}`, regexp: new RegExp("tea", flag), transformer: (text) => text });
+    const root = defineSuite({ parameterTypes: [drink] });
+    root.Given(`a {tea-${flag}}`, () => undefined);
+
+    expect(argumentsFor(root, "a tea")).toEqual(["tea"]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]?.[0]).toContain(`AM2541: parameter type "tea-${flag}": the regexp /tea/${flag}`);
+    warn.mockRestore();
   });
 });

@@ -74,8 +74,9 @@ flag cannot apply to one parameter only:
 
 - `u` is kept. When one type in an expression has it, the whole joined pattern is compiled with `u`.
 - `d` is allowed. It changes nothing about what matches.
-- `i`, `s`, `m`, `g`, `y` and `v` are refused when the type is defined, with an error that names the type and the
-  flag. In place of `i`, write both cases: `/[Ee]spresso|[Ll]atte/`.
+- `i`, `m`, `g` and `y` are refused when the type is defined, with an error that names the type and the flag. In place
+  of `i`, write both cases: `/[Ee]spresso|[Ll]atte/`.
+- `s` and `v` are ignored, with the warning [AM2541](../../reference/technical/error-codes.md#am2541). 2.0 will refuse them.
 
 The other types in an expression that is compiled with `u` must be readable with it. `u` is stricter about escapes:
 `/a\-b/` is valid without it and not with it. A pattern without `u` that has `\p{`, `\P{` or `\u{` is refused there too,

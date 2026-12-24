@@ -1,9 +1,11 @@
+import { sharedState } from "@autometa/errors";
 import type { CucumberExpression, ParameterType } from "@cucumber/cucumber-expressions";
 
 /*
  * Cucumber joins the parameter types' pattern *texts* into one RegExp for the whole expression, so a pattern's own flags
  * are lost. `u` is the one flag that is kept: the joined RegExp is built with it. `d` changes no match. Any other flag
- * would apply to the whole step or to none of it, so it is refused.
+ * would apply to the whole step or to none of it: Cucumber refuses `g`, `i`, `m` and `y`, and ignores the rest.
+ * Autometa 1.0.0 ignored `s` and `v` with it, so in 1.x they are ignored with a warning (AM2541); 2.0 refuses them.
  */
 
 /** A symbol registered with `Symbol.for`, so a copy of this package in another module format sees the same record. */
@@ -28,21 +30,54 @@ export class ParameterPatternError extends Error {
 export const isParameterPatternError = (error: unknown): boolean =>
   error instanceof Error && error.name === "ParameterPatternError";
 
-/** Why the flags of a parameter type's pattern cannot be honoured, or `undefined` when they can. */
-export function parameterFlagProblem(name: string, patterns: readonly unknown[]): string | undefined {
+/** The flags Cucumber itself refuses in a parameter type's pattern. */
+const REFUSED = /[gimy]/u;
+/** The flags that are ignored, with a warning, until 2.0. */
+const IGNORED = /[sv]/u;
+
+const flagOf = (patterns: readonly unknown[], wanted: RegExp) => {
   for (const pattern of patterns) {
-    if (!(pattern instanceof RegExp)) {
-      continue;
-    }
-    const flag = pattern.flags.replace(/[du]/gu, "")[0];
+    const flag = pattern instanceof RegExp ? wanted.exec(pattern.flags)?.[0] : undefined;
     if (flag !== undefined) {
-      return (
-        `parameter type "${name}": the regexp ${String(pattern)} has the flag "${flag}", which cannot be applied to one ` +
-        `parameter of a step expression. Only "u" (and "d") may be set; write the pattern so that it needs no other flag.`
-      );
+      return { pattern: String(pattern), flag };
     }
   }
   return undefined;
+};
+
+/** Why a parameter type's pattern cannot be used for its flags, or `undefined` when it can. */
+export function parameterFlagProblem(name: string, patterns: readonly unknown[]): string | undefined {
+  const found = flagOf(patterns, REFUSED);
+  return found
+    ? `parameter type "${name}": the regexp ${found.pattern} has the flag "${found.flag}", which cannot be applied to ` +
+        `one parameter of a step expression. Write the pattern so that it needs no flag other than "u".`
+    : undefined;
+}
+
+/** The code of the warning for a flag that is ignored. */
+export const IGNORED_FLAG_CODE = "AM2541";
+
+/** Shared by the copies of this package in one process, so they warn once between them (D-114). */
+const warnedFlags = sharedState<Set<string>>("@autometa/cucumber-expressions/warned-flags", 1, "@autometa/cucumber-expressions");
+
+/** Warns, once per type and pattern in a process, that a flag of the pattern is ignored. */
+export function warnIgnoredFlags(name: string, patterns: readonly unknown[]) {
+  const found = flagOf(patterns, IGNORED);
+  if (!found) {
+    return;
+  }
+  const warned = warnedFlags.getOrCreate(() => new Set());
+  // The suite tree registers another node's type under `name@1`: it is the same type, already warned about.
+  const key = `${name.replace(/@\d+$/u, "")} ${found.pattern}`;
+  if (warned.has(key)) {
+    return;
+  }
+  warned.add(key);
+  process.emitWarning(
+    `${IGNORED_FLAG_CODE}: parameter type "${name}": the regexp ${found.pattern} has the flag "${found.flag}", which is ` +
+      `ignored in a step expression and will be refused in 2.0. Remove the flag.`,
+    { type: "AutometaParameterTypeWarning", code: IGNORED_FLAG_CODE }
+  );
 }
 
 /** Records the patterns a parameter type was built from, whose flags Cucumber does not keep. */

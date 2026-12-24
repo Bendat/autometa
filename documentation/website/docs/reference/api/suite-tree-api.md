@@ -260,7 +260,7 @@ A step takes no `tags`. TypeScript rejects `{ tags }` on a step as an excess pro
 
 The handler gets **the expression's parameters in order, then the world**; `this` is the world too. A `{name}` in an expression must be a built-in (`int`, `float`, `number`, `word`, `string`, `bigdecimal`, `biginteger`, `byte`, `short`, `long`, `double`, `{}`) or a parameter type of the node or an ancestor; the types check it, and an unknown name is a compile error naming it.
 
-A parameter type's `regexp` may have the flags `u` and `d` only; any other is AM2502 at `defineParameterType`. `u` is kept: an expression that names a type with it is compiled with `u`, and each of its other types' patterns must then be valid under `u` and mean the same ([regexp flags](../../how-to/steps-and-data/cucumber-expressions.md#regexp-flags-and-accented-text)).
+A parameter type's `regexp` may have the flags `u` and `d`. `g`, `i`, `m` and `y` are AM2502 at `defineParameterType`; `s` and `v` are ignored with the warning [AM2541](../technical/error-codes.md#am2541). `u` is kept: an expression that names a type with it is compiled with `u`, and each of its other types' patterns must then be valid under `u` and mean the same ([regexp flags](../../how-to/steps-and-data/cucumber-expressions.md#regexp-flags-and-accented-text)).
 
 A step is visible to a feature when the step's node is the feature's node or an ancestor of it (`stepScoping: "scoped"`), or to every feature in the project (`"global"`, where a node's own step is still tried before an inherited one). The step on the nearest node wins. Hooks follow the same rule: scoped, a node's hooks reach its features and those below it; global, every hook reaches every feature.
 
