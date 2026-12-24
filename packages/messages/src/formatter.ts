@@ -25,6 +25,8 @@ export interface MessagesFormatterOptions extends MapperOptions {
   readonly catalogue?: DefinitionCatalogue;
   /** The environment (profile) the run uses, written as the run record. A host with no such thing leaves it out. */
   readonly environment?: string;
+  /** The CLI's version, written in the run record when `meta` names the release instead. */
+  readonly cli?: string;
   /**
    * Features that failed before their scenarios ran (no suite tree, a feature that cannot be
    * placed). Each is written as a failed test-run hook, so the stream shows it.
@@ -102,6 +104,7 @@ export function startMessagesFormatter(options: MessagesFormatterOptions): Messa
       ...(options.features ? { features: options.features } : {}),
       ...(options.catalogue ? { catalogue: options.catalogue } : {}),
       ...(options.environment !== undefined ? { environment: options.environment } : {}),
+      ...(options.cli !== undefined ? { cli: options.cli } : {}),
       ...(options.featureFailures ? { featureFailures: options.featureFailures } : {}),
     })
   );

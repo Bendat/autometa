@@ -17,6 +17,8 @@ pnpm exec autometa --no-such-option; echo $?
 # 2
 ```
 
+`autometa --version` prints the release the project is on: the version of the `@autometa/autometa` installed for the folder you run from. Where only `@autometa/cli` is installed, it prints the CLI's own version.
+
 ## `autometa run`
 
 Executes your feature files.

@@ -250,6 +250,11 @@ export interface RunRecord {
   readonly version: 1;
   /** The environment (profile) the run used: `-e`, `AUTOMETA_ENVIRONMENT`, the config's selector, or `default`. */
   readonly environment: string;
+  /**
+   * The CLI's version, when `meta.implementation` names the release (`@autometa/autometa`) the project is on. The two can
+   * differ. Absent when the project does not install the release, and `meta` then names the CLI's.
+   */
+  readonly cli?: string;
 }
 
 /** The body and media type of an attachment that carries one of Autometa's records. */

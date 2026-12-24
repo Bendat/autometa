@@ -173,6 +173,7 @@ export const RUN_SCHEMA: RecordSchema = {
   properties: {
     version: { const: 1 },
     environment: { type: "string" },
+    cli: { type: "string" },
   },
 };
 

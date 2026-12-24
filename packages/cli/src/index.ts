@@ -7,7 +7,7 @@ import { registerListCommand } from "./commands/list";
 import { registerRunCommand } from "./commands/run";
 import { registerStepsCommand } from "./commands/steps";
 import { registerVerifyCommand } from "./commands/verify";
-import { cliVersion } from "./version";
+import { cliVersion, installedRelease } from "./version";
 
 /** Exit code for a usage error the argument parser reports: an unknown option, a missing argument. */
 export const USAGE_ERROR_EXIT_CODE = 2;
@@ -21,7 +21,8 @@ function buildProgram(options: { readonly ownsProcess?: boolean }): Command {
   program
     .name("autometa")
     .description("Autometa command-line runner")
-    .version(cliVersion)
+    // The release the project is on; the CLI's own version where the umbrella package is not installed.
+    .version(installedRelease(process.cwd()) ?? cliVersion)
     // Throw instead of calling process.exit, so bin.ts can map a usage error to exit code 2.
     .exitOverride();
 
