@@ -15,7 +15,7 @@ describe("the run record", () => {
   beforeEach(() => resetEventBus());
   afterEach(() => resetEventBus());
 
-  const written = (environment?: string): readonly Envelope[] => {
+  const written = (environment?: string, cli?: string): readonly Envelope[] => {
     const sink = new MemorySink();
     const formatter = startMessagesFormatter({
       sink,
@@ -25,6 +25,7 @@ describe("the run record", () => {
       now: () => 1_700_000_000_000,
       testRunId: "k3f9a1b7c2d0e",
       ...(environment !== undefined ? { environment } : {}),
+      ...(cli !== undefined ? { cli } : {}),
     });
     formatter.finish({ success: true });
     return sink.envelopes;
@@ -50,6 +51,13 @@ describe("the run record", () => {
     const started = envelopes.findIndex((envelope) => envelope.testRunStarted);
     expect(envelopes[started + 1]?.attachment?.mediaType).toBe(RUN_MEDIA_TYPE);
     expect(problemsIn(envelopes)).toEqual([]);
+  });
+
+  it("names the CLI's version when the host gives it, beside the release that meta names", () => {
+    const [record] = records(written("component", "1.0.0-rc.4"));
+    const body = JSON.parse(record?.body ?? "") as unknown;
+    expect(body).toEqual({ version: 1, environment: "component", cli: "1.0.0-rc.4" });
+    expect(validateRecord(RECORD_SCHEMAS[RUN_MEDIA_TYPE]!, body)).toEqual([]);
   });
 
   it("is not written by a host that names no environment", () => {

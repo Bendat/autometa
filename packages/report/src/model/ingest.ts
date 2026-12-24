@@ -273,6 +273,7 @@ export class RunReader {
   private meta: RunMeta = {};
   /** From the run record, which `meta` has no field for. */
   private environment: string | undefined;
+  private cli: string | undefined;
   private id = "";
   private startedAt = 0;
   private finishedAt: number | undefined;
@@ -686,6 +687,7 @@ export class RunReader {
         const record = parseRecord<RunRecord>(attachment.body);
         if (typeof record?.environment === "string") {
           this.environment = record.environment;
+          this.cli = typeof record.cli === "string" ? record.cli : undefined;
         }
         return;
       }
@@ -822,6 +824,7 @@ export class RunReader {
       meta: {
         ...this.meta,
         ...(this.environment === undefined ? {} : { environment: this.environment }),
+        ...(this.cli === undefined ? {} : { cli: this.cli }),
       },
       features,
       scenarios: scenarios.map(({ astId: _astId, ...scenario }) => scenario),

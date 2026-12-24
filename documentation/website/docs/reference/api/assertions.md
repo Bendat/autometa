@@ -1828,7 +1828,7 @@ A step keeps at most 200 rows. One more row then says how many were left out; fa
 
 **A passing row never holds the value that was checked,** with one exception: `compared`. A comparison (`toBe`, `toEqual`, `toContain`, the number, string and date matchers) keeps the value it compared, up to 2 KB and marked when it was cut, and a table matcher keeps the table's columns and row count, and the subject's rows cut to those columns as cells of text. A matcher of your own keeps no `compared`, since its subject may be a whole response.
 
-**A failing row** holds the message and the expected and actual values.
+**A failing row** holds the message and the expected and actual values. Those two are cut at 100 members of a collection, 6 levels of depth and 16 KB; a failure that was cut is marked `lossy`, and its message is then what says how the values differ.
 
 **A poll that passed keeps no value of an earlier attempt.** Its last failure is the matcher's sentence without the values, or, for a matcher of your own, only its name; a producer that threw is named by the kind of error.
 

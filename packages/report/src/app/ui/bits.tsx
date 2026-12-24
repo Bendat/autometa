@@ -181,4 +181,27 @@ export function StepText({
 /** The disclosure row lives in the design-language module (D-218 L6); it is exported here too for older imports. */
 export { Disclosure } from "./language.js";
 
+/** A table as Gherkin writes it: the headings, then the rows. */
+export function GherkinTable({ rows }: { rows: string[][] }) {
+  return (
+    <table class="gt">
+      <tbody>
+        {rows.map((cells, at) => (
+          <tr key={at}>
+            {cells.map((cell, column) =>
+              at === 0 ? (
+                <th key={column} scope="col">
+                  {cell}
+                </th>
+              ) : (
+                <td key={column}>{cell}</td>
+              )
+            )}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 export { StatusMark };

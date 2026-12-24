@@ -100,6 +100,7 @@ describe("watchChildArgv", () => {
       "--workers": { given: { workers: 2 }, argv: ["--workers", "2"] },
       "--format": { given: { formats: ["messages"] }, argv: ["--format", "messages"] },
       "--verbose": { given: { verbose: true }, argv: ["--verbose"] },
+      "--ci-groups": { given: { ciGroups: "off" }, argv: ["--ci-groups", "off"] },
       "--strict": { given: { strict: true }, argv: ["--strict"] },
       "--no-preflight": { given: { preflight: false }, argv: ["--no-preflight"] },
       "--config": { given: { configPath: "autometa.config.ts" }, argv: ["--config", "autometa.config.ts"] },

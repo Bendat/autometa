@@ -1732,6 +1732,49 @@ pre.err.stack {
 .att[open] .mt {
   opacity: 1;
 }
+/* a step's log: one line beside its name, or one expander over its entries */
+.logline {
+  display: flex;
+  gap: 8px;
+  padding: 3px 8px 3px 4px;
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.logline .chev {
+  width: 12px;
+  flex: none;
+}
+.logtext {
+  color: var(--fg);
+  font-family: var(--mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+.loglines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.loglines li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.loglines pre {
+  min-width: 0;
+}
+.logsrc {
+  flex: none;
+  color: var(--muted);
+  font-size: 11px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0 5px;
+}
 /* assertions: a quiet count, then one row each */
 .as-count {
   display: inline-flex;

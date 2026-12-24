@@ -1,5 +1,4 @@
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { resolve as resolvePath } from "node:path";
 
 import { DiagnosticError } from "@autometa/errors";
@@ -13,6 +12,7 @@ import {
   type MessagesFormatter,
   type StepDefinitionEntry,
 } from "@autometa/messages";
+import { cliVersion, installedRelease } from "../version";
 
 /** The diagnostic code for a `--format` value that is not valid or not supported. */
 export const AM1012 = "AM1012";
@@ -164,22 +164,6 @@ export function buildCatalogue(
   return { steps: [...steps.values()], hooks: [...hooks.values()] };
 }
 
-export function implementationVersion(): string {
-  const require = createRequire(import.meta.url);
-  // The bundle sits in dist/, the sources in src/utils/: look in both places.
-  for (const candidate of ["../package.json", "../../package.json"]) {
-    try {
-      const { version } = require(candidate) as { version?: string };
-      if (typeof version === "string") {
-        return version;
-      }
-    } catch {
-      // Try the next place.
-    }
-  }
-  return "0.0.0";
-}
-
 export interface MessagesOutputOptions {
   readonly spec: MessagesFormatSpec;
   /** Paths typed on the command line are relative to this folder. */
@@ -218,9 +202,12 @@ export function startMessagesOutput(options: MessagesOutputOptions): MessagesOut
   try {
     // The stream masks with the env module's redactor. It is filled at the start of every run (D-96 item 1), not here:
     // `.secret()` values as an env is read, secret-looking process variables when the run starts.
+    // The stream names the release the project is on; the CLI's version, which can differ, goes in the run record.
+    const release = installedRelease(options.projectRoot);
     const formatter = startMessagesFormatter({
       sink: new NdjsonFileSink(path),
-      meta: detectMeta(implementationVersion()),
+      meta: detectMeta(release ?? cliVersion),
+      ...(release !== undefined ? { cli: cliVersion } : {}),
       features: options.features,
       catalogue: options.catalogue,
       ...(options.featureFailures ? { featureFailures: options.featureFailures } : {}),

@@ -25,6 +25,9 @@ export function redactText(text: string): string {
   return redacted;
 }
 
+/** How many times a limit has left part of a value out of what was rendered, so that a diff can say it may not show it all. */
+let cuts = 0;
+
 /** Runs `build` and says whether anything it rendered had a value masked. */
 export function watchingMasks<R>(build: () => R): { readonly result: R; readonly masked: boolean } {
   const before = maskings;
@@ -117,6 +120,7 @@ function listed(value: readonly unknown[] | Set<unknown>, walk: Walk, depth: num
     );
   }
   if (total > MAX_MEMBERS) {
+    cuts += 1;
     members.push(note(walk, `... ${total - MAX_MEMBERS} more`));
   }
   return members;
@@ -155,6 +159,7 @@ function named(value: object, walk: Walk, depth: number): Record<string, unknown
     }
   });
   if (total > MAX_MEMBERS) {
+    cuts += 1;
     own(out, "...", note(walk, `${total - MAX_MEMBERS} more`));
   }
   return out;
@@ -201,6 +206,7 @@ function safe(value: unknown, walk: Walk, depth: number): unknown {
     return note(walk, "[Circular]");
   }
   if (depth >= MAX_DEPTH || walk.nodes >= MAX_NODES) {
+    cuts += 1;
     return note(walk, Array.isArray(value) ? "[Array]" : "[Object]");
   }
   walk.seen.add(value);
@@ -214,6 +220,10 @@ function safe(value: unknown, walk: Walk, depth: number): unknown {
 
 /** `text` cut to `limit` bytes of UTF-8, never in the middle of a character. */
 export function cap(text: string, limit: number): { readonly text: string; readonly truncated: boolean } {
+  // No UTF-16 unit takes more than three bytes of UTF-8, so a short text is known to fit without encoding it.
+  if (text.length * 3 <= limit) {
+    return { text, truncated: false };
+  }
   const bytes = Buffer.from(text, "utf8");
   if (bytes.length <= limit) {
     return { text, truncated: false };
@@ -225,9 +235,17 @@ export function cap(text: string, limit: number): { readonly text: string; reado
   return { text: bytes.subarray(0, end).toString("utf8"), truncated: true };
 }
 
+/** {@link safe} for a whole value. A primitive holds no members, so it needs no walk. */
+function shown(value: unknown): unknown {
+  if (typeof value === "number" || typeof value === "boolean" || value === null) {
+    return value;
+  }
+  return typeof value === "string" ? redactText(value) : safe(value, { json: false, seen: new Set(), nodes: 0 }, 0);
+}
+
 const written = (value: unknown, breakLength: number): string =>
   redactText(
-    inspect(safe(value, { json: false, seen: new Set(), nodes: 0 }, 0), {
+    inspect(shown(value), {
       depth: Infinity,
       breakLength,
       maxArrayLength: Infinity,
@@ -274,10 +292,32 @@ export function diffValue(value: unknown): unknown {
   try {
     const out = safe(value, { json: true, seen: new Set(), nodes: 0 }, 0);
     const json = JSON.stringify(out);
-    return json === undefined || Buffer.byteLength(json) <= DIFF_LIMIT ? out : `${cap(json, DIFF_LIMIT).text}…`;
+    if (json === undefined || Buffer.byteLength(json) <= DIFF_LIMIT) {
+      return out;
+    }
+    cuts += 1;
+    return `${cap(json, DIFF_LIMIT).text}…`;
   } catch {
+    cuts += 1;
     return "[unreadable]";
   }
+}
+
+/**
+ * The sides of a failure's diff, each rendered by {@link diffValue}. A side is rendered when its key is given. `lossy`
+ * says a limit (members, depth or size) left part of one out, so the two may read the same where the values differ.
+ */
+export function diffSides(sides: { readonly expected?: unknown; readonly actual?: unknown }): {
+  readonly expected?: unknown;
+  readonly actual?: unknown;
+  readonly lossy?: true;
+} {
+  const before = cuts;
+  const out = {
+    ...("expected" in sides ? { expected: diffValue(sides.expected) } : {}),
+    ...("actual" in sides ? { actual: diffValue(sides.actual) } : {}),
+  };
+  return cuts > before ? { ...out, lossy: true } : out;
 }
 
 export function messageText(message: string, limit = MESSAGE_LIMIT): string {

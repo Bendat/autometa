@@ -358,6 +358,7 @@ function mergeMeta(metas: readonly RunMeta[]): RunMeta {
     // One for every shard (checkEnvironment).
     environment: same((meta) => meta.environment),
     implementation: all((meta) => meta.implementation),
+    cli: all((meta) => meta.cli),
     runtime: all((meta) => meta.runtime),
     os: all((meta) => meta.os),
     cpu: all((meta) => meta.cpu),

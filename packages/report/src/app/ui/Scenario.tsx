@@ -23,8 +23,16 @@ import {
   showFilteredTree,
 } from "../state.js";
 import { summarizeNode } from "../../model/summary.js";
-import { Attachments, DiffView, failedAssertion } from "./Attachments.js";
-import { Disclosure, StatusBadge, StepText, toneOf, allHeld } from "./bits.js";
+import { stepMessage } from "../failure-text.js";
+import { Attachments, assertionRows } from "./Attachments.js";
+import {
+  Disclosure,
+  GherkinTable,
+  StatusBadge,
+  StepText,
+  toneOf,
+  allHeld,
+} from "./bits.js";
 import { HistoryLine } from "./History.js";
 import { Icon, StatusMark } from "./icons.js";
 import { Marks } from "./Marks.js";
@@ -98,28 +106,6 @@ function CopyButton({ text, label }: { text: string; label: string }) {
   );
 }
 
-function GherkinTable({ rows }: { rows: string[][] }) {
-  return (
-    <table class="gt">
-      <tbody>
-        {rows.map((cells, at) => (
-          <tr key={at}>
-            {cells.map((cell, column) =>
-              at === 0 ? (
-                <th key={column} scope="col">
-                  {cell}
-                </th>
-              ) : (
-                <td key={column}>{cell}</td>
-              )
-            )}
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  );
-}
-
 const broke = (status: Status): boolean =>
   status !== "passed" && status !== "skipped" && status !== "unknown";
 
@@ -171,7 +157,8 @@ function StepRow({
   attachments: Record<string, Attachment>;
   definition: StepDef | undefined;
 }) {
-  const diff = failedAssertion(step.attachments, attachments);
+  const rows = assertionRows(step.attachments, attachments);
+  const said = step.error && stepMessage(step.error.message, rows);
   const wrong = broke(step.status);
   const label = notRun ? "Not run" : STATUS_LABEL[step.status];
   const hasUnder =
@@ -222,19 +209,18 @@ function StepRow({
             {step.error && (
               <>
                 <pre class="err" role="alert" tabIndex={0}>
-                  {step.error.message}
+                  {said}
                 </pre>
-                {diff && (
-                  <DiffView expected={diff.expected} actual={diff.actual} />
-                )}
                 {step.error.stack && (
                   <Disclosure cls="mini" title="Stack trace">
-                    <pre class="mono err stack">{step.error.stack}</pre>
+                    <pre class="mono err stack">
+                      {stepMessage(step.error.stack, rows, step.error.message)}
+                    </pre>
                   </Disclosure>
                 )}
               </>
             )}
-            <Attachments ids={step.attachments} attachments={attachments} broke={wrong} />
+            <Attachments ids={step.attachments} attachments={attachments} broke={wrong} said={said} />
           </>
         )
       }
@@ -249,6 +235,12 @@ function StepRow({
 
 function HookRow({ hook, attachments }: { hook: HookRes; attachments: Record<string, Attachment> }) {
   const wrong = hook.status !== "passed";
+  const said =
+    hook.error &&
+    stepMessage(
+      hook.error.message,
+      assertionRows(hook.attachments, attachments)
+    );
   return (
     <div
       class={`step hook st-${hook.status} ${wrong ? "broke" : ""}`}
@@ -272,10 +264,10 @@ function HookRow({ hook, attachments }: { hook: HookRes; attachments: Record<str
           <div class="under">
             {hook.error && (
               <pre class="err" tabIndex={0}>
-                {hook.error.message}
+                {said}
               </pre>
             )}
-            <Attachments ids={hook.attachments} attachments={attachments} broke={wrong} />
+            <Attachments ids={hook.attachments} attachments={attachments} broke={wrong} said={said} />
           </div>
         )}
       </div>

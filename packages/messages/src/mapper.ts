@@ -126,6 +126,8 @@ export interface StartOptions {
   readonly catalogue?: DefinitionCatalogue;
   /** The environment (profile) the run uses, written as the run record. A host with no such thing leaves it out. */
   readonly environment?: string;
+  /** The CLI's version, written in the run record when `meta` names the release instead. */
+  readonly cli?: string;
   /**
    * Features that failed before their scenarios ran. Each is written as a failed `BEFORE_TEST_RUN`
    * hook, right after `testRunStarted`, with its feature loaded first so a viewer can show it.
@@ -403,7 +405,11 @@ export class MessagesMapper {
     if (options.environment !== undefined) {
       out.push({
         attachment: {
-          ...runAttachment({ version: RECORD_VERSION, environment: this.redact(options.environment) }),
+          ...runAttachment({
+            version: RECORD_VERSION,
+            environment: this.redact(options.environment),
+            ...(options.cli !== undefined ? { cli: options.cli } : {}),
+          }),
           contentEncoding: AttachmentContentEncoding.IDENTITY,
           testRunStartedId: this.testRunStartedId,
           timestamp: toTimestamp(options.timestamp),

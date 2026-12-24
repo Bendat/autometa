@@ -726,7 +726,7 @@ The report makes one point from the files it is given. If the suite is cut into 
 
 ## What the report shows
 
-**The overview** answers one question: does anything need attention? A run where nothing fails says so in one line, and stops there. A run with problems lists them under *Needs attention*, by cause (many scenarios failing for one reason are one row), by feature, or by group. A feature that failed before its scenarios ran (such as [AM2506](./error-codes.md#am2506)) is listed there as well, so a run that did not run never looks green. *About this run* holds the environment, the slowest scenarios and the step totals, collapsed.
+**The overview** answers one question: does anything need attention? A run where nothing fails says so in one line, and stops there. A run with problems lists them under *Needs attention*, by cause (many scenarios failing for one reason are one row), by feature, or by group. A feature that failed before its scenarios ran (such as [AM2506](./error-codes.md#am2506)) is listed there as well, so a run that did not run never looks green. *About this run* holds the environment, the slowest scenarios and the step totals, collapsed. Its *Autometa* line names the release the run used (the project's installed `@autometa/autometa`) and the CLI beside it, as *autometa 1.0.0, cli 1.0.1*: [the run record](./messages.md#the-run-record) carries the second. A project that installs the CLI alone shows the CLI's version once.
 
 **The tree** has the groups and modules (with `--project`; each has [a page of its own](#groups-and-modules)), the features, their Rules, outlines with their Examples and rows, and the scenarios. It starts with what did not pass; *Show all* lists everything. Search, status, tag and group or module filters narrow it (see [Filters on the Features tab](#filters-on-the-features-tab)), and the arrow keys move through it.
 
@@ -734,7 +734,31 @@ The report makes one point from the files it is given. If the suite is cut into 
 
 **A scenario** is shown as Gherkin: the Background (a feature's or a Rule's) and the steps with their keywords, parameters, data tables and doc strings, then the hooks that ran before and after. A failed step shows its error, the stack trace, and where its step definition is. Attachments sit under the step that made them, and an HTTP exchange is shown as a request line (method, route, status, duration) that opens to its record and the transcript Autometa attached after it. What a step or hook attached is a line under it that opens; a log entry is titled **Log**, or **Console** for what was written to the console, with its level when it is not info (`Console · warn`), and its media type shows on hover.
 
-**Assertions** of a step or hook are listed in the order they ran, among its attachments. A step that passed shows only a count, *3 assertions*, which opens to the rows; a step that did not pass shows them open. A row reads as a sentence, such as *status is 201* or *total is '10.00' (got '9.5')*, with where it is written; soft failures are listed where they happened. A failed row opens to its message and diff, and *compared* opens to the value or table a passing row compared. [What is recorded](../api/assertions.md#what-is-recorded) says what a row can and cannot hold.
+An attachment with no file name is called by its type (*Log*, *Console* for console output, *Text*, *JSON*, *PNG image*), and hovering the name shows its media type.
+
+**A step's log** is what it wrote with `log(...)` and what was captured from its console. Entries that follow one another are one row, in the order they were written. A single line under 100 characters is shown beside the name, with nothing to open:
+
+```text
+Log · the app answered 200 true: applied
+```
+
+Anything longer is one row that names its length, such as *Log · 3 lines*, closed on a step that passed and open on one that did not. A row that is all console output is called *Console*; in a row that has both, each console line is marked. An HTTP exchange or any other attachment made between two entries stays between them, so a log, an exchange and a log are three rows. Hovering an entry shows its media type, with its level. For a step that wrote this:
+
+```ts
+log("looking up the order");
+console.log("GET /orders/7");
+log("the order is open");
+```
+
+the row reads *Log · 3 lines* and opens to:
+
+```text
+looking up the order
+[console] GET /orders/7
+the order is open
+```
+
+**Assertions** of a step or hook are listed in the order they ran, directly under their count, before its log and attachments. An assertion made between two log entries does not part them. A step that passed shows only the count, *3 assertions*, which opens to the rows; a step that did not pass shows them open. A row reads as a sentence, such as *status is 201* or *total is '10.00' (got '9.5')*, with where it is written; soft failures are listed where they happened. A failed row that carries an expected and an actual value is open, with its diff under its message; one without opens on a click. *compared* opens to the value, or a table's rows, a row compared. A row says *values withheld* when its record holds no value, and *values masked* when a mask hid something in one. A table check whose record carries its compared cells draws them as a table under *compared*. [What is recorded](../api/assertions.md#what-is-recorded) says what a row can and cannot hold.
 
 ### Filters on the Features tab
 
@@ -812,7 +836,7 @@ It works out the rest:
 - **Run-level failures**: a hook outside any scenario that did not pass, and a feature that failed before it ran, become problems of the run.
 - **Retries**: the last attempt of a scenario is the one shown.
 - **Repetitions**: a scenario's test cases, one for each repetition and all with its pickle, are read as one scenario: a new repetition starts where the attempt number goes back to `0`, and the scenario's status is `failed` when any repetition failed, else the first that did not pass, else `passed` (the same rule the executor applies). The scenario-outcome record of each repetition says which it is, and how many were planned.
-- **The expected and actual of a failed assertion** are drawn as a diff only when the run carries an assertion record with them. `ensure` writes one for each assertion, and the step also shows its error message, which is the assertion's own text. A run made with an older Autometa has no records and shows the message alone.
+- **The expected and actual of a failed assertion** are drawn as a diff only when the run carries an assertion record with them. `ensure` writes one for each assertion. The diff is drawn once, in the assertion's row, with the keys of objects in one order; the step's error message and stack are shown without their own text diff, and without the `Expected:` and `Received:` lines the diff already shows. They are kept when the record says it was cut at a limit (`lossy`), since its two values may read the same where the real ones differ, and two sides that read the same are not drawn as a diff. Only a record of the failure the step ended with takes anything out of its error: after a caught assertion, a different error is shown as it was thrown. A `Matcher: check` line in a message names the record's matcher instead, or is left out when there is none to name. A run made with an older Autometa has no records and shows the message alone, text diff included.
 - **The HTTP exchange** shows what the record holds: method, route, operation, status, duration, attempts, and the names of the query and header parameters. The record carries no headers or bodies, and the only URLs it holds are those of redirect hops, which the report does not invent. The transcript attachment shows what Autometa chose to write.
 - **Redirects** an exchange followed show under it as one quiet line, *2 redirects*, collapsed. It opens to the list: each hop's status and where it went, with a signed URL's signature and any query parameter a [`mask`](./configuration.md#reportingmask) names shown as `‹masked›`. An exchange that was not redirected shows nothing.
 - **Shown by rule.** A value that a wider scope masks and a narrower one revealed is listed in a *Shown by rule* row of the exchange, by name and never by value, so a value that is visible on purpose is visibly on purpose.

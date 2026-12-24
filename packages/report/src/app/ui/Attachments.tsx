@@ -9,6 +9,8 @@ import {
 } from "react-json-view-lite";
 import "react-json-view-lite/dist/index.css";
 
+import { diffText } from "../failure-text.js";
+import { isLogType, logLabel, plural } from "../format.js";
 import { hopTarget, redirectCount, textOf, type RedirectHop } from "../text.js";
 
 import {
@@ -87,12 +89,8 @@ export function DiffView({
   expected: unknown;
   actual: unknown;
 }) {
-  const text = (value: unknown): string =>
-    typeof value === "string"
-      ? value
-      : JSON.stringify(value, null, 2) ?? String(value);
   const structured = typeof expected === "object" || typeof actual === "object";
-  const parts = structured ? diffLines(text(expected), text(actual)) : [];
+  const parts = structured ? diffLines(diffText(expected), diffText(actual)) : [];
   return (
     <div role="group" aria-label="Expected versus actual">
       <div class="diff-key">
@@ -112,8 +110,8 @@ export function DiffView({
       <pre class="diff">
         {!structured && (
           <>
-            <div class="d">{`- ${text(expected)}`}</div>
-            <div class="a">{`+ ${text(actual)}`}</div>
+            <div class="d">{`- ${diffText(expected)}`}</div>
+            <div class="a">{`+ ${diffText(actual)}`}</div>
           </>
         )}
         {parts.map((part, index) =>
@@ -156,7 +154,7 @@ interface HttpRecord {
   revealed?: { headers?: string[]; query?: string[]; fields?: string[] };
 }
 
-export const statusClass = (status: number | undefined): string =>
+const statusClass = (status: number | undefined): string =>
   status === undefined
     ? "status5xx"
     : status >= 500
@@ -288,15 +286,15 @@ const dataUri = (attachment: Attachment): string =>
         attachment.body
       )}`;
 
-/** A quiet line that opens: an attachment's, or a load's figures for one operation. */
-export function Expander({
+function Expander({
   summary,
   mediaType,
   open,
   children,
 }: {
-  summary: ComponentChildren;
-  mediaType?: string | undefined;
+  /** What the line says of the attachment; without it, the name of its type. */
+  summary?: ComponentChildren;
+  mediaType: string;
   open?: boolean | undefined;
   children: ComponentChildren;
 }) {
@@ -306,33 +304,16 @@ export function Expander({
         <span class="chev">
           <Icon name="chevron" size={12} />
         </span>
-        {summary}
-        {mediaType !== undefined && (
-          <span class="mt">
-            {mediaType.replace("application/vnd.autometa.", "autometa/")}
+        {summary ?? <span title={mediaType}>{logLabel(mediaType)}</span>}
+        {summary !== undefined && (
+          <span class="mt" title={mediaType}>
+            {logLabel(mediaType)}
           </span>
         )}
       </summary>
       <div class="body">{children}</div>
     </details>
   );
-}
-
-const LOG_MEDIA_TYPE = "text/x.cucumber.log+plain";
-
-/**
- * What a log entry is called, from its media type (D-134): "Log", or "Console" for what a step wrote to the console,
- * and its level when it is not the ordinary one. `undefined` for anything that is not a log entry. The one place a log
- * is titled: a scenario's view and a load's example both draw their attachments here.
- */
-export function logLabel(mediaType: string): string | undefined {
-  const [type, ...parameters] = mediaType.split(";").map((part) => part.trim());
-  if (type !== LOG_MEDIA_TYPE) return undefined;
-  const value = (name: string): string | undefined =>
-    parameters.find((parameter) => parameter.startsWith(`${name}=`))?.slice(name.length + 1);
-  const word = value("source") === "console" ? "Console" : "Log";
-  const level = value("level");
-  return level === undefined || level === "info" ? word : `${word} · ${level}`;
 }
 
 export function AttachmentView({
@@ -395,20 +376,88 @@ export function AttachmentView({
         href={dataUri(attachment)}
         download={attachment.fileName ?? "attachment"}
       >
-        Download {attachment.fileName ?? type}
+        Download {attachment.fileName ?? logLabel(type)}
       </a>
     );
   }
-  // A log entry says what it is in a word; its media type is a detail, for a hover.
-  const log = logLabel(type);
   return (
     <Expander
-      mediaType={log === undefined ? type : undefined}
+      mediaType={type}
       open={open}
-      summary={log === undefined ? <span>{attachment.fileName ?? type}</span> : <span title={type}>{log}</span>}
+      summary={
+        attachment.fileName ? <span>{attachment.fileName}</span> : undefined
+      }
     >
       {body}
     </Expander>
+  );
+}
+
+/** The longest single line a log shows beside its name, with nothing to open. */
+const INLINE_LIMIT = 100;
+
+const isLogEntry = (attachment: Attachment | undefined): boolean =>
+  attachment !== undefined && !attachment.fileName && isLogType(attachment.mediaType);
+
+/**
+ * Entries of a log that were written one after another, as one row. A single short line is shown beside the name;
+ * anything longer is folded under a count of its lines. Each entry keeps its media type (its level and source) on
+ * hover.
+ */
+function LogRow({ entries, open }: { entries: readonly Attachment[]; open: boolean }) {
+  const read = entries.map((entry) => {
+    const text = textOf(entry).replace(/\n+$/, "");
+    return {
+      id: entry.id,
+      mediaType: entry.mediaType,
+      console: logLabel(entry.mediaType) === "Console",
+      text,
+      shown: maskDeep(pretty(text)) as string,
+    };
+  });
+  const allConsole = read.every((entry) => entry.console);
+  const name = allConsole ? "Console" : "Log";
+  const [only] = read;
+  if (read.length === 1 && only && !only.text.includes("\n") && only.text.length < INLINE_LIMIT) {
+    return (
+      <div class="logline">
+        <span class="chev" aria-hidden="true" />
+        <span>
+          {name} <span aria-hidden="true">·</span>{" "}
+          <span class="logtext" title={only.mediaType}>
+            {maskDeep(only.text) as string}
+          </span>
+        </span>
+      </div>
+    );
+  }
+  const lines = plural(
+    read.reduce((total, entry) => total + entry.shown.split("\n").length, 0),
+    "line"
+  );
+  return (
+    <details class="att logs" open={open}>
+      <summary aria-label={`${name}, ${lines}`}>
+        <span class="chev">
+          <Icon name="chevron" size={12} />
+        </span>
+        <span>
+          {name} <span aria-hidden="true">·</span> {lines}
+        </span>
+      </summary>
+      <div class="body">
+        <ul class="loglines">
+          {read.map((entry) => (
+            <li key={entry.id}>
+              {entry.console && !allConsole && <span class="logsrc">console</span>}
+              <pre class="mono plain" title={entry.mediaType}>
+                {entry.shown}
+              </pre>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </details>
   );
 }
 
@@ -440,49 +489,51 @@ const assertionOf = (attachment: Attachment | undefined): AssertionRow | undefin
 };
 
 /**
- * A step's or hook's evidence in the order it was made: one quiet line for each attachment, and a row for each assertion.
- * The rows are behind their count, closed unless the step or hook went wrong. An exchange's text is shown inside its
- * record.
+ * A step's or hook's evidence: a row for each assertion, directly under their count, then one quiet line for each other
+ * attachment, in the order it was made, where log entries that follow one another share a line. The assertion rows and
+ * the logs are closed unless the step or hook went wrong. An exchange's text is shown inside its record.
  */
 export function Attachments({
   ids,
   attachments,
   broke = false,
+  said,
 }: {
   ids: readonly string[];
   attachments: Record<string, Attachment>;
   broke?: boolean;
+  /** The error the step or hook already shows, which a row does not say again. */
+  said?: string | undefined;
 }) {
   const [open, setOpen] = useState(broke);
   useEffect(() => setOpen(broke), [broke]);
   const items = ids
     .map((id) => attachments[id])
     .filter((attachment): attachment is Attachment => attachment !== undefined);
-  const assertions: AssertionRow[] = [];
+  const assertions: { id: string; row: AssertionRow }[] = [];
   const shown: ComponentChildren[] = [];
-  let rows: ComponentChildren[] = [];
-  const endRows = (): void => {
-    if (rows.length > 0) {
-      shown.push(
-        <ul class="asserts" key={`rows-${shown.length}`} aria-label="Assertions">
-          {rows}
-        </ul>
-      );
-      rows = [];
+  // Assertions are listed above, so one made between two log entries does not part them.
+  let run: Attachment[] = [];
+  const endRun = (): void => {
+    const [first] = run;
+    if (first) {
+      shown.push(<LogRow key={first.id} entries={run} open={broke} />);
+      run = [];
     }
   };
   for (let at = 0; at < items.length; at += 1) {
     const attachment = items[at] as Attachment;
     const next = items[at + 1];
-    const assertion = assertionOf(attachment);
-    if (assertion) {
-      assertions.push(assertion);
-      if (open) {
-        rows.push(<AssertionLine key={attachment.id} row={assertion} />);
-      }
+    const row = assertionOf(attachment);
+    if (row) {
+      assertions.push({ id: attachment.id, row });
       continue;
     }
-    endRows();
+    if (isLogEntry(attachment)) {
+      run.push(attachment);
+      continue;
+    }
+    endRun();
     if (isTranscriptOf(attachment, next)) {
       shown.push(
         <AttachmentView
@@ -498,27 +549,34 @@ export function Attachments({
       );
     }
   }
-  endRows();
+  endRun();
   return (
     <>
       {assertions.length > 0 && (
-        <AssertionCount rows={assertions} open={open} toggle={() => setOpen(!open)} />
+        <>
+          <AssertionCount
+            rows={assertions.map(({ row }) => row)}
+            open={open}
+            toggle={() => setOpen(!open)}
+          />
+          {open && (
+            <ul class="asserts" aria-label="Assertions">
+              {assertions.map(({ id, row }) => (
+                <AssertionLine key={id} row={row} said={said} />
+              ))}
+            </ul>
+          )}
+        </>
       )}
       {shown}
     </>
   );
 }
 
-/** The expected and actual of the first failed assertion record among a step's attachments, if a writer sent one. */
-export function failedAssertion(
+/** The assertion records among a step's or hook's attachments, in the order they were made. */
+export function assertionRows(
   ids: readonly string[],
   attachments: Record<string, Attachment>
-): { expected: unknown; actual: unknown } | undefined {
-  for (const id of ids) {
-    const failure = assertionOf(attachments[id]);
-    if (failure && !failure.passed && failure.failure && "expected" in failure.failure && "actual" in failure.failure) {
-      return { expected: failure.failure.expected, actual: failure.failure.actual };
-    }
-  }
-  return undefined;
+): AssertionRow[] {
+  return ids.flatMap((id) => assertionOf(attachments[id]) ?? []);
 }

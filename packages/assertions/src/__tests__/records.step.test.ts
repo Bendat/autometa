@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 // The real executor, imported from source on purpose: a record takes the path an attachment takes.
 import { createAttachmentScope } from "../../../executor/src/attachments";
@@ -21,7 +21,7 @@ interface Row {
   attempts?: number;
   lastFailure?: string;
   folded?: { checked: number; failed: number; total: number; failures?: { index: number; message: string }[] };
-  failure?: { message: string; expected?: unknown; actual?: unknown };
+  failure?: { message: string; expected?: unknown; actual?: unknown; lossy?: boolean };
   withheld?: boolean;
   masked?: boolean;
   omitted?: { passed: number; failed?: number };
@@ -671,5 +671,146 @@ describe("the compared table", () => {
   it("has no cells for a subject that is no list, and is left out when the table cannot be read", () => {
     expect(tableCompared([{ drink: "Latte" }], "Latte")).toEqual({ columns: ["drink"], rows: 1 });
     expect(tableCompared(undefined, [])).toBeUndefined();
+  });
+});
+
+describe("a failure whose recorded values were cut", () => {
+  const long = (last: number): number[] => [...Array.from({ length: 100 }, (_, index) => index), last];
+  const deep = (leaf: string): unknown => ({ a: { b: { c: { d: { e: { f: { g: leaf } } } } } } });
+  const wide = (last: number): Record<string, number> =>
+    Object.fromEntries(Array.from({ length: 101 }, (_, index) => [`key${index}`, index === 100 ? last : index]));
+  const many = (last: string): string[] => [...Array.from({ length: 20 }, () => "x".repeat(1000)), last];
+  const unreadable = new Proxy(
+    {},
+    {
+      ownKeys: () => {
+        throw new Error("no keys");
+      },
+    }
+  );
+
+  it.each([
+    ["more members than are recorded", long(1), long(2)],
+    ["more keys than are recorded", wide(1), wide(2)],
+    ["a larger Set than is recorded", new Set(long(101)), new Set(long(102))],
+    ["a larger Map than is recorded", new Map(Object.entries(wide(1))), new Map(Object.entries(wide(2)))],
+    ["more depth than is recorded", deep("one"), deep("two")],
+    ["more bytes than are recorded", many("one"), many("two")],
+  ])("is marked lossy: %s", async (_, actual, expected) => {
+    const { rows } = await step(() => {
+      ensure(actual).toEqual(expected);
+    });
+
+    expect(rows[0]?.failure?.lossy).toBe(true);
+  });
+
+  it("is marked lossy when a side cannot be read", async () => {
+    const { rows } = await step(() => {
+      recordCheck({
+        matcher: "body",
+        label: "body",
+        mode: "hard",
+        passed: false,
+        message: "the body differs",
+        values: () => ({ expected: {}, actual: unreadable }),
+      });
+    });
+
+    expect(rows[0]?.failure).toMatchObject({ actual: "[unreadable]", lossy: true });
+  });
+
+  it("is not marked when both sides are recorded whole", async () => {
+    const { rows } = await step(() => {
+      ensure({ total: 1, lines: [1, 2] }).toEqual({ total: 2, lines: [1, 2] });
+    });
+
+    expect(rows[0]?.failure).not.toHaveProperty("lossy");
+  });
+});
+
+describe("where a row says it was made", () => {
+  const linesOf = (rows: readonly Row[]): number[] => rows.map((row) => Number(row.source?.split(":").at(-1)));
+
+  it("is the caller's line for each way a row is written", async () => {
+    const till = extendEnsure({
+      matchers: {
+        toBeHot(cup: number) {
+          if (cup < 60) {
+            throw new EnsureError({ matcher: "toBeHot", message: "cold" });
+          }
+        },
+        toBeBrewed: () => Promise.resolve(),
+      },
+      track: () => undefined,
+    }) as unknown as (value: unknown) => { toBeHot(): void; toBeBrewed(): unknown };
+    let first = 0;
+    const { rows } = await step(async () => {
+      first = Number(new Error().stack?.split("\n")[1]?.split(":").at(-2));
+      ensure(1).toBe(1);
+      ensure.soft(1).toBe(2);
+      till(70).toBeHot();
+      till(20).toBeBrewed();
+      ensure([1]).each((price) => price.toBe(1));
+      try {
+        ensure(1 as unknown as { a: number }).prop("a");
+      } catch {
+        // listed, and its line is read
+      }
+    });
+    expect(linesOf(rows).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 7].map((line) => first + line));
+  });
+
+  /** How many stacks are captured while `run` runs: what reading a call site costs. */
+  async function captured(run: () => unknown): Promise<number> {
+    const capture = vi.spyOn(Error, "captureStackTrace");
+    try {
+      await step(run);
+      return capture.mock.calls.length;
+    } finally {
+      capture.mockRestore();
+    }
+  }
+
+  it("is not read for a navigation that passes", async () => {
+    expect(
+      await captured(() => {
+        for (let cup = 0; cup < 10; cup += 1) {
+          ensure({ a: 1 }).prop("a");
+          ensure([{ a: 1 }]).pluck("a");
+          ensure([1]).map((price) => price);
+        }
+      })
+    ).toBe(0);
+  });
+
+  it("is not read for the elements of each(), only for its row", async () => {
+    const run = (items: number[]) => () => ensure(items).each((price) => price.toBeGreaterThan(0));
+    await captured(run([1]));
+    const one = await captured(run([1]));
+    const five = await captured(run([1, 2, 3, 4, 5]));
+    expect(five).toBe(one);
+  });
+
+  it("is not read for a pass past the step's row limit", async () => {
+    const at = async (times: number): Promise<number> =>
+      captured(() => {
+        for (let cup = 0; cup < times; cup += 1) {
+          ensure(cup).toBe(cup);
+        }
+      });
+    // The first run of a line captures twice: once for its place, once to resolve it.
+    await at(1);
+    expect(await at(300)).toBe(await at(200));
+  });
+
+  it("is not read for an error that is no verdict", async () => {
+    const till = extendEnsure({
+      matchers: {
+        toBeBroken() {
+          throw new TypeError("broken matcher");
+        },
+      },
+    }) as unknown as (value: unknown) => { toBeBroken(): void };
+    expect(await captured(() => till(1).toBeBroken())).toBe(0);
   });
 });

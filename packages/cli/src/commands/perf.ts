@@ -63,7 +63,8 @@ import {
 import { quarantinedKey, registerFeatures } from "../runtime/standalone-features";
 import { createRunReader, serializedBeforeRuns } from "../runtime/workers/run-scope";
 import { resolveFeatureFiles } from "../runtime/standalone-run";
-import { buildCatalogue, DEFAULT_MESSAGES_PATH, implementationVersion } from "../utils/messages-output";
+import { buildCatalogue, DEFAULT_MESSAGES_PATH } from "../utils/messages-output";
+import { cliVersion } from "../version";
 import { reportCommandError } from "../utils/report-command-error";
 import { INTERRUPTED_EXIT_CODE, UsageError } from "./run";
 
@@ -332,7 +333,7 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
       features: featureFiles.map((file) => toRelative(projectRoot, file)),
       catalogue: buildCatalogue(registered.plans, (file) => toRelative(projectRoot, file)),
       environment,
-      version: implementationVersion(),
+      version: cliVersion,
     });
   }
   let streamSuccess = false;

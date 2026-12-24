@@ -21,6 +21,7 @@ import {
   type ViewLocation,
 } from "@autometa/messages/view";
 
+import { ciGroupsAround, type CiGroupsOptions } from "../report/ci-groups";
 import { isFailingStatus, isNotSelectedReport, type HookFailure, type RuntimeSummary, type ScenarioReport, type ScenarioStatus } from "./types";
 
 export type { HookFailure, LateFailure, RuntimeSummary, ScenarioReport } from "./types";
@@ -74,6 +75,8 @@ export interface RuntimeOptions {
     readonly attemptsAllowed?: number;
     /** List the scenarios the run did not select (`--verbose`); they are counted either way. */
     readonly notSelected?: boolean;
+    /** Fold each passed scenario into a CI log group (`reporting.ciGroups`). Absent, the lines are the plain report's. */
+    readonly ciGroups?: CiGroupsOptions;
   };
 }
 
@@ -440,6 +443,15 @@ export function createRuntimeTerminal(options: RuntimeOptions): TerminalReport {
     ...(options.terminal?.stack ? { stack: options.terminal.stack } : {}),
     ...(options.terminal?.attemptsAllowed !== undefined ? { attemptsAllowed: options.terminal.attemptsAllowed } : {}),
     ...(projectRoot !== undefined ? { readSource: sourceReader(projectRoot) } : {}),
+    ...(options.terminal?.ciGroups
+      ? {
+          aroundScenario: ciGroupsAround({
+            ...options.terminal.ciGroups,
+            write,
+            ...(projectRoot !== undefined ? { root: projectRoot } : {}),
+          }),
+        }
+      : {}),
   });
   if (options.terminal?.notSelected) {
     return report;
