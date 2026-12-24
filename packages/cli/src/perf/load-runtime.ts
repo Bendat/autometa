@@ -14,6 +14,7 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 
+import { unrecorded } from "@autometa/assertions/internal";
 import type { HookKind, ScenarioOutcome } from "@autometa/events";
 import type { ExecutorRuntime, HookHandler, SuiteFn, TestFn } from "@autometa/executor";
 import { runAsVirtualUser, teardownFailuresOf, type TeardownOrigin } from "@autometa/suite-tree/internal";
@@ -319,7 +320,11 @@ export function createLoadRuntime(): LoadRuntime {
         let error: unknown;
         let threw = false;
         try {
-          await runAsVirtualUser(virtualUserId(start), scenario.body);
+          const user = virtualUserId(start);
+          // Only the smoke pass records its assertions, for its report: a record finds where its assertion was
+          // written, which over a load would cost more than the step it is in. Warm-up runs as the load does.
+          const run = () => runAsVirtualUser(user, scenario.body);
+          await (user === SMOKE_USER_ID ? run() : unrecorded(run));
         } catch (thrown) {
           threw = true;
           error = thrown;

@@ -359,6 +359,8 @@ Figures say how often something was slow or failed, not what happened when it di
 
 Every iteration is listed once: a failed one that is also among the slowest is shown as both. A scenario has 34 at most, and a load 300 at most, in 2 MB of the record at most. When a load has more, every scenario's slowest one, its first failure of each error and its typical one are kept before anyone's second. While it runs, each process holds 4 MB of candidates at most, giving up the lowest ranked first, so a load of many scenarios with long output takes no more memory than one with few. An example given up is not replaced by a later, lower one. So under heavy failure a scenario may keep fewer examples. With [workers](#carry-more-users-with-workers), they are chosen across all of them.
 
+An example shows its steps and hooks, their times, attachments and errors, but not the list of what each step asserted: only the smoke pass records its assertions. Finding where an assertion was written costs more, over a load, than many steps take, so warm-up and the load itself leave the records out. A failed assertion's error still names what failed.
+
 Nothing to set: every load keeps them. The terminal summary names one under each scenario that failed, or whose bound did, on the scenario, one of its steps or one of its calls:
 
 ```text
