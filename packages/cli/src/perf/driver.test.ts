@@ -1,0 +1,359 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { createPicker, runClosed, runOpen, type CompletedIteration, type DriverClock } from "./driver";
+
+/** Fake timers drive `setTimeout` and `performance.now`, so a load of seconds runs in no time and to the millisecond. */
+const clock: DriverClock = {
+  now: () => performance.now(),
+  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, Math.max(0, ms))),
+};
+
+const sleepFor = (ms: number) => () => clock.sleep(ms);
+
+describe("the load driver", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Runs `start` while advancing the fake clock until it settles. */
+  const settle = async <T>(start: Promise<T>): Promise<T> => {
+    let done = false;
+    const result = start.finally(() => {
+      done = true;
+    });
+    // One that rejects does so while the clock is advanced: it is handled from the start.
+    result.catch(() => undefined);
+    while (!done) {
+      // eslint-disable-next-line no-await-in-loop
+      await vi.advanceTimersByTimeAsync(1);
+    }
+    return result;
+  };
+
+  describe("an open model that is stopped, or fails", () => {
+    const stages = [{ durationMs: 1000, from: 10, to: 10 }];
+
+    it("starts no arrival that was waiting for a virtual user, and counts it neither as arrived nor dropped", async () => {
+      const controller = new AbortController();
+      const drops: number[] = [];
+      let started = 0;
+      setTimeout(() => controller.abort(), 250);
+      const summary = await settle(
+        runOpen({
+          clock,
+          stages,
+          maxVus: 1,
+          maxQueued: 5,
+          signal: controller.signal,
+          pick: () => "Order a drink",
+          iterate: async () => {
+            started += 1;
+            await clock.sleep(500);
+          },
+          onIteration: () => undefined,
+          onDrop: (due) => void drops.push(due),
+        })
+      );
+      expect(started).toBe(1);
+      expect(summary).toEqual({ arrived: 1, dropped: 0 });
+      expect(drops).toEqual([]);
+    });
+
+    it("returns only once every iteration it started has ended", async () => {
+      let ended = 0;
+      const summary = await settle(
+        runOpen({
+          clock,
+          stages,
+          maxVus: 20,
+          pick: () => "Order a drink",
+          iterate: () => clock.sleep(5000),
+          onIteration: () => void (ended += 1),
+        })
+      );
+      expect(ended).toBe(summary.arrived);
+      expect(ended).toBeGreaterThan(5);
+    });
+
+    it("rejects with what the first iteration to fail threw, once its arrivals are scheduled", async () => {
+      let started = 0;
+      await expect(
+        settle(
+          runOpen({
+            clock,
+            stages,
+            maxVus: 2,
+            pick: () => "Order a drink",
+            iterate: async () => {
+              started += 1;
+              const own = started;
+              await clock.sleep(50);
+              throw new Error(`iteration ${own} failed`);
+            },
+            onIteration: () => undefined,
+          })
+        )
+      ).rejects.toThrow("iteration 1 failed");
+      expect(started).toBeGreaterThan(5);
+    });
+  });
+
+  describe("closed model", () => {
+    it("runs each virtual user's iterations one after another", async () => {
+      const done: CompletedIteration<string>[] = [];
+      await settle(
+        runClosed({
+          clock,
+          vus: 3,
+          iterations: 4,
+          pick: () => "Order a drink",
+          iterate: sleepFor(10),
+          onIteration: (iteration) => void done.push(iteration),
+        })
+      );
+      expect(done).toHaveLength(12);
+      for (const vu of [1, 2, 3]) {
+        const own = done.filter((iteration) => iteration.vu === vu);
+        expect(own).toHaveLength(4);
+        own.slice(1).forEach((iteration, index) => {
+          expect(iteration.startedAt).toBeGreaterThanOrEqual((own[index] as CompletedIteration<string>).endedAt);
+        });
+      }
+      // Unpaced, an iteration is due when the one before it ends: its latency is its service time.
+      expect(done.every((iteration) => iteration.latencyMs === iteration.serviceMs)).toBe(true);
+      expect(done[0]?.serviceMs).toBe(10);
+    });
+
+    it("stops starting iterations once its duration is over", async () => {
+      const done: CompletedIteration<string>[] = [];
+      await settle(
+        runClosed({ clock, vus: 2, durationMs: 100, pick: () => "s", iterate: sleepFor(30), onIteration: (i) => void done.push(i) })
+      );
+      // Each VU starts at 0, 30, 60 and 90 ms: four iterations each, the last ending at 120 ms.
+      expect(done).toHaveLength(8);
+    });
+
+    it("with pacing, times an iteration that starts late from when it was due", async () => {
+      const done: CompletedIteration<string>[] = [];
+      await settle(
+        runClosed({
+          clock,
+          vus: 1,
+          iterations: 3,
+          pacingMs: 100,
+          pick: () => "s",
+          iterate: sleepFor(150),
+          onIteration: (i) => void done.push(i),
+        })
+      );
+      // Due at 0, 100 and 200; started at 0, 150 and 300 because each takes 150 ms.
+      expect(done.map((i) => i.dueAt)).toEqual([0, 100, 200]);
+      expect(done.map((i) => i.startedAt)).toEqual([0, 150, 300]);
+      expect(done.map((i) => i.latencyMs)).toEqual([150, 200, 250]);
+      expect(done.map((i) => i.serviceMs)).toEqual([150, 150, 150]);
+      expect(done.map((i) => i.late)).toEqual([false, true, true]);
+    });
+
+    it("with pacing, waits for the next slot when an iteration is quick", async () => {
+      const done: CompletedIteration<string>[] = [];
+      await settle(
+        runClosed({ clock, vus: 1, iterations: 3, pacingMs: 100, pick: () => "s", iterate: sleepFor(20), onIteration: (i) => void done.push(i) })
+      );
+      expect(done.map((i) => i.startedAt)).toEqual([0, 100, 200]);
+      expect(done.every((i) => !i.late)).toBe(true);
+    });
+  });
+
+  describe("a paced closed user still behind when the duration ends", () => {
+    /** One user with a slot every 100 ms for 500 ms (0 to 400), and what became of them. */
+    const load = async (iterationMs: number, more: { iterations?: number; signal?: AbortSignal } = {}) => {
+      const ran: number[] = [];
+      const dropped: number[] = [];
+      const started = clock.now();
+      const summary = await settle(
+        runClosed({
+          clock,
+          vus: 1,
+          durationMs: 500,
+          pacingMs: 100,
+          ...more,
+          pick: () => "s",
+          iterate: sleepFor(iterationMs),
+          onIteration: (i) => void ran.push(i.dueAt),
+          onDrop: (due) => void dropped.push(due - started),
+        })
+      );
+      return { ran, dropped, summary };
+    };
+
+    it("drops each due slot it never ran", async () => {
+      // Slot 100 starts late, at 250, and ends as the duration does: 200, 300 and 400 were due and never ran.
+      expect(await load(250)).toEqual({ ran: [0, 100], dropped: [200, 300, 400], summary: { arrived: 5, dropped: 3 } });
+    });
+
+    it("drops nothing when it keeps up, and no slot past its iterations", async () => {
+      expect(await load(20)).toEqual({ ran: [0, 100, 200, 300, 400], dropped: [], summary: { arrived: 5, dropped: 0 } });
+      expect(await load(250, { iterations: 3 })).toEqual({ ran: [0, 100], dropped: [200], summary: { arrived: 3, dropped: 1 } });
+    });
+
+    it("drops nothing when the load is stopped", async () => {
+      const stop = new AbortController();
+      setTimeout(() => stop.abort(), 200);
+      expect(await load(250, { signal: stop.signal })).toEqual({ ran: [0], dropped: [], summary: { arrived: 1, dropped: 0 } });
+    });
+
+    it("runs a slot it was waiting for, however late the timer wakes it", async () => {
+      const oversleeping: DriverClock = { now: clock.now, sleep: (ms) => clock.sleep(ms + 5) };
+      const ran: number[] = [];
+      const summary = await settle(
+        runClosed({ clock: oversleeping, vus: 1, durationMs: 402, pacingMs: 100, pick: () => "s", iterate: () => undefined, onIteration: (i) => void ran.push(i.dueAt) })
+      );
+      expect({ ran, summary }).toEqual({ ran: [0, 100, 200, 300, 400], summary: { arrived: 5, dropped: 0 } });
+    });
+  });
+
+  describe("stopping", () => {
+    it("a closed load starts no iteration once its signal is cancelled, and lets the running ones end", async () => {
+      const stop = new AbortController();
+      const done: CompletedIteration<string>[] = [];
+      await settle(
+        runClosed({
+          clock,
+          vus: 2,
+          iterations: 10,
+          signal: stop.signal,
+          pick: () => "Order a drink",
+          iterate: async () => {
+            await clock.sleep(10);
+            if (done.length === 2) stop.abort();
+          },
+          onIteration: (iteration) => void done.push(iteration),
+        })
+      );
+      // Two users ran one each; the third iteration ran on and was cancelled; the fourth, already running, ended.
+      expect(done).toHaveLength(4);
+    });
+
+    it("an open load takes no arrival once its signal is cancelled", async () => {
+      const stop = new AbortController();
+      const done: CompletedIteration<string>[] = [];
+      const summary = await settle(
+        runOpen({
+          clock,
+          stages: [{ durationMs: 1000, from: 10, to: 10 }],
+          maxVus: 5,
+          signal: stop.signal,
+          pick: () => "Order a drink",
+          iterate: () => {
+            if (done.length === 2) stop.abort();
+          },
+          onIteration: (iteration) => void done.push(iteration),
+        })
+      );
+      expect(summary.arrived).toBe(3);
+      expect(done).toHaveLength(3);
+    });
+  });
+
+  describe("open model", () => {
+    it("starts iterations as they arrive, on as many virtual users as are free", async () => {
+      const done: CompletedIteration<string>[] = [];
+      const summary = await settle(
+        runOpen({
+          clock,
+          stages: [{ durationMs: 1000, from: 10, to: 10 }],
+          maxVus: 5,
+          pick: () => "s",
+          iterate: sleepFor(50),
+          onIteration: (i) => void done.push(i),
+        })
+      );
+      expect(summary).toEqual({ arrived: 10, dropped: 0 });
+      expect(done.map((i) => i.dueAt)).toEqual([0, 100, 200, 300, 400, 500, 600, 700, 800, 900]);
+      expect(done.every((i) => i.latencyMs === 50 && !i.late)).toBe(true);
+    });
+
+    it("counts a queued arrival's wait in its latency: no coordinated omission", async () => {
+      const done: CompletedIteration<string>[] = [];
+      await settle(
+        runOpen({
+          clock,
+          // Every 100 ms, on one VU, each taking 150 ms: the queue grows by 50 ms an arrival.
+          stages: [{ durationMs: 400, from: 10, to: 10 }],
+          maxVus: 1,
+          maxQueued: 10,
+          pick: () => "s",
+          iterate: sleepFor(150),
+          onIteration: (i) => void done.push(i),
+        })
+      );
+      expect(done.map((i) => i.serviceMs)).toEqual([150, 150, 150, 150]);
+      expect(done.map((i) => i.latencyMs)).toEqual([150, 200, 250, 300]);
+      expect(done.map((i) => i.late)).toEqual([false, true, true, true]);
+    });
+
+    it("drops an arrival when the queue is full, and counts it", async () => {
+      const done: CompletedIteration<string>[] = [];
+      const summary = await settle(
+        runOpen({
+          clock,
+          stages: [{ durationMs: 1000, from: 10, to: 10 }],
+          maxVus: 1,
+          maxQueued: 1,
+          pick: () => "s",
+          iterate: sleepFor(1000),
+          onIteration: (i) => void done.push(i),
+        })
+      );
+      // The first runs, the second waits; eight arrive while both places are taken.
+      expect(summary).toEqual({ arrived: 10, dropped: 8 });
+      expect(done).toHaveLength(2);
+    });
+
+    it("hands the result of each iteration to the caller with its virtual user", async () => {
+      const done: CompletedIteration<string>[] = [];
+      await settle(
+        runOpen({
+          clock,
+          stages: [{ durationMs: 300, from: 10, to: 10 }],
+          maxVus: 2,
+          pick: () => "s",
+          iterate: async (_scenario, vu) => {
+            await clock.sleep(10);
+            return vu === 1 ? "first" : "other";
+          },
+          onIteration: (i) => void done.push(i),
+        })
+      );
+      expect(done.every((i) => i.vu >= 1 && i.vu <= 2)).toBe(true);
+      expect(done.map((i) => i.result)).toContain("first");
+    });
+  });
+});
+
+describe("the weighted pick", () => {
+  it("follows the weights, and picks the same sequence for the same seed", () => {
+    const mix = [
+      { item: "Read the menu", weight: 3 },
+      { item: "Order a drink", weight: 1 },
+    ];
+    const first = createPicker(mix, 7);
+    const sequence = Array.from({ length: 4000 }, () => first());
+    const share = sequence.filter((item) => item === "Read the menu").length / sequence.length;
+    expect(share).toBeGreaterThan(0.72);
+    expect(share).toBeLessThan(0.78);
+    const again = createPicker(mix, 7);
+    expect(Array.from({ length: 4000 }, () => again())).toEqual(sequence);
+    const other = createPicker(mix, 8);
+    expect(Array.from({ length: 50 }, () => other())).not.toEqual(sequence.slice(0, 50));
+  });
+
+  it("refuses an empty mix or a weight that is not a positive number", () => {
+    expect(() => createPicker([], 1)).toThrow(RangeError);
+    expect(() => createPicker([{ item: "a", weight: 0 }], 1)).toThrow(RangeError);
+    expect(() => createPicker([{ item: "a", weight: Number.NaN }], 1)).toThrow(RangeError);
+  });
+});
