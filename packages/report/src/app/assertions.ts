@@ -26,7 +26,7 @@ export interface AssertionRow {
     total?: number;
     failures?: { index: number; matcher: string; label?: string; message: string }[];
   };
-  failure?: { message: string; expected?: unknown; actual?: unknown };
+  failure?: { message: string; expected?: unknown; actual?: unknown; lossy?: boolean };
   /** The record holds no value. */
   withheld?: boolean;
   /** A mask hid something in a value the record holds. */

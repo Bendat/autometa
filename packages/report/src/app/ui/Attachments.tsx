@@ -9,6 +9,7 @@ import {
 } from "react-json-view-lite";
 import "react-json-view-lite/dist/index.css";
 
+import { diffText } from "../failure-text.js";
 import { logLabel } from "../format.js";
 import { hopTarget, redirectCount, textOf, type RedirectHop } from "../text.js";
 
@@ -80,20 +81,6 @@ const Json = ({ data }: { data: object }) => (
   </div>
 );
 
-/** The same value with every object's keys in order, so that the order of keys is never shown as a difference. */
-const keysInOrder = (value: unknown): unknown => {
-  if (Array.isArray(value)) {
-    return value.map(keysInOrder);
-  }
-  return value && typeof value === "object"
-    ? Object.fromEntries(
-        Object.entries(value)
-          .sort(([one], [two]) => (one < two ? -1 : one > two ? 1 : 0))
-          .map(([key, inner]) => [key, keysInOrder(inner)])
-      )
-    : value;
-};
-
 /** Expected versus actual: a line diff for structures, and the two values on a line each otherwise. */
 export function DiffView({
   expected,
@@ -102,12 +89,8 @@ export function DiffView({
   expected: unknown;
   actual: unknown;
 }) {
-  const text = (value: unknown): string =>
-    typeof value === "string"
-      ? value
-      : JSON.stringify(keysInOrder(value), null, 2) ?? String(value);
   const structured = typeof expected === "object" || typeof actual === "object";
-  const parts = structured ? diffLines(text(expected), text(actual)) : [];
+  const parts = structured ? diffLines(diffText(expected), diffText(actual)) : [];
   return (
     <div role="group" aria-label="Expected versus actual">
       <div class="diff-key">
@@ -127,8 +110,8 @@ export function DiffView({
       <pre class="diff">
         {!structured && (
           <>
-            <div class="d">{`- ${text(expected)}`}</div>
-            <div class="a">{`+ ${text(actual)}`}</div>
+            <div class="d">{`- ${diffText(expected)}`}</div>
+            <div class="a">{`+ ${diffText(actual)}`}</div>
           </>
         )}
         {parts.map((part, index) =>

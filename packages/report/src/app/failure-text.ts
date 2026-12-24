@@ -14,13 +14,35 @@ const EXPECTED_HEAD = /^( *)- Expected(?: +- \d+)?$/;
 const RECEIVED_HEAD = /^\+ Received(?: +\+ \d+)?$/;
 const DIFF_LINE = /^(?:$|[-+ ] |[-+]$|@@ )/;
 
-/** Whether a row draws the diff of its failure. */
+/** The same value with every object's keys in order, so that the order of keys is never shown as a difference. */
+const keysInOrder = (value: unknown): unknown => {
+  if (Array.isArray(value)) {
+    return value.map(keysInOrder);
+  }
+  return value && typeof value === "object"
+    ? Object.fromEntries(
+        Object.entries(value)
+          .sort(([one], [two]) => (one < two ? -1 : one > two ? 1 : 0))
+          .map(([key, inner]) => [key, keysInOrder(inner)])
+      )
+    : value;
+};
+
+/** A side of a diff as the diff writes it. */
+export const diffText = (value: unknown): string =>
+  typeof value === "string" ? value : JSON.stringify(keysInOrder(value), null, 2) ?? String(value);
+
+/** Whether a row draws the diff of its failure: it holds both sides, and they read differently. */
 export const drawsDiff = (row: AssertionRow): boolean =>
   !row.passed &&
   !row.folded?.failures?.length &&
   row.failure !== undefined &&
   "expected" in row.failure &&
-  "actual" in row.failure;
+  "actual" in row.failure &&
+  diffText(row.failure.expected) !== diffText(row.failure.actual);
+
+/** Whether that diff says all the message's comparison does: a record cut at a limit may not show what differed. */
+const diffSaysAll = (row: AssertionRow): boolean => drawsDiff(row) && !row.failure?.lossy;
 
 /**
  * `message` without its text diffs (`- Expected`, `+ Received` and the lines under them), when the `drawn` records
@@ -132,7 +154,7 @@ export function stepMessage(text: string, rows: readonly AssertionRow[]): string
   const [message, frames] = framesApart(text);
   const failed = rows.filter((row) => !row.passed && !row.omitted);
   const only = failed.length === 1 ? failed[0] : undefined;
-  const said = withMatcherNamed(withoutRepeats(message, rows.filter(drawsDiff).length), only?.matcher);
+  const said = withMatcherNamed(withoutRepeats(message, rows.filter(diffSaysAll).length), only?.matcher);
   return frames ? `${said}\n${frames}` : said;
 }
 
@@ -144,4 +166,4 @@ export const isSaid = (message: string, said: string | undefined): boolean =>
 
 /** The message of one row's own failure. */
 export const rowMessage = (row: AssertionRow): string =>
-  withMatcherNamed(withoutRepeats(row.failure?.message ?? "", drawsDiff(row) ? 1 : 0), row.matcher);
+  withMatcherNamed(withoutRepeats(row.failure?.message ?? "", diffSaysAll(row) ? 1 : 0), row.matcher);

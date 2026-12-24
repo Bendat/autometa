@@ -10,6 +10,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { fixtureEnvelopes, fixtureRun, scenarioNamed } from "./__tests__/helpers.js";
 import { manualScheduler, openReport, type ReportDocument } from "./__tests__/open.js";
 import { logLabel } from "./app/format.js";
+// The real producer, from source, as `@autometa/assertions`' own record specs take it.
+import { ensure } from "../../assertions/src/index.js";
+import { registerTestListener } from "../../events/src/listener.js";
+import { createAttachmentScope } from "../../executor/src/attachments.js";
+import { runInStepScope } from "../../executor/src/step-scope.js";
 import { countOf, phraseOf, sentenceOf, type AssertionRow } from "./app/assertions.js";
 
 const RUN = "all-features";
@@ -431,6 +436,51 @@ describe("a scenario's steps", () => {
 
     expect(document.querySelector("pre.stack")?.textContent).toBe(`EnsureError: ${head}\n${FRAMES}`);
     expect(errorText(document)).toBe(head);
+  });
+
+  /** What `ensure` really throws and records in a step, taken the way a run takes them. */
+  const recordedBy = async (assert: () => void): Promise<{ record: AssertionRow; message: string }> => {
+    const records: AssertionRow[] = [];
+    registerTestListener({
+      onAttachment: ({ event }) => {
+        if (event.mediaType === ASSERTION_MEDIA_TYPE) {
+          records.push(JSON.parse(event.body) as AssertionRow);
+        }
+      },
+    });
+    const scope = createAttachmentScope({ pickle: { feature: {}, scenario: {} } as never, step: { id: "s" } as never });
+    let message = "";
+    await runInStepScope(() => scope.run(assert)).catch((error: unknown) => {
+      message = (error as Error).message;
+    });
+    return { record: records[0] as AssertionRow, message };
+  };
+
+  const orders = (last: number): number[] => [...Array.from({ length: 100 }, (_, index) => index), last];
+
+  it("keeps a visible difference when the record cuts the one there was", async () => {
+    const { record, message } = await recordedBy(() => ensure(orders(777)).toEqual(orders(999)));
+    expect(record.failure?.expected).toEqual(record.failure?.actual);
+
+    const document = await open(failingWith(withRecords([{ position: FAILED, records: [record] }]), message, ours));
+
+    expect(errorText(document)).toContain("999");
+    expect(errorText(document)).toContain("777");
+    expect(errorText(document)).toContain("- Expected");
+    // Two sides that read the same are not a diff.
+    expect(shownDiffs(document)).toHaveLength(0);
+  });
+
+  it.each([
+    ["the record says it was cut", { lossy: true }, 2, 1],
+    ["both sides read the same", { expected: { total: 1 }, actual: { total: 1 } }, 1, 0],
+  ])("keeps the error's comparison when %s", async (_, failure, actual, diffs) => {
+    const record = mismatch({ failure: { message: MATCH_MESSAGE, expected: { total: 1 }, actual: { total: actual }, ...failure } });
+    const document = await open(failingWith(withRecords([{ position: FAILED, records: [record] }]), MATCH_MESSAGE, ours));
+
+    expect(errorText(document)).toContain("Expected:");
+    expect(errorText(document)).toContain("- Expected");
+    expect(shownDiffs(document)).toHaveLength(diffs);
   });
 
   it("shows a hook's assertions the same way", async () => {
