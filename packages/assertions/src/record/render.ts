@@ -9,10 +9,28 @@ import { inspect } from "node:util";
 
 import { sharedState } from "@autometa/errors";
 
+import { columnPaths } from "../matchers/column-paths";
+
 /** `redact` from `@autometa/env`, read without importing it (D-114): where `env` was never loaded, no secret is known. */
 const redactApi = sharedState<{ readonly redact: (text: string) => string }>("@autometa/env/redact-api", 1, "@autometa/assertions");
 
-export const redactText = (text: string): string => redactApi.read()?.redact(text) ?? text;
+/** How many times a secret or a credential has been taken out of a value, so that a record can say it was (`masked`). */
+let maskings = 0;
+
+export function redactText(text: string): string {
+  const redacted = redactApi.read()?.redact(text) ?? text;
+  if (redacted !== text) {
+    maskings += 1;
+  }
+  return redacted;
+}
+
+/** Runs `build` and says whether anything it rendered had a value masked. */
+export function watchingMasks<R>(build: () => R): { readonly result: R; readonly masked: boolean } {
+  const before = maskings;
+  const result = build();
+  return { result, masked: maskings > before };
+}
 
 /** A `compared` value, and a diff side, are cut to this many bytes. */
 export const VALUE_LIMIT = 2048;
@@ -129,7 +147,12 @@ function named(value: object, walk: Walk, depth: number): Record<string, unknown
   const out: Record<string, unknown> = {};
   keys.forEach((key, index) => {
     const name = redactText(String(key));
-    own(out, name, CREDENTIAL_KEY.test(name) ? MASKED : read(key, index));
+    if (CREDENTIAL_KEY.test(name)) {
+      maskings += 1;
+      own(out, name, MASKED);
+    } else {
+      own(out, name, read(key, index));
+    }
   });
   if (total > MAX_MEMBERS) {
     own(out, "...", note(walk, `${total - MAX_MEMBERS} more`));
@@ -262,17 +285,95 @@ export function messageText(message: string, limit = MESSAGE_LIMIT): string {
   return truncated ? `${text}…` : text;
 }
 
-/** The headings of the expected table and how many rows it has. */
-export function tableSummary(expected: unknown): { readonly columns: string[]; readonly rows: number } | undefined {
-  try {
-    const table = expected as { raw?: () => string[][]; hashes?: () => object[] };
-    if (typeof table.raw === "function") {
-      const [header = [], ...rows] = table.raw();
-      return { columns: header.map((name) => redactText(String(name))), rows: rows.length };
+/** The headings of the expected table, as written, and how many rows it has. */
+function tableShape(expected: unknown): { readonly columns: readonly string[]; readonly rows: number } {
+  const table = expected as { raw?: () => string[][]; hashes?: () => object[] };
+  if (typeof table.raw === "function") {
+    const [header = [], ...rows] = table.raw();
+    return { columns: header.map(String), rows: rows.length };
+  }
+  const rows = typeof table.hashes === "function" ? table.hashes() : (expected as object[]);
+  return { columns: [...new Set(rows.flatMap((row) => Object.keys(row)))], rows: rows.length };
+}
+
+const MISSING = Symbol("missing");
+
+/** The field a column reads, as the table matchers find it, but by descriptor, so that no getter is called again. */
+function cellOf(row: unknown, column: string): { readonly value: unknown; readonly path: readonly string[] } {
+  for (const path of columnPaths(column)) {
+    let current: unknown = row;
+    let found = true;
+    for (const [at, segment] of path.entries()) {
+      const holds = (typeof current === "object" && current !== null) || typeof current === "function";
+      const descriptor = holds ? descriptorOf(current as object, segment) : undefined;
+      if (descriptor === undefined) {
+        found = false;
+        break;
+      }
+      if (descriptor.get !== undefined) {
+        // Only the last segment can be named as an accessor: nothing is read through one.
+        found = at === path.length - 1;
+        current = "[Getter]";
+        break;
+      }
+      current = descriptor.value;
     }
-    const rows = typeof table.hashes === "function" ? table.hashes() : (expected as object[]);
-    const columns = new Set(rows.flatMap((row) => Object.keys(row)));
-    return { columns: [...columns].map(redactText), rows: rows.length };
+    if (found) {
+      return { value: current, path };
+    }
+  }
+  return { value: MISSING, path: column.split(".") };
+}
+
+/** A cell as a table shows it: text as it is, anything else as a compared value is written. */
+function cellText({ value: cell, path }: ReturnType<typeof cellOf>): string {
+  if (cell === MISSING) {
+    return "(missing)";
+  }
+  // By the field the column reads, so that `headers.authorization` is masked as the header inside the object is.
+  if (path.some((segment) => CREDENTIAL_KEY.test(segment))) {
+    maskings += 1;
+    return MASKED;
+  }
+  return typeof cell === "string" ? redactText(cell) : written(cell, Infinity);
+}
+
+/**
+ * The subject's rows cut to `columns`, redacted, as many as fit in the 2 KB of a compared value (at most
+ * {@link MAX_MEMBERS}); a cell that does not fit alone is cut.
+ */
+function tableCells(subject: readonly unknown[], columns: readonly string[]): { cells: string[][]; truncated?: true } {
+  const table: string[][] = [];
+  let left = VALUE_LIMIT;
+  let truncated = subject.length > MAX_MEMBERS;
+  for (const row of subject.slice(0, MAX_MEMBERS)) {
+    const cells: string[] = [];
+    for (const column of columns) {
+      const { text, truncated: cut } = cap(cellText(cellOf(row, column)), Math.max(left, 0));
+      truncated ||= cut;
+      left -= Buffer.byteLength(text);
+      cells.push(cut ? `${text}…` : text);
+    }
+    table.push(cells);
+    if (left <= 0) {
+      truncated ||= table.length < subject.length;
+      break;
+    }
+  }
+  return { cells: table, ...(truncated ? { truncated: true as const } : {}) };
+}
+
+/**
+ * What a table check compared: the expected table's columns and row count, and the subject's rows cut to those columns as
+ * text in `cells` (redacted and capped). Fields no column names are left out.
+ */
+export function tableCompared(
+  expected: unknown,
+  subject: unknown
+): { readonly columns: string[]; readonly rows: number; readonly cells?: string[][]; readonly truncated?: true } | undefined {
+  try {
+    const { columns, rows } = tableShape(expected);
+    return { columns: columns.map(redactText), rows, ...(Array.isArray(subject) ? tableCells(subject, columns) : {}) };
   } catch {
     return undefined;
   }

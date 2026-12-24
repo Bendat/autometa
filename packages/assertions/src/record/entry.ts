@@ -20,7 +20,10 @@ export interface AssertionEntry {
     readonly actual?: string;
     readonly truncated?: true;
     readonly columns?: readonly string[];
+    /** The expected table's row count. */
     readonly rows?: number;
+    /** A table's compared cells, a list for each row of the subject, in the order of `columns`. */
+    readonly cells?: readonly (readonly string[])[];
   };
   readonly attempts?: number;
   readonly lastFailure?: string;
@@ -32,5 +35,7 @@ export interface AssertionEntry {
   };
   readonly failure?: { readonly message: string; readonly expected?: unknown; readonly actual?: unknown };
   readonly withheld?: true;
+  /** A secret, a credential or a field a mask rule names was masked in a value the record holds. */
+  readonly masked?: true;
   readonly omitted?: { readonly passed: number; readonly failed?: number };
 }

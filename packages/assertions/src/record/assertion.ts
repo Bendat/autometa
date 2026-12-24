@@ -5,7 +5,7 @@ import { EnsureAggregateError } from "../soft/failures";
 import type { AssertionEntry } from "./entry";
 import { recordMode, unrecorded } from "./modes";
 import { Fold, folding, isRecording, record, wantsPass } from "./recorder";
-import { comparedValue, diffValue, expectedText, messageText, redactText, tableSummary } from "./render";
+import { comparedValue, diffValue, expectedText, messageText, redactText, tableCompared, watchingMasks } from "./render";
 
 /** The matchers whose passing record may say what they compared: the ones that compare values (`assertionChecks`). */
 const COMPARING = new Set([
@@ -96,27 +96,37 @@ function comparedOf(call: MatcherCall): AssertionEntry["compared"] {
     return undefined;
   }
   if (TABLE.has(call.name)) {
-    return tableSummary(call.args[0]);
+    return tableCompared(call.args[0], call.subject());
   }
   return COMPARING.has(call.name) ? comparedValue(call.subject()) : undefined;
 }
 
-/** What a passing row says it expected. A table is summed up by `compared` instead. */
+/** What a passing row says it expected. A table is shown by `compared` instead. */
 const expectedOf = (call: MatcherCall): string | undefined =>
   !call.custom && TABLE.has(call.name) ? undefined : expectedText(call.args);
+
+/** Builds an entry, and marks it `masked` when anything in it was. */
+function marking(build: () => AssertionEntry): AssertionEntry {
+  const { result, masked } = watchingMasks(build);
+  return masked ? { ...result, masked: true } : result;
+}
 
 export function recordPass(call: MatcherCall, source: string | undefined, extra: Partial<AssertionEntry> = {}): void {
   if (!wantsPass()) {
     return;
   }
-  const values = recordMode().withheld ? undefined : { expected: expectedOf(call), compared: comparedOf(call) };
-  record({
-    ...headOf(call, source),
-    passed: true,
-    ...(values?.expected !== undefined ? { expected: values.expected } : {}),
-    ...(values?.compared !== undefined ? { compared: values.compared } : {}),
-    ...extra,
-  });
+  record(
+    marking(() => {
+      const values = recordMode().withheld ? undefined : { expected: expectedOf(call), compared: comparedOf(call) };
+      return {
+        ...headOf(call, source),
+        passed: true,
+        ...(values?.expected !== undefined ? { expected: values.expected } : {}),
+        ...(values?.compared !== undefined ? { compared: values.compared } : {}),
+        ...extra,
+      };
+    })
+  );
 }
 
 function failureOf(call: MatcherCall, error: EnsureError | EnsureAggregateError): NonNullable<AssertionEntry["failure"]> {
@@ -146,14 +156,18 @@ export function recordFailure(
   if (!isAssertionFailure(error) || !isRecording()) {
     return;
   }
-  const expected = recordMode().withheld ? undefined : expectedOf(call);
-  record({
-    ...headOf(call, source),
-    passed: false,
-    ...(expected !== undefined ? { expected } : {}),
-    failure: failureOf(call, error),
-    ...extra,
-  });
+  record(
+    marking(() => {
+      const expected = recordMode().withheld ? undefined : expectedOf(call);
+      return {
+        ...headOf(call, source),
+        passed: false,
+        ...(expected !== undefined ? { expected } : {}),
+        failure: failureOf(call, error),
+        ...extra,
+      };
+    })
+  );
 }
 
 const cut = new WeakSet<Error>();
@@ -286,21 +300,24 @@ export function recordedEach<R>(
     } catch (error) {
       // A failure that no matcher of the chain recorded, such as one the callback threw itself.
       if (isAssertionFailure(error) && !fold.hasFailedElement) {
-        fold.add({ ...headOf(call, undefined), passed: false, failure: failureOf(call, error) });
+        fold.add(marking(() => ({ ...headOf(call, undefined), passed: false, failure: failureOf(call, error) })));
       }
       throw error;
     }
   };
   const row = (): void => {
     const folded = fold.result(total);
-    record({
-      ...headOf(call, source),
-      passed: folded.failed === 0,
-      folded: recordMode().withheld ? { checked: folded.checked, failed: folded.failed, total } : folded,
-      ...(folded.failed > 0
-        ? { failure: { message: `${folded.failed} of ${folded.checked} elements checked failed` } }
-        : {}),
-    });
+    record(
+      marking(() => ({
+        ...headOf(call, source),
+        passed: folded.failed === 0,
+        folded: recordMode().withheld ? { checked: folded.checked, failed: folded.failed, total } : folded,
+        ...(folded.failed > 0
+          ? { failure: { message: `${folded.failed} of ${folded.checked} elements checked failed` } }
+          : {}),
+        ...(fold.masked && !recordMode().withheld ? { masked: true as const } : {}),
+      }))
+    );
   };
   let result: R;
   try {
@@ -318,35 +335,83 @@ export function recordedEach<R>(
   return result;
 }
 
-/** A check made outside `ensure`, such as an HTTP status step: its subject and words are the caller's. */
-export interface Check {
-  readonly label: string;
-  readonly mode: "hard" | "soft";
-  /** What was expected, as a passing row says it. */
-  readonly expected: string;
-  /** Present when the check failed. Nothing here is masked beyond declared secrets, so pass no value a mask hides. */
-  readonly failure?: { readonly message: string; readonly actual: unknown };
+/** The two sides of a {@link Check}, as they may be shown: the caller has applied its own masks to both. */
+export interface CheckValues {
+  readonly expected?: unknown;
+  readonly actual?: unknown;
+  /** Whether a mask hid something on either side: the row then says it was `masked`, and shows the masks. */
+  readonly masked?: boolean;
 }
 
-/** Records a {@link Check} as a `toBe` row. */
-export function recordCheck({ label, mode, expected, failure }: Check): void {
-  if (failure === undefined ? !wantsPass() : !isRecording()) {
+/** A check made outside `ensure`, such as an HTTP status or header step: its subject and words are the caller's. */
+export interface Check {
+  /** The kind of check, such as `status`, `header` or `body`: the row's matcher. */
+  readonly matcher: string;
+  readonly label: string;
+  readonly mode: "hard" | "soft";
+  readonly passed: boolean;
+  /** What was expected, as the row says it. Default: the expected value of `values`, as text. */
+  readonly expected?: string;
+  /** Said before the expected text of `values`, such as "at least ". */
+  readonly expectedPrefix?: string;
+  /**
+   * Read only when a row is written. Declared secrets are masked in what it gives, and nothing else is: pass no value a
+   * mask hides. When it throws, the row holds no value.
+   */
+  readonly values?: () => CheckValues;
+  /** Whether the row holds no value at all, because the caller cannot say what may be shown. */
+  readonly withheld?: true;
+  /** A failed check's message. */
+  readonly message?: string;
+}
+
+function valuesOf(values: Check["values"]): (CheckValues & { readonly withheld?: true }) | undefined {
+  if (values === undefined) {
+    return undefined;
+  }
+  try {
+    return values();
+  } catch {
+    // Recording never takes the place of the check: a row with no value says the check ran.
+    return { withheld: true };
+  }
+}
+
+/** Records a {@link Check}. */
+export function recordCheck(check: Check): void {
+  const { matcher, label, mode, passed, message } = check;
+  if (passed ? !wantsPass() : !isRecording()) {
     return;
   }
-  record({
-    matcher: "toBe",
-    label: redactText(label),
+  record(
+    marking(() => {
+      const values = valuesOf(check.values);
+      const text = values?.expected === undefined ? undefined : expectedText([values.expected]);
+  const expected = check.expected ?? (text === undefined ? undefined : `${check.expectedPrefix ?? ""}${text}`);
+  const compared = passed && values?.actual !== undefined ? comparedValue(values.actual) : undefined;
+      return {
+        matcher,
+        label: redactText(label),
     mode,
-    passed: failure === undefined,
-    expected: redactText(expected),
-    ...(failure !== undefined
-      ? {
+    passed,
+    ...(expected !== undefined ? { expected: redactText(expected) } : {}),
+    ...(compared !== undefined ? { compared } : {}),
+    ...(check.withheld || values?.withheld ? { withheld: true as const } : {}),
+        ...(values?.masked ? { masked: true as const } : {}),
+    ...(passed
+      ? {}
+      : {
           failure: {
-            message: messageText(failure.message),
-            expected: redactText(expected),
-            actual: diffValue(failure.actual),
+            message: messageText(message ?? ""),
+            ...(values?.expected !== undefined
+              ? { expected: diffValue(values.expected) }
+              : expected !== undefined
+                ? { expected: redactText(expected) }
+                : {}),
+            ...(values !== undefined && "actual" in values ? { actual: diffValue(values.actual) } : {}),
           },
-        }
-      : {}),
-  });
+        }),
+      };
+    })
+  );
 }

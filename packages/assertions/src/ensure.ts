@@ -129,6 +129,11 @@ export interface EnsureExtension {
   /** Matchers added to every chain. A matcher with the name of a built-in replaces it. */
   readonly matchers: Readonly<Record<string, CustomMatcher>>;
   /**
+   * The noun a matcher gives its subject, by matcher name, for a chain that says none (`as` or `label`): a failure and
+   * the assertion's record name it so, instead of `value`.
+   */
+  readonly subjects?: Readonly<Record<string, string>>;
+  /**
    * Where the verdict of an asynchronous matcher goes when it started outside every `ensure.all` block: the host
    * waits for it (a step waits before it ends). Without it, such a matcher outside a block is an error.
    */
@@ -338,7 +343,7 @@ export interface EnsureRejectsInternal<T, Negated extends boolean, Soft extends 
  */
 type AsyncMatcherName = Exclude<
   keyof ChainMethods<unknown, false, false>,
-  "not" | "tap" | "map" | "each" | "pluck" | "prop" | "rejects" | "resolves"
+  "not" | "as" | "tap" | "map" | "each" | "pluck" | "prop" | "rejects" | "resolves"
 >;
 
 type AsyncOf<F> = F extends (...args: infer A) => infer R ? (...args: A) => Promise<R> : never;
@@ -505,6 +510,16 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
    * ```
    */
   readonly not: ChainOf<T, Toggle<Negated>, Soft>;
+  /**
+   * Names the subject, as the `label` option of `ensure(value, { label })` does, and returns the chain: a failure and the
+   * assertion's record say the name instead of `value`. Put it before `resolves`; `ensure.eventually` takes `label`.
+   *
+   * @example
+   * ```ts
+   * ensure({ state: "done" }).as("the repair job").toMatchObject({ state: "done" });
+   * ```
+   */
+  as(label: string): ChainOf<T, Negated, Soft>;
   /**
    * Calls `fn` with the subject and whether the chain is negated, then returns the same chain. `fn` is not a matcher:
    * `.not` does not invert what it does. An assertion that fails inside it is collected by a soft chain like any other;
@@ -1539,6 +1554,7 @@ function createEnsure(ext: EnsureExtension | undefined): Ensure {
         settled: (chain) => (chain instanceof EnsureChainImpl ? chain.takeVerdicts() : undefined),
         sink: sink(),
         isCustom: (name) => ext !== undefined && Object.prototype.hasOwnProperty.call(ext.matchers, name),
+        subjectOf: (name) => ext?.subjects?.[name],
       };
       return createEventuallyChain(producer, options, host) as EventuallyChain<T>;
     };
@@ -1700,10 +1716,11 @@ class EnsureChainImpl<T, Negated extends boolean>
   }
 
   private runCustom(name: string, matcher: CustomMatcher, args: readonly unknown[]): this {
+    const label = this.labelFor(name);
     const outcome = recorded(this.call(name, args, true), (this as unknown as Record<string, () => unknown>)[name] as () => unknown, () =>
       matcher(
         this.state.value,
-        { isNot: this.state.negated, ...(this.state.label !== undefined ? { label: this.state.label } : {}) },
+        { isNot: this.state.negated, ...(label !== undefined ? { label } : {}) },
         ...args
       )
     );
@@ -1765,6 +1782,15 @@ class EnsureChainImpl<T, Negated extends boolean>
     return new EnsureChainImpl<T, Toggle<Negated>>(
       nextState as MatcherState<T> & { negated: Toggle<Negated> }
     );
+  }
+
+  public as(label: string): EnsureChainImpl<T, Negated> {
+    return new EnsureChainImpl<T, Negated>({
+      value: this.state.value,
+      negated: this.state.negated,
+      ...this.origin,
+      label,
+    } as MatcherState<T> & { negated: Negated });
   }
 
   public tap(
@@ -2374,6 +2400,11 @@ class EnsureChainImpl<T, Negated extends boolean>
     return this.state.collector?.isOpen ? "soft" : "hard";
   }
 
+  /** The chain's label, or the noun the matcher `name` gives its subject. */
+  private labelFor(name: string): string | undefined {
+    return this.state.label ?? this.state.ext?.subjects?.[name];
+  }
+
   private isCustom(name: string): boolean {
     return this.state.ext !== undefined && Object.prototype.hasOwnProperty.call(this.state.ext.matchers, name);
   }
@@ -2385,7 +2416,7 @@ class EnsureChainImpl<T, Negated extends boolean>
       args,
       custom,
       negated: this.state.negated,
-      label: this.state.label,
+      label: this.labelFor(name),
       mode: this.mode,
       subject: () => this.state.value,
     };

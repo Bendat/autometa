@@ -88,12 +88,12 @@ describe("the record of a status step", () => {
     await byExpr("I POST {word}").handler(raw, "/orders");
 
     const passed = await step(() => byExpr("the status is {int}").handler(raw, 201));
-    expect(passed.rows).toEqual([{ version: 1, matcher: "toBe", label: "status", mode: "hard", passed: true, expected: "201" }]);
+    expect(passed.rows).toEqual([{ version: 1, matcher: "status", label: "status of the response", mode: "hard", passed: true, expected: "201" }]);
 
     const failed = await step(() => byExpr("the status is {int}").handler(raw, 200));
     expect(failed.error).toBeDefined();
     expect(failed.rows).toMatchObject([
-      { label: "status", passed: false, expected: "200", failure: { message: "expected status 200 (OK), received 201 (Created)", expected: "200", actual: 201 } },
+      { matcher: "status", label: "status of the response", passed: false, expected: "200", failure: { message: "expected status 200 (OK), received 201 (Created)", expected: "200", actual: 201 } },
     ]);
   });
 
@@ -103,6 +103,6 @@ describe("the record of a status step", () => {
     await byExpr("I POST {word}").handler(raw, "/orders");
 
     const { rows } = await step(() => byExpr("my {string} request succeeded").handler(raw, "the response"));
-    expect(rows).toMatchObject([{ label: "status", passed: true, expected: "2xx" }]);
+    expect(rows).toMatchObject([{ label: "status of the response", passed: true, expected: "2xx" }]);
   });
 });

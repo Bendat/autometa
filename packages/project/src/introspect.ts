@@ -676,14 +676,22 @@ const isIntrospectionError = (error: unknown, depth = 0): boolean => {
   return code === AM1108 || (typeof code === "string" && code.startsWith("AM11")) || isIntrospectionError((error as { cause?: unknown }).cause, depth + 1);
 };
 
+/** The line of an error's own `location`, when it names `file`. */
+const namedLine = (error: DiagnosticError, file: string, root: string): number | undefined => {
+  const { location } = error as { readonly location?: unknown };
+  const written = typeof location === "string" ? /^(.*):(\d+)$/u.exec(location) : null;
+  return written !== null && posix(resolve(root, written[1] as string)) === posix(file) ? Number(written[2]) : undefined;
+};
+
 /**
  * The finding for a diagnostic a file threw while it loaded: its own code, its text, and the line of the first frame of
  * its stack that is in the project, when that frame is in the file that was loading (a frame in a file it imported would
- * put another file's line next to this file's name).
+ * put another file's line next to this file's name). An error that says where the mistake is written (`location`, as
+ * `file:line`, such as an `@autometa/http` mapping entry) is believed over its stack, which only reaches the call around it.
  */
 const loadingFinding = (error: DiagnosticError, file: string, root: string): Finding => {
   const frame = projectFrame(root, false, error.stack ?? "");
-  const line = frame !== undefined && posix(frame.file) === posix(file) ? frame.line : undefined;
+  const line = namedLine(error, file, root) ?? (frame !== undefined && posix(frame.file) === posix(file) ? frame.line : undefined);
   return {
     code: error.code,
     severity: "error",

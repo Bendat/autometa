@@ -78,6 +78,8 @@ export class Fold {
   private readonly failed = new Set<number>();
   private readonly failures: FoldedFailure[] = [];
   public checked = 0;
+  /** Whether a value was masked in any of the listed failures. */
+  public masked = false;
   private index = -1;
 
   public element(index: number): void {
@@ -90,6 +92,7 @@ export class Fold {
       return;
     }
     this.failed.add(this.index);
+    this.masked ||= entry.masked === true;
     if (this.failures.length < FOLD_LIMIT) {
       this.failures.push({
         index: this.index,
