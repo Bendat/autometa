@@ -8,8 +8,9 @@
  * - **`fetch` called directly.** `fetch` is wrapped for the first URL, and Node's global dispatcher for every dispatch it
  *   makes, which covers the redirects `fetch` follows itself and a `fetch` kept from before the load.
  *
- * `node:http`, `node:https` and other clients that open sockets themselves are not covered: the allow-list guards HTTP
- * made through `fetch` and Autometa's clients.
+ * The allow-list guards HTTP made through `fetch` and Autometa's clients. Not covered: an undici call given a
+ * dispatcher of its own, a `Client` or `Pool` set as the global dispatcher (it sends to its own origin whatever the
+ * dispatch names), and `node:http`, `node:https` and other clients that open sockets themselves.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 
@@ -71,7 +72,10 @@ export interface TargetGuard {
 
 /**
  * A dispatcher that asks `check` before every dispatch, which `fetch` makes once for each hop of a redirect, and hands
- * what it is asked to send on untouched, so it works whichever version of undici the dispatcher and the caller are.
+ * on the handler it is given as it is, so it works whichever version of undici the dispatcher and the caller are.
+ *
+ * It hands on `maxRedirections: 0`, as `fetch` does: a redirect followed inside the dispatcher, by undici's redirect
+ * interceptor composed onto it, would be sent without being checked, so the redirect comes back to the caller.
  *
  * It holds the dispatcher it guards and calls it as itself. A `Proxy`, `dispatcher.compose(...)`'s included, would call
  * its methods with the proxy as `this`, which a dispatcher with `#private` fields (`RetryAgent`) refuses. What the
@@ -87,7 +91,8 @@ class GuardedDispatcher extends Dispatcher {
 
   override dispatch(options: Dispatcher.DispatchOptions, handler: Dispatcher.DispatchHandler): boolean {
     this.check(options);
-    return this.guarded.dispatch(options, handler);
+    const unfollowed: Dispatcher.DispatchOptions & { maxRedirections: number } = { ...options, maxRedirections: 0 };
+    return this.guarded.dispatch(unfollowed, handler);
   }
 
   override close(callback: () => void): void;

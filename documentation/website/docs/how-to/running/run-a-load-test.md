@@ -39,7 +39,20 @@ export default defineConfig({
 });
 ```
 
-`targets` lists the origins the load may reach: scheme, host and port, and nothing else. A request to any other origin is refused before it is sent, and the load stops ([AM3601](../../reference/technical/error-codes.md#am3601)). That covers requests through `fetch` and Autometa's HTTP clients, redirects included: each hop is checked before it is sent. It does not cover `node:http`, `node:https` or other clients that open sockets themselves, and a client given a transport of your own that follows redirects itself (an axios one, say) is checked before it sends, not at the redirects it follows. During a load, give a dispatcher of your own to `fetch`'s second argument: one given to `new Request(...)` is not used. A leading `*.` takes in the subdomains of a host: `https://*.staging.example.test`.
+`targets` lists the origins the load may reach: scheme, host and port, and nothing else. A request to any other origin is refused before it is sent, and the load stops ([AM3601](../../reference/technical/error-codes.md#am3601)). A leading `*.` takes in the subdomains of a host: `https://*.staging.example.test`.
+
+The check covers requests through `fetch` and Autometa's HTTP clients, redirects included: each hop is checked before it is sent. It does **not** cover:
+
+- an undici call given a dispatcher of its own, such as `request(url, { dispatcher })`;
+- a `Client` or `Pool` set as the global dispatcher, which sends to its own origin whatever the request names;
+- `node:http`, `node:https` or other clients that open sockets themselves;
+- redirects followed inside a client: a client given a transport of your own that follows them itself (an axios one, say) is checked before it sends, not at each hop.
+
+During a load the global dispatcher is a guard around yours, which changes what your code can do with it:
+
+- `getGlobalDispatcher()` returns the guard. It passes on `dispatch`, `close` and `destroy` only, so the helpers of the dispatcher behind it, such as a `MockAgent`'s `get()`, are not reachable. Set mocks up outside `autometa perf`.
+- A `Request`'s own dispatcher (`new Request(url, { dispatcher })`) is not used. Give it to `fetch`'s second argument.
+- Undici's redirect interceptor, composed onto the global dispatcher, does not follow: `request()` gets the `3xx` response back.
 
 `model` says how the load runs:
 
