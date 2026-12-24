@@ -678,6 +678,8 @@ The report makes one point from the files it is given. If the suite is cut into 
 
 **A scenario** is shown as Gherkin: the Background (a feature's or a Rule's) and the steps with their keywords, parameters, data tables and doc strings, then the hooks that ran before and after. A failed step shows its error, the stack trace, and where its step definition is. Attachments sit under the step that made them, and an HTTP exchange is shown as a request line (method, route, status, duration) that opens to its record and the transcript Autometa attached after it.
 
+An attachment with no file name is called by its type (*Log*, *Console* for console output, *Text*, *JSON*, *PNG image*), and hovering the name shows its media type.
+
 **Assertions** of a step or hook are listed in the order they ran, directly under their count, before its log lines and attachments. A step that passed shows only the count, *3 assertions*, which opens to the rows; a step that did not pass shows them open. A row reads as a sentence, such as *status is 201* or *total is '10.00' (got '9.5')*, with where it is written; soft failures are listed where they happened. A failed row that carries an expected and an actual value is open, with its diff under its message; one without opens on a click. *compared* opens to the value, or a table's rows, a row compared. A row whose record was kept from its values says *values withheld* when it holds none, and *values masked* when it shows a mask such as `‹masked›` in a value's place. [What is recorded](../api/assertions.md#what-is-recorded) says what a row can and cannot hold.
 
 ### Filters on the Features tab

@@ -84,3 +84,46 @@ export const fmtSpan = (first: number, newest: number): string =>
   sameDay(first, newest)
     ? `${fmtShort(first)}, ${clock(first)} to ${clock(newest)} UTC`
     : `${fmtShort(first)} to ${fmtShort(newest)}`;
+
+const TYPE_NAMES: Record<string, string> = {
+  "text/plain": "Text",
+  "text/html": "HTML",
+  "text/csv": "CSV",
+  "text/markdown": "Markdown",
+  "text/uri-list": "Links",
+  "text/xml": "XML",
+  "application/xml": "XML",
+  "application/pdf": "PDF",
+  "application/json": "JSON",
+  "application/vnd.autometa.http-exchange+json": "HTTP exchange",
+  "application/octet-stream": "File",
+};
+
+/**
+ * What an attachment's media type is called: "Log" for a log entry, "Console" when its source is the console, else a
+ * name for the type. The media type itself is shown on hover.
+ */
+export function logLabel(mediaType: string): string {
+  const [base = "", ...parameters] = mediaType.split(";").map((part) => part.trim().toLowerCase());
+  if (base === "text/x.cucumber.log+plain") {
+    return parameters.includes("source=console") ? "Console" : "Log";
+  }
+  const known = TYPE_NAMES[base];
+  if (known) {
+    return known;
+  }
+  const [type = "", subtype = ""] = base.split("/");
+  const record = /^vnd\.autometa\.(.+?)(?:\+json)?$/.exec(subtype)?.[1];
+  if (record) {
+    const words = record.replace(/-/g, " ");
+    return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
+  }
+  if (subtype.endsWith("+json")) {
+    return "JSON";
+  }
+  const name = subtype.replace(/\+.*$/, "").toUpperCase();
+  if (type === "image" || type === "video" || type === "audio") {
+    return `${name} ${type}`;
+  }
+  return name ? `${name} file` : "File";
+}

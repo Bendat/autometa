@@ -9,6 +9,7 @@ import {
 } from "react-json-view-lite";
 import "react-json-view-lite/dist/index.css";
 
+import { logLabel } from "../format.js";
 import { hopTarget, redirectCount, textOf, type RedirectHop } from "../text.js";
 
 import {
@@ -308,7 +309,8 @@ function Expander({
   open,
   children,
 }: {
-  summary: ComponentChildren;
+  /** What the line says of the attachment; without it, the name of its type. */
+  summary?: ComponentChildren;
   mediaType: string;
   open?: boolean | undefined;
   children: ComponentChildren;
@@ -319,10 +321,12 @@ function Expander({
         <span class="chev">
           <Icon name="chevron" size={12} />
         </span>
-        {summary}
-        <span class="mt">
-          {mediaType.replace("application/vnd.autometa.", "autometa/")}
-        </span>
+        {summary ?? <span title={mediaType}>{logLabel(mediaType)}</span>}
+        {summary !== undefined && (
+          <span class="mt" title={mediaType}>
+            {logLabel(mediaType)}
+          </span>
+        )}
       </summary>
       <div class="body">{children}</div>
     </details>
@@ -389,7 +393,7 @@ export function AttachmentView({
         href={dataUri(attachment)}
         download={attachment.fileName ?? "attachment"}
       >
-        Download {attachment.fileName ?? type}
+        Download {attachment.fileName ?? logLabel(type)}
       </a>
     );
   }
@@ -397,7 +401,9 @@ export function AttachmentView({
     <Expander
       mediaType={type}
       open={open}
-      summary={<span>{attachment.fileName ?? type}</span>}
+      summary={
+        attachment.fileName ? <span>{attachment.fileName}</span> : undefined
+      }
     >
       {body}
     </Expander>

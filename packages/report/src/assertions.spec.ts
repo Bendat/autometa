@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { fixtureEnvelopes, fixtureRun, scenarioNamed } from "./__tests__/helpers.js";
 import { manualScheduler, openReport, type ReportDocument } from "./__tests__/open.js";
+import { logLabel } from "./app/format.js";
 import { countOf, phraseOf, sentenceOf, type AssertionRow } from "./app/assertions.js";
 
 const RUN = "all-features";
@@ -142,6 +143,26 @@ describe("the sentence of an assertion", () => {
     expect(phraseOf("resolves.toBe")).toBe("resolves, and is");
     expect(phraseOf("conforms")).toBe("conforms");
     expect(countOf([row({}), row({ matcher: "omitted", omitted: { passed: 50 } })])).toBe(51);
+  });
+});
+
+describe("the name of an attachment's type", () => {
+  it.each([
+    ["text/x.cucumber.log+plain", "Log"],
+    ["text/x.cucumber.log+plain;level=error", "Log"],
+    ["text/x.cucumber.log+plain;source=console", "Console"],
+    ["text/x.cucumber.log+plain; level=warn; source=console", "Console"],
+    ["text/plain; charset=utf-8", "Text"],
+    ["application/json", "JSON"],
+    ["application/problem+json", "JSON"],
+    ["image/png", "PNG image"],
+    ["text/html", "HTML"],
+    ["text/csv", "CSV"],
+    ["application/vnd.autometa.http-exchange+json", "HTTP exchange"],
+    ["application/vnd.autometa.activity+json", "Activity"],
+    ["application/zip", "ZIP file"],
+  ])("%s is %s", (mediaType, label) => {
+    expect(logLabel(mediaType)).toBe(label);
   });
 });
 
@@ -320,6 +341,32 @@ describe("a scenario's steps", () => {
     const folded = [...document.querySelectorAll(".as details.as-more")].find((each) => each.textContent?.startsWith("compared"));
     expect(folded?.hasAttribute("open")).toBe(false);
     expect(folded?.textContent).toContain("Latte");
+  });
+
+  it("names an attachment's type in words, with the media type on hover", async () => {
+    const envelopes = withRecords([{ position: PASSED, records: [row({ label: "first" })] }]);
+    const at = envelopes.findIndex((e) => e.attachment?.body.includes('"first"'));
+    const base = envelopes[at] as Envelope;
+    const extra = (mediaType: string, fileName?: string): Envelope =>
+      ({ attachment: { ...base.attachment, mediaType, fileName, body: "drawer opened" } }) as unknown as Envelope;
+    envelopes.splice(
+      at + 1,
+      0,
+      extra("text/x.cucumber.log+plain"),
+      extra("text/x.cucumber.log+plain;level=warn;source=console"),
+      extra("text/plain", "till.txt")
+    );
+    const document = await open(envelopes);
+    const step = document.querySelector(".asserts, .as-count")?.closest(".step") ?? document.body;
+
+    const names = [...step.querySelectorAll(".att summary [title]")].map((each) => [each.textContent, each.getAttribute("title")]);
+    expect(names).toEqual([
+      ["Log", "text/x.cucumber.log+plain"],
+      ["Console", "text/x.cucumber.log+plain;level=warn;source=console"],
+      ["Text", "text/plain"],
+    ]);
+    expect(step.textContent).not.toContain("x.cucumber");
+    expect(step.textContent).toContain("till.txt");
   });
 
   it("shows a hook's assertions the same way", async () => {
