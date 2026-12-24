@@ -7,8 +7,8 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/autometa/img/favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/autometa/img/favicon-16.png">
 <link rel="apple-touch-icon" href="/autometa/img/apple-touch-icon.png"><link rel="stylesheet" href="/autometa/assets/css/styles.c5de7443.css">
-<script src="/autometa/assets/js/runtime~main.a8b0c564.js" defer="defer"></script>
-<script src="/autometa/assets/js/main.e2cb57bd.js" defer="defer"></script>
+<script src="/autometa/assets/js/runtime~main.59bfb3ef.js" defer="defer"></script>
+<script src="/autometa/assets/js/main.d90b6b2f.js" defer="defer"></script>
 </head>
 <body>
 <svg style="display: none;"><defs>
@@ -44,7 +44,7 @@
 <li class=""><strong>Whole files.</strong> A worker asks for the next file when it is free. A file is never split, so more workers than files change nothing.</li>
 <li class=""><strong>Ordered output.</strong> Only the main process writes to the terminal, in the order a serial run uses.</li>
 <li class=""><strong>Serial files run last, alone.</strong> A file with a <a class="" href="/autometa/docs/reference/technical/cli#serial-files"><code>@serial</code> tag</a>, or one <code>test.serial</code> lists, waits for the others.</li>
-<li class=""><strong>No process is the whole run.</strong> <code>worker</code> scope belongs to each process, and a feature that uses <code>run</code> scope is refused. See <a class="" href="/autometa/docs/concepts/lifecycle-and-scopes#run-wide-and-worker-wide-hooks">Lifecycle and scopes</a>.</li>
+<li class=""><strong>The main process is the whole run.</strong> <code>worker</code> scope belongs to each worker process. <code>run</code>-scoped fixtures, <code>BeforeRun</code> and <code>AfterRun</code> happen once, in the main process, which gives each worker a copy of the values. See <a class="" href="/autometa/docs/concepts/lifecycle-and-scopes#run-wide-and-worker-wide-hooks">Lifecycle and scopes</a>.</li>
 </ul>
 <p>The options and what happens when a worker dies are in the <a class="" href="/autometa/docs/reference/technical/cli#workers">CLI reference</a>.</p>
 <h2 class="anchor anchorTargetStickyNavbar_iKv_" id="a-worked-example">A worked example<a href="#a-worked-example" class="hash-link" aria-label="Direct link to A worked example" title="Direct link to A worked example" translate="no">​</a></h2>
