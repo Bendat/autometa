@@ -173,13 +173,4 @@ The [assertions reference](../../reference/api/assertions.md#assertionchecks-the
 
 ## Name what the matcher checks
 
-Without a name, a record says *value has outcome 'applied'*. Give the matcher a `subject`, the noun for what it checks:
-
-```ts file=none reason="a sketch of the shape"
-export const toHaveOutcome = defineMatcher({
-  subject: "the repair job",
-  check: (actual: RepairJob, expected: string) => ({ pass: actual.outcome === expected }),
-});
-```
-
-The record then says *the repair job has outcome 'applied'*, and the failure has `Received the repair job:` where its message shows the value. A chain that names its own subject, with [`ensure(job).as("the second job")`](see-what-a-step-asserted.md#name-a-row) or `{ label }`, wins over the matcher's noun.
+Without a name, a record says *value has outcome 'applied'*. Give the matcher a `subject`, the noun for what it checks: `defineMatcher({ subject: "the repair job", check })`. The record then says *the repair job has outcome 'applied'*, and the failure has `Received the repair job:` where its message shows the value. A chain that names its own subject, with [`ensure(job).as("the second job")`](see-what-a-step-asserted.md#name-a-row) or `{ label }`, wins over the matcher's noun.

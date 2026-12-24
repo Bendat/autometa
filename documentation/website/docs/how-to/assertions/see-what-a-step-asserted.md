@@ -49,7 +49,7 @@ A step that failed opens on its own. Its soft assertions are listed in the order
       ✓ currency is 'GBP'              soft
 ```
 
-The HTTP steps list their checks too, one row for the status, each header and the body, naming the response they read: *status of the order*, *header "content-type" of the response*, *body of the order*. A row holds the expected and received values with the client's [mask rules](../http-and-apis/mask-secrets.md) applied, so a masked field shows `‹masked›`, and the row then says values were withheld. A `check` of your own in a mapping records its assertions with no values.
+The HTTP steps list their checks too, one row for the status, each header and the body, naming the response they read: *status of the order*, *header "content-type" of the response*, *body of the order*. A row holds the expected and received values with the client's [mask rules](../http-and-apis/mask-secrets.md) applied, so a masked field shows `‹masked›`, and the row is marked `masked`. A `check` of your own in a mapping records its assertions with no values.
 
 ## Name a row
 
@@ -76,6 +76,6 @@ ensure(second).as("the second job").toHaveOutcome("applied"); // the second job 
 
 ## What a row holds
 
-A passing row holds the matcher, the label, where it is written and what was expected, not the value that passed. A comparison also keeps what it compared, closed under **compared**, up to 2 KB; a table matcher keeps its columns, row count and the rows it compared, cut to the table's columns. A failing row holds the message and the expected and actual values. Declared secrets are masked in all of it.
+A passing row holds the matcher, the label, where it is written and what was expected, not the value that passed. A comparison also keeps what it compared, closed under **compared**, up to 2 KB; a table matcher keeps the rows it compared, cut to the table's columns. A failing row holds the message and the expected and actual values. Declared secrets are masked in all of it.
 
 [What is recorded](../../reference/api/assertions.md#what-is-recorded) has the full list.

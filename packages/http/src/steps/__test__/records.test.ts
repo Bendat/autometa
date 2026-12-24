@@ -19,6 +19,7 @@ interface Row {
   expected?: string;
   compared?: { actual?: string };
   withheld?: boolean;
+  masked?: boolean;
   failure?: { message: string; expected?: unknown; actual?: unknown };
 }
 
@@ -151,7 +152,8 @@ describe("the record of a mapped check", () => {
     for (const expression of ["the order matches", "the order matches another password"]) {
       const { rows, json } = await run(expression);
       expect(rows).toHaveLength(1);
-      expect(rows[0]).toMatchObject({ matcher: "body", withheld: true });
+      expect(rows[0]).toMatchObject({ matcher: "body", masked: true });
+      expect(rows[0]?.withheld).toBeUndefined();
       expect(json).toContain("‹masked›");
       expect(json).toContain("latte");
       expect(json).not.toContain("hunter-pass");
@@ -162,11 +164,11 @@ describe("the record of a mapped check", () => {
   it("shows the mask of a masked header and of a secret", async () => {
     const run = await ordered();
     const cookie = await run("the order has no cookie to show");
-    expect(cookie.rows).toMatchObject([{ matcher: "header", passed: true, withheld: true }]);
+    expect(cookie.rows).toMatchObject([{ matcher: "header", passed: true, masked: true }]);
     expect(cookie.json).not.toContain("hunter-cookie");
 
     const pin = await run("the response header {string} is {string}", "x-till", "wrong");
-    expect(pin.rows).toMatchObject([{ matcher: "header", label: 'header "x-till" of the response', passed: false }]);
+    expect(pin.rows).toMatchObject([{ matcher: "header", label: 'header "x-till" of the response', passed: false, masked: true }]);
     expect(pin.json).not.toContain("correct-horse-battery");
   });
 

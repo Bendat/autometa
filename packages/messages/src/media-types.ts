@@ -127,14 +127,14 @@ export interface AssertionRecord {
   /** How many tries a polled assertion took. */
   readonly attempts?: number;
   /**
-   * What a passing comparison compared, redacted: a table check's columns and row count, or a value check's actual value
+   * What a passing comparison compared, redacted: a table check's columns and compared cells, or a value check's actual value
    * as text, cut to 2 KB (`truncated`).
    */
   readonly compared?: {
     readonly actual?: string;
     readonly truncated?: boolean;
     readonly columns?: readonly string[];
-    readonly rows?: number;
+    readonly rows?: readonly (readonly string[])[];
   };
   /**
    * What a polled assertion's last attempt that did not pass failed with, when it passed on a later one. It holds no value
@@ -156,11 +156,10 @@ export interface AssertionRecord {
       readonly message: string;
     }[];
   };
-  /**
-   * A value was kept off the record: it holds none (an `@autometa/http` mapping's `check` escape), or shows a mask in the
-   * place of some (a header or body step whose client masks them).
-   */
+  /** The record carries no value, such as an `@autometa/http` mapping's `check` escape. */
   readonly withheld?: boolean;
+  /** A mask rule or a declared secret masked something in a value the record holds. */
+  readonly masked?: boolean;
   /**
    * The step made more assertions than it lists (200): this record stands for the rest. Its `matcher` is `omitted`, and
    * `passed` is true when none of those left out failed.

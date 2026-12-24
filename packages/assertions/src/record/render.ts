@@ -14,7 +14,23 @@ import { columnPaths } from "../matchers/column-paths";
 /** `redact` from `@autometa/env`, read without importing it (D-114): where `env` was never loaded, no secret is known. */
 const redactApi = sharedState<{ readonly redact: (text: string) => string }>("@autometa/env/redact-api", 1, "@autometa/assertions");
 
-export const redactText = (text: string): string => redactApi.read()?.redact(text) ?? text;
+/** How many times a secret or a credential has been taken out of a value, so that a record can say it was (`masked`). */
+let maskings = 0;
+
+export function redactText(text: string): string {
+  const redacted = redactApi.read()?.redact(text) ?? text;
+  if (redacted !== text) {
+    maskings += 1;
+  }
+  return redacted;
+}
+
+/** Runs `build` and says whether anything it rendered had a value masked. */
+export function watchingMasks<R>(build: () => R): { readonly result: R; readonly masked: boolean } {
+  const before = maskings;
+  const result = build();
+  return { result, masked: maskings > before };
+}
 
 /** A `compared` value, and a diff side, are cut to this many bytes. */
 export const VALUE_LIMIT = 2048;
@@ -131,7 +147,12 @@ function named(value: object, walk: Walk, depth: number): Record<string, unknown
   const out: Record<string, unknown> = {};
   keys.forEach((key, index) => {
     const name = redactText(String(key));
-    own(out, name, CREDENTIAL_KEY.test(name) ? MASKED : read(key, index));
+    if (CREDENTIAL_KEY.test(name)) {
+      maskings += 1;
+      own(out, name, MASKED);
+    } else {
+      own(out, name, read(key, index));
+    }
   });
   if (total > MAX_MEMBERS) {
     own(out, "...", note(walk, `${total - MAX_MEMBERS} more`));
@@ -264,20 +285,15 @@ export function messageText(message: string, limit = MESSAGE_LIMIT): string {
   return truncated ? `${text}…` : text;
 }
 
-interface TableShape {
-  readonly columns: readonly string[];
-  readonly rows: number;
-}
-
-/** The headings of the expected table, as written, and how many rows it has. */
-function tableShape(expected: unknown): TableShape {
+/** The headings of the expected table, as written. */
+function tableShape(expected: unknown): { readonly columns: readonly string[] } {
   const table = expected as { raw?: () => string[][]; hashes?: () => object[] };
   if (typeof table.raw === "function") {
-    const [header = [], ...rows] = table.raw();
-    return { columns: header.map(String), rows: rows.length };
+    const [header = []] = table.raw();
+    return { columns: header.map(String) };
   }
   const rows = typeof table.hashes === "function" ? table.hashes() : (expected as object[]);
-  return { columns: [...new Set(rows.flatMap((row) => Object.keys(row)))], rows: rows.length };
+  return { columns: [...new Set(rows.flatMap((row) => Object.keys(row)))] };
 }
 
 const MISSING = Symbol("missing");
@@ -309,29 +325,54 @@ function cellOf(row: unknown, column: string): unknown {
   return MISSING;
 }
 
+/** A cell as a table shows it: text as it is, anything else as a compared value is written. */
+function cellText(column: string, cell: unknown): string {
+  if (cell === MISSING) {
+    return "(missing)";
+  }
+  if (CREDENTIAL_KEY.test(column)) {
+    maskings += 1;
+    return MASKED;
+  }
+  return typeof cell === "string" ? redactText(cell) : written(cell, Infinity);
+}
+
 /**
- * What a table check compared: the expected table's columns and row count, and the subject's rows cut to those columns
- * (redacted and capped as any compared value is). Fields no column names are left out.
+ * The subject's rows cut to `columns`, redacted, as many as fit in the 2 KB of a compared value (at most
+ * {@link MAX_MEMBERS}); a cell that does not fit alone is cut.
+ */
+function tableCells(subject: readonly unknown[], columns: readonly string[]): { rows: string[][]; truncated?: true } {
+  const rows: string[][] = [];
+  let left = VALUE_LIMIT;
+  let truncated = subject.length > MAX_MEMBERS;
+  for (const row of subject.slice(0, MAX_MEMBERS)) {
+    const cells: string[] = [];
+    for (const column of columns) {
+      const { text, truncated: cut } = cap(cellText(column, cellOf(row, column)), Math.max(left, 0));
+      truncated ||= cut;
+      left -= Buffer.byteLength(text);
+      cells.push(cut ? `${text}…` : text);
+    }
+    rows.push(cells);
+    if (left <= 0) {
+      truncated ||= rows.length < subject.length;
+      break;
+    }
+  }
+  return { rows, ...(truncated ? { truncated: true as const } : {}) };
+}
+
+/**
+ * What a table check compared: the expected table's columns, and the subject's rows cut to them as text (redacted and
+ * capped). Fields no column names are left out.
  */
 export function tableCompared(
   expected: unknown,
   subject: unknown
-): { readonly columns: string[]; readonly rows: number; readonly actual?: string; readonly truncated?: true } | undefined {
+): { readonly columns: string[]; readonly rows?: string[][]; readonly truncated?: true } | undefined {
   try {
-    const { columns, rows } = tableShape(expected);
-    const cells = Array.isArray(subject)
-      ? subject.map((row) => {
-          const out: Record<string, unknown> = {};
-          for (const column of columns) {
-            const cell = cellOf(row, column);
-            if (cell !== MISSING) {
-              own(out, column, cell);
-            }
-          }
-          return out;
-        })
-      : undefined;
-    return { columns: columns.map(redactText), rows, ...(cells !== undefined ? comparedValue(cells) : {}) };
+    const { columns } = tableShape(expected);
+    return { columns: columns.map(redactText), ...(Array.isArray(subject) ? tableCells(subject, columns) : {}) };
   } catch {
     return undefined;
   }

@@ -16,12 +16,13 @@ interface Row {
   passed: boolean;
   source?: string;
   expected?: string;
-  compared?: { actual?: string; truncated?: boolean; columns?: string[]; rows?: number };
+  compared?: { actual?: string; truncated?: boolean; columns?: string[]; rows?: string[][] };
   attempts?: number;
   lastFailure?: string;
   folded?: { checked: number; failed: number; total: number; failures?: { index: number; message: string }[] };
   failure?: { message: string; expected?: unknown; actual?: unknown };
   withheld?: boolean;
+  masked?: boolean;
   omitted?: { passed: number; failed?: number };
 }
 
@@ -81,26 +82,47 @@ describe("an assertion in a step", () => {
     expect(rows[2]?.compared).toEqual({ actual: "'Flat White'" });
   });
 
-  it("records a passing table check as its columns, row count and the compared cells", async () => {
+  it("records a passing table check as its columns and the compared cells", async () => {
     const { rows } = await step(() => {
       ensure([{ drink: "Latte", price: 4 }]).toMatchTable([{ drink: "Latte" }]);
     });
-    expect(rows[0]?.compared).toEqual({ columns: ["drink"], rows: 1, actual: "[ { drink: 'Latte' } ]" });
+    expect(rows[0]?.compared).toEqual({ columns: ["drink"], rows: [["Latte"]] });
     expect(rows[0]?.expected).toBeUndefined();
+    expect(rows[0]?.masked).toBeUndefined();
   });
 
   it("records only the compared cells of a table, redacted and capped", async () => {
     const { rows } = await step(() => {
-      const orders = [{ reportsTo: "correct-horse-battery", note: "not compared", authorization: "Bearer abc" }];
-      ensure(orders).toContainTableRows([{ "Reports To": "correct-horse-battery", authorization: "Bearer abc" }]);
+      const orders = [{ reportsTo: "correct-horse-battery", note: "not compared", authorization: "Bearer abc", cups: 2 }];
+      ensure(orders).toContainTableRows([{ "Reports To": "correct-horse-battery", authorization: "Bearer abc", cups: 2 }]);
+      ensure([{ id: 1 }, { other: true }]).toContainTableRows([{ id: 1 }]);
       const many = Array.from({ length: 500 }, (_, id) => ({ id, label: "x".repeat(20) }));
       ensure(many).toContainTableRows([{ id: 1, label: "x".repeat(20) }]);
     });
-    expect(rows[0]?.compared?.actual).toContain("'Reports To'");
-    expect(JSON.stringify(rows)).not.toContain("correct-horse");
+    expect(rows[0]?.compared).toEqual({
+      columns: ["Reports To", "authorization", "cups"],
+      rows: [[expect.not.stringContaining("correct-horse"), "•••• redacted", "2"]],
+    });
+    expect(rows[0]?.masked).toBe(true);
     expect(JSON.stringify(rows)).not.toContain("Bearer abc");
     expect(JSON.stringify(rows)).not.toContain("not compared");
-    expect(rows[1]?.compared?.truncated).toBe(true);
+    expect(rows[1]?.compared?.rows).toEqual([["1"], ["(missing)"]]);
+    expect(rows[2]?.compared?.truncated).toBe(true);
+    expect(Buffer.byteLength(JSON.stringify(rows[2]?.compared?.rows))).toBeLessThanOrEqual(4096);
+    expect(rows[2]?.compared?.actual).toBeUndefined();
+  });
+
+  it("marks a record `masked` when a secret or a credential was taken out of any value", async () => {
+    const { rows } = await step(() => {
+      ensure("correct-horse-battery").toBe("correct-horse-battery");
+      ensure({ headers: { cookie: "a=1" } }).toBeDefined();
+      ensure({ headers: { cookie: "a=1" }, ok: true }).toMatchObject({ ok: true });
+      ensure("Latte", { label: "till correct-horse-battery" }).toBeDefined();
+      ensure("Latte").toBe("Latte");
+      ensure.soft("Latte").toBe("correct-horse-battery");
+      ensure(["correct-horse-battery"]).each((each) => each.toBe("x"));
+    });
+    expect(rows.map((row) => row.masked)).toEqual([true, undefined, true, true, undefined, true, true]);
   });
 
   it("names its subject with `as`, which is the `label` option", async () => {

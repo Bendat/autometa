@@ -7,7 +7,7 @@ import { shownExpected, shownHeaderSides, type Comparison } from "./masked-compa
 /*
  * The assertion records of the header and body steps. A record holds what was received and expected once the client's mask
  * rules have been applied to both, as the exchange ledger applies them (declared secrets are masked as the row is written),
- * and says values were withheld only where a mask did hide something.
+ * and says `masked` only where a mask did hide something.
  */
 
 interface Outcome {
@@ -53,7 +53,7 @@ export function recordHeader(
     matcher: "header",
     values: () => {
       const shown = shownHeaderSides(name, actual, expected, masking);
-      return { ...shown, withheld: shown.actual !== actual || shown.expected !== expected };
+      return { ...shown, masked: shown.actual !== actual || shown.expected !== expected };
     },
   });
 }
@@ -72,7 +72,7 @@ export function recordBody(
       return {
         actual: compared.shown,
         expected: plain(expected),
-        withheld: !isDeepStrictEqual(compared.shown, compared.actual) || !isDeepStrictEqual(expected, compared.expected),
+        masked: !isDeepStrictEqual(compared.shown, compared.actual) || !isDeepStrictEqual(expected, compared.expected),
       };
     },
   });

@@ -1826,7 +1826,7 @@ Each assertion made through `ensure` in a step or a hook is recorded on it, as a
 
 A step keeps at most 200 rows. One more row then says how many were left out; failures are kept up to 400.
 
-**A passing row never holds the value that was checked,** with one exception: `compared`. A comparison (`toBe`, `toEqual`, `toContain`, the number, string and date matchers) keeps the value it compared, up to 2 KB and marked when it was cut, and a table matcher keeps the table's columns, row count and the subject's rows cut to those columns. A matcher of your own keeps no `compared`, since its subject may be a whole response.
+**A passing row never holds the value that was checked,** with one exception: `compared`. A comparison (`toBe`, `toEqual`, `toContain`, the number, string and date matchers) keeps the value it compared, up to 2 KB and marked when it was cut, and a table matcher keeps the table's columns and the subject's rows cut to them, as cells of text. A matcher of your own keeps no `compared`, since its subject may be a whole response.
 
 **A failing row** holds the message and the expected and actual values.
 
@@ -1834,7 +1834,7 @@ A step keeps at most 200 rows. One more row then says how many were left out; fa
 
 **No getter is called** to write a record: a property with one reads `[Getter]`, so recording changes nothing in what is under test.
 
-**What is never recorded:** [declared secrets](../../how-to/http-and-apis/mask-secrets.md) are masked, and so are the values of `authorization`, `proxy-authorization`, `cookie` and `set-cookie` keys. The header and body rows of the HTTP steps hold the expected and received values after the client's field and header masks, as the exchange record shows them; a row where a mask hid something is marked `withheld`. The assertions inside a mapping's `check` escape are recorded **without values**, because what they compare cannot be told from a masked field.
+**What is never recorded:** [declared secrets](../../how-to/http-and-apis/mask-secrets.md) are masked, and so are the values of `authorization`, `proxy-authorization`, `cookie` and `set-cookie` keys. The header and body rows of the HTTP steps hold the expected and received values after the client's field and header masks, as the exchange record shows them; a row where a mask or a declared secret hid something is marked `masked`, as any assertion's row is. The assertions inside a mapping's `check` escape are recorded **without values**, because what they compare cannot be told from a masked field.
 
 The field masks of an HTTP client do not reach an assertion you write yourself. Declare a value as a secret when it must not appear in a report.
 

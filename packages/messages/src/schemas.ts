@@ -71,7 +71,7 @@ export const ASSERTION_SCHEMA: RecordSchema = {
         actual: { type: "string" },
         truncated: { type: "boolean" },
         columns: { type: "array", items: { type: "string" } },
-        rows: { type: "integer" },
+        rows: { type: "array", items: { type: "array", items: { type: "string" } } },
       },
     },
     lastFailure: { type: "string" },
@@ -98,6 +98,7 @@ export const ASSERTION_SCHEMA: RecordSchema = {
       },
     },
     withheld: { type: "boolean" },
+    masked: { type: "boolean" },
     omitted: {
       type: "object",
       required: ["passed"],
