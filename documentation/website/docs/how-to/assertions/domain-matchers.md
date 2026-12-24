@@ -165,6 +165,19 @@ Then("the order is paid for", (table, { state, ensure }) => {
 });
 ```
 
+## On every element
+
+A domain matcher is on the chain a callback is given, so it judges a list as it judges one value, in `each`, `toSatisfyAll` and `toSatisfyAny`, and after `map`, `pluck` and `prop`:
+
+```ts title="src/steps/menu.steps.ts" file=none reason="calls of the toBeOnTheMenu matcher of the Cafe guide"
+Then("everything listed is on the menu", ({ state, ensure }) => {
+  ensure(state.menu.data).pluck("drink").toSatisfyAll((drink) => drink.toBeOnTheMenu());
+  ensure(state.menu.data).each((item) => item.prop("drink").toBeOnTheMenu());
+});
+```
+
+A matcher is offered only where the element fits its subject, as on any chain. The element's chain in `toSatisfyAll` and `toSatisfyAny` is hard and not negated, and an asynchronous matcher throws a `TypeError` there.
+
 ## A call a check cannot judge
 
 Some calls have no answer either way: `toMatchTable` on something that is not an array, a column no row has, a date that is not a date. There the check throws the `EnsureError` the built-in matcher throws, so the matcher fails with and without `.not`, and the failure names the built-in (`ensure(received).toMatchTable(expected)`). `httpChecks.toHaveStatus` does the same for an expectation that is not a status.

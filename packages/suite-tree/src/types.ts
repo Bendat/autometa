@@ -11,7 +11,9 @@
 //   8. what the collector reads from a node (decl), for the project model
 import type {
   EnsureChain,
+  EnsureEachOptions,
   EnsureEitherChain,
+  ElementOf,
   EnsureNegatedChain,
   EnsureOptions,
   EnsureStatics,
@@ -602,12 +604,41 @@ type EngineChain<T, Negated extends boolean, Soft extends boolean> = Soft extend
   ? (Negated extends true ? SoftNegatedChain<T> : SoftChain<T>)
   : (boolean extends Negated ? EnsureEitherChain<T> : Negated extends true ? EnsureNegatedChain<T> : EnsureChain<T>);
 /**
+ * The chain's members that move to another subject or hand one to a callback, typed to keep the node's matchers. They are
+ * listed before the engine's, so theirs are the signatures the compiler tries first. Each reads the subject from `this`,
+ * through a type-only member, so that one instantiation serves every subject of a node. A node with no matchers adds
+ * nothing.
+ */
+type NodeWalks<T, M, Negated extends boolean, Soft extends boolean> = string extends keyof M ? {}
+  : [keyof M] extends [never] ? {}
+  : 0 extends 1 & T ? {}
+  : Subject<T> & NodeMoves<M, Negated, Soft>;
+declare const SUBJECT: unique symbol;
+/** Type only: no chain has this member at run time. */
+interface Subject<T> { readonly [SUBJECT]: T }
+interface NodeMoves<M, Negated extends boolean, Soft extends boolean> {
+  as<T>(this: Subject<T>, label: string): Chain<T, M, Negated, Soft>;
+  prop<T extends object, K extends keyof T>(this: Subject<T>, key: K, options?: EnsureOptions): Chain<T[K], M, Negated, Soft>;
+  map<E, U>(this: Subject<readonly E[]>, selector: (value: E, index: number, array: readonly E[]) => U, options?: EnsureOptions): Chain<U[], M, Negated, Soft>;
+  pluck<E extends object, K extends keyof E>(this: Subject<readonly E[]>, key: K, options?: EnsureOptions): Chain<Array<E[K]>, M, Negated, Soft>;
+  each<T extends readonly unknown[]>(this: Subject<T>, fn: (value: Chain<T[number], M, Negated, Soft>, index: number) => void, options?: EnsureEachOptions<T[number]>): Chain<T, M, Negated, Soft>;
+  /** The element's chain is always hard and not negated, as the engine's is. A matcher value is the engine's signature. */
+  toSatisfyAll<T>(this: Subject<T>, check: (element: Chain<ElementOf<T>, M>, index: number) => unknown): Chain<Walked<T, Negated, Soft>, M, Negated, Soft>;
+  toSatisfyAny<T>(this: Subject<T>, check: (element: Chain<ElementOf<T>, M>, index: number) => unknown): Chain<Walked<T, Negated, Soft>, M, Negated, Soft>;
+}
+/** What `toSatisfyAll` and `toSatisfyAny` leave the chain over: a hard positive chain has proved the subject is there. */
+type Walked<T, Negated extends boolean, Soft extends boolean> = Soft extends true ? T
+  : [Negated] extends [false] ? ([Extract<T, readonly unknown[]>] extends [never] ? readonly unknown[] : Extract<T, readonly unknown[]>)
+  : T;
+/**
  * The chain `world.ensure(subject)` returns: the one of `@autometa/assertions` (every built-in matcher, `.not`, `resolves`,
- * `rejects`, `.each`) with the node's matchers added to it, also after `.not`. A matcher the node declared comes first in a
- * chain: after a built-in matcher the chain is the assertions package's own.
+ * `rejects`, `.each`) with the node's matchers added to it, also after `.not`, after `as`, `map`, `pluck` and `prop`, and
+ * on the chains `each`, `toSatisfyAll` and `toSatisfyAny` give their callbacks. A matcher the node declared comes first in
+ * a chain: after a built-in matcher that compares, the chain is the assertions package's own.
  */
 export type Chain<T, M, Negated extends boolean = false, Soft extends boolean = false> =
-  EngineChain<T, Negated, Soft> & NodeMatchers<T, M, Negated, Soft> & { readonly not: Chain<T, M, Toggle<Negated>, Soft> };
+  // `not` is listed first so that the node's signatures come first on the negated chain too.
+  { readonly not: Chain<T, M, Toggle<Negated>, Soft> } & NodeWalks<T, M, Negated, Soft> & EngineChain<T, Negated, Soft> & NodeMatchers<T, M, Negated, Soft>;
 /**
  * The world's `ensure`: the assertions package's, with the node's matchers on its chains and its facets beside `soft`,
  * `all` and `eventually`.

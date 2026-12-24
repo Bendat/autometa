@@ -758,7 +758,9 @@ const toHaveStatus = defineMatcher<{ status: number }, [expected: number], Statu
 
 `Narrowing` is for package authors writing matchers that prove something; a project's own matchers rarely need it.
 
-A node's matcher is on every view of the chain, the same as a built-in: `.not`, `ensure.soft`, `ensure.all`, `each`, `map`, `pluck`, `prop`, `resolves` and `ensure.eventually`, and one that takes a built-in's name replaces it in all of them. An asynchronous `check` is waited for: by the `ensure.all` block it started in (which then returns a promise to await), by `resolves` and `eventually`, or by the step. The engine's hook for this is `extendEnsure` in [`@autometa/assertions`](./assertions.md#adding-matchers-extendensure).
+A node's matcher is on every view of the chain, the same as a built-in: `.not`, `ensure.soft`, `ensure.all`, `each`, `map`, `pluck`, `prop`, `toSatisfyAll`, `toSatisfyAny`, `resolves` and `ensure.eventually`, and one that takes a built-in's name replaces it in all of them. An asynchronous `check` is waited for: by the `ensure.all` block it started in (which then returns a promise to await), by `resolves` and `eventually`, or by the step. The engine's hook for this is `extendEnsure` in [`@autometa/assertions`](./assertions.md#adding-matchers-extendensure).
+
+The types keep the node's matchers where the chain moves: after `as`, `map`, `pluck` and `prop`, and on the chain `each`, `toSatisfyAll` and `toSatisfyAny` give their callback. `ensure(menu.data).pluck("drink").toSatisfyAll((d) => d.toBeOnTheMenu())` type-checks. After a built-in matcher that compares (`toHaveLength`, `toEqual`, ...) the chain's type is the assertions package's own, so put the node's matchers first or start a new chain.
 
 A matcher is not named like a member of the chain the engine uses itself (`not`, `value`, `tap`, `map`, `each`, `pluck`, `prop`, `rejects`, `resolves`, `then`, and its internals such as `fail` and `state`; the error lists them all): [AM2502](../technical/error-codes.md#am2502). A name a built-in matcher has is allowed, and the node's matcher is the one that runs on that node.
 

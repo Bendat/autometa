@@ -491,6 +491,8 @@ otherwise pass for the wrong reason.
 
 #### `toSatisfyAll(check)` and `toSatisfyAny(check)`
 
+In a suite tree the callback's chain also has [the node's domain matchers](../../how-to/assertions/domain-matchers.md#on-every-element).
+
 `check` is a matcher value (`is.*`) or a function that gets each element's chain and its index. The function passes by
 not throwing: write the assertions you would have written in a loop. Returning `false` fails the element too, so a
 plain predicate works as well (`(item) => item.value.total > 0`).
