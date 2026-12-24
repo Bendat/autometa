@@ -38,6 +38,11 @@ export interface TerminalReportOptions {
    * `passed on attempt 2 of 3`. Without it the line says `passed on attempt 2`.
    */
   readonly attemptsAllowed?: number;
+  /**
+   * Called for each scenario below its headings, before its line is written. What it returns is called after the
+   * scenario's last line, so a host can put something around the lines of one scenario, such as a CI log group.
+   */
+  readonly aroundScenario?: (scenario: WrittenScenario) => (() => void) | undefined;
 }
 
 /** What a host knows about a scenario that the view does not carry. */
@@ -52,6 +57,15 @@ export interface ScenarioPlace {
    * not for the run. It replaces the report's `attemptsAllowed` for this scenario.
    */
   readonly attemptsAllowed?: number;
+}
+
+/** A scenario as the report is about to write it: what {@link TerminalReportOptions.aroundScenario} is told. */
+export interface WrittenScenario {
+  readonly view: ScenarioView;
+  /** How its line is marked: its status, or `held` for a failure a quarantine entry holds. */
+  readonly status: ViewAttempt["status"] | "held";
+  /** The attempt its lines are drawn from. */
+  readonly attempt?: ViewAttempt;
 }
 
 export interface TerminalReport {
@@ -382,47 +396,60 @@ export function createTerminalReport(options: TerminalReportOptions): TerminalRe
       });
   };
 
+  /** A scenario's own lines: everything below its headings. */
+  const writeScenario = (
+    view: ScenarioView,
+    place: ScenarioPlace | undefined,
+    indent: string,
+    attempt: ViewAttempt | undefined,
+    status: Status,
+    held: boolean
+  ): void => {
+    const problem = isProblem(status) && !held;
+
+    // A row of an outline has the outline's name, so a line without its values could not be told from its neighbours.
+    // A row that shows a block has its values on a line of their own (below); every other row says them here.
+    const given = view.example?.values;
+    const values = given !== undefined && Object.keys(given).length > 0 ? given : undefined;
+    const showsBlock = attempt !== undefined && hasBlockOf(attempt, status);
+    const rowValues = values !== undefined && !showsBlock ? ` ${style.dim(`[${joinValues(values)}]`)}` : "";
+    const heading = labelOf(view.keyword, view.name);
+    const title = problem ? style.bold(heading) : status === "passed" ? heading : style.dim(heading);
+    const project = place?.project !== undefined && place.project.length > 0 ? ` ${style.dim(`[${place.project}]`)}` : "";
+    const verdict = isNoVerdict(status) ? ` ${style.red(`[${status}]`)}` : "";
+    const notes = qualifiers(view, attempt, status, place?.attemptsAllowed ?? options.attemptsAllowed);
+    const suffix = notes.length > 0 ? ` ${style.dim(notes.map((note) => `(${note})`).join(" "))}` : "";
+    // A duration of exactly nothing is a scenario that was never run: there is no time to show.
+    const duration =
+      attempt?.durationMs !== undefined && attempt.durationMs > 0 ? ` ${style.dim(`(${formatDuration(attempt.durationMs)})`)}` : "";
+    write(`${indent}${markOf(held ? "held" : status)} ${title}${project}${rowValues}${verdict}${suffix}${duration}`);
+
+    writeIndented(`${indent}  `, earlierAttempts(view, attempt));
+    if (!attempt) {
+      return;
+    }
+    const hasBlock = hasBlockOf(attempt, status);
+    if (!hasBlock) {
+      if (status === "passed") {
+        writePassedEntries(attempt, `${indent}  `);
+      }
+      return;
+    }
+    if (values !== undefined) {
+      write(`${indent}  ${style.dim(joinValues(values))}`);
+    }
+    writeBlock(attempt, `${indent}  `);
+  };
+
   return {
     scenario(view, place) {
       const depth = headings.enter(view);
-      const indent = indentOf(depth);
       const attempt = representativeAttempt(view);
       const status: Status = view.outcome?.status ?? attempt?.status ?? "running";
       const held = view.outcome?.quarantine?.state === "held";
-      const problem = isProblem(status) && !held;
-
-      // A row of an outline has the outline's name, so a line without its values could not be told from its neighbours.
-      // A row that shows a block has its values on a line of their own (below); every other row says them here.
-      const given = view.example?.values;
-      const values = given !== undefined && Object.keys(given).length > 0 ? given : undefined;
-      const showsBlock = attempt !== undefined && hasBlockOf(attempt, status);
-      const rowValues = values !== undefined && !showsBlock ? ` ${style.dim(`[${joinValues(values)}]`)}` : "";
-      const heading = labelOf(view.keyword, view.name);
-      const title = problem ? style.bold(heading) : status === "passed" ? heading : style.dim(heading);
-      const project = place?.project !== undefined && place.project.length > 0 ? ` ${style.dim(`[${place.project}]`)}` : "";
-      const verdict = isNoVerdict(status) ? ` ${style.red(`[${status}]`)}` : "";
-      const notes = qualifiers(view, attempt, status, place?.attemptsAllowed ?? options.attemptsAllowed);
-      const suffix = notes.length > 0 ? ` ${style.dim(notes.map((note) => `(${note})`).join(" "))}` : "";
-      // A duration of exactly nothing is a scenario that was never run: there is no time to show.
-      const duration =
-        attempt?.durationMs !== undefined && attempt.durationMs > 0 ? ` ${style.dim(`(${formatDuration(attempt.durationMs)})`)}` : "";
-      write(`${indent}${markOf(held ? "held" : status)} ${title}${project}${rowValues}${verdict}${suffix}${duration}`);
-
-      writeIndented(`${indent}  `, earlierAttempts(view, attempt));
-      if (!attempt) {
-        return;
-      }
-      const hasBlock = hasBlockOf(attempt, status);
-      if (!hasBlock) {
-        if (status === "passed") {
-          writePassedEntries(attempt, `${indent}  `);
-        }
-        return;
-      }
-      if (values !== undefined) {
-        write(`${indent}  ${style.dim(joinValues(values))}`);
-      }
-      writeBlock(attempt, `${indent}  `);
+      const close = options.aroundScenario?.({ view, status: held ? "held" : status, ...(attempt ? { attempt } : {}) });
+      writeScenario(view, place, indentOf(depth), attempt, status, held);
+      close?.();
     },
     note(line) {
       write(line);

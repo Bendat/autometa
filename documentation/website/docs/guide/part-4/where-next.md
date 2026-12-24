@@ -1,6 +1,6 @@
 ---
 title: "Where next"
-sidebar_label: "18 Where next"
+sidebar_label: "19 Where next"
 description: "What the café did not need, listed by what you want to do next."
 slug: /guide/where-next
 ---

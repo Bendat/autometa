@@ -1,6 +1,6 @@
 import { isAbsolute, resolve as resolvePath } from "node:path";
 
-import type { Config, ExecutorConfig, LoggingConfig } from "@autometa/config";
+import type { CiGroupsInput, Config, ExecutorConfig, LoggingConfig } from "@autometa/config";
 import { isDryRunEnabled, type ExecuteFeatureOptions } from "@autometa/executor";
 import { HTTP, createLoggingPlugin, maskQueryInText, type HTTPLogEvent } from "@autometa/http";
 import type { DefinitionCatalogue, FeatureFailure } from "@autometa/messages";
@@ -10,6 +10,7 @@ import type { ProjectModel } from "@autometa/project/runtime";
 import { relayFailedBeforeRun } from "@autometa/suite-tree";
 import type { TerminalReport } from "@autometa/messages/terminal";
 
+import { resolveCiProvider } from "../report/ci-groups";
 import { buildCatalogue, type MessagesFormatSpec } from "../utils/messages-output";
 import { expandFilePatterns } from "../utils/glob";
 import {
@@ -64,6 +65,8 @@ export interface PlanStandaloneRunOptions {
   readonly dryRun?: boolean | undefined;
   /** `--verbose`: the report lists the scenarios the run did not select. */
   readonly verbose?: boolean | undefined;
+  /** `--ci-groups`, when typed: it wins over `reporting.ciGroups`. */
+  readonly ciGroups?: CiGroupsInput | undefined;
   /** Where the report's lines go; defaults to `console.log`. */
   readonly write?: ((line: string) => void) | undefined;
   /** `--retries`, when typed. */
@@ -178,6 +181,7 @@ export async function planStandaloneRun(options: PlanStandaloneRunOptions): Prom
   // the project's (a step that timed out).
   const definitionLocations = new Map<string, ViewLocation>();
   const terminalLogs = executorConfig.reporting?.terminal?.logs;
+  const ciProvider = resolveCiProvider(options.ciGroups ?? executorConfig.reporting?.ciGroups, process.env);
   const runtimeOptions: RuntimeOptions = {
     ...(typeof options.dryRun === "boolean" ? { dryRun: options.dryRun } : {}),
     ...(options.write ? { write: options.write } : {}),
@@ -186,6 +190,7 @@ export async function planStandaloneRun(options: PlanStandaloneRunOptions): Prom
     terminal: {
       ...(terminalLogs ? { logs: terminalLogs } : {}),
       ...(options.verbose ? { notSelected: true } : {}),
+      ...(ciProvider ? { ciGroups: { provider: ciProvider } } : {}),
       ...(options.retriesAllowed > 0 ? { attemptsAllowed: options.retriesAllowed + 1 } : {}),
     },
   };

@@ -1,6 +1,6 @@
 ---
 title: "Choose a host"
-sidebar_label: "14 Choose a host"
+sidebar_label: "16 Choose a host"
 description: "Run the same suite on the standalone runtime, Vitest, Jest and Playwright, and know what each host adds and what differs between them."
 slug: /guide/choose-a-host
 ---
@@ -22,6 +22,42 @@ The café's `autometa.config.ts` names one of them:
 // The host `autometa run` starts when no flag says otherwise. `--standalone` runs Autometa's own.
 runner: "vitest",
 ```
+
+<details>
+<summary><code>autometa.config.ts</code> as it is now</summary>
+
+```ts title="autometa.config.ts" file=examples/cafe-guide/autometa.config.ts
+import { defineConfig } from "@autometa/autometa/config";
+
+export default defineConfig({
+  default: {
+    // The host `autometa run` starts when no flag says otherwise. `--standalone` runs Autometa's own.
+    runner: "vitest",
+    roots: {
+      features: ["src/features"],
+      steps: ["src/suite.ts", "src/steps/**/*.ts", "src/glue/**/node.ts", "src/glue/**/*.steps.ts"],
+    },
+    // A scenario that fails is run again, up to twice. One that passes on a retry is reported as flaky.
+    test: { retries: 2, timeout: "30s" },
+    modules: {
+      stepScoping: "scoped",
+      // Each folder of src/features is a group, and each folder inside one is a module: orders, with counter and takeaway,
+      // and loyalty. A feature that sits directly in src/features is the root's.
+      discover: "src/features",
+    },
+    // A customer's name is personal: wherever Autometa writes a request, a response or a failed check, it is hidden.
+    reporting: { mask: { fields: ["**.customer"] } },
+    // The café's OpenAPI document, by the name a client asks for it with (`spec: "cafe"`).
+    openapi: { specs: { cafe: { source: "openapi.json" } } },
+  },
+  // `-e ci` reads `.env.ci` on top of `.env`.
+  environments: {
+    ci: {},
+  },
+});
+```
+
+</details>
 
 So `pnpm exec autometa run` hands the run to Vitest, and `--standalone` overrides that for one run. You can also start a host's own command, which is what the tabs below do.
 
@@ -47,7 +83,7 @@ pnpm add --save-dev vitest @autometa/vitest-plugins
 
 The plugin turns each feature file into a test file:
 
-```ts title="vitest.config.ts" file=examples/cafe-guide/vitest.config.ts region=vitest-config
+```ts title="vitest.config.ts" file=examples/cafe-guide/vitest.config.ts
 import { defineConfig } from "vitest/config";
 import { autometa } from "@autometa/vitest-plugins";
 
@@ -68,7 +104,7 @@ pnpm exec vitest run
 
 ```text title="The last lines" output=host-vitest
  Test Files  17 passed (17)
-      Tests  23 passed | 2 skipped (25)
+      Tests  24 passed | 2 skipped (26)
 ```
 
 [Run on Vitest](../../how-to/running/vitest.md) has the rest.
@@ -82,7 +118,7 @@ pnpm add --save-dev jest @autometa/jest-transformer
 
 The transformer turns each feature file into a test file:
 
-```js title="jest.config.cjs" file=examples/cafe-guide/jest.config.cjs region=jest-config
+```js title="jest.config.cjs" file=examples/cafe-guide/jest.config.cjs
 /** @type {import('jest').Config} */
 module.exports = {
   rootDir: __dirname,
@@ -96,7 +132,24 @@ module.exports = {
 };
 ```
 
-Jest does not run TypeScript by itself, so the café has a small transform for it, `ts-transform.cjs`. [Run on Jest](../../how-to/running/jest.md#4-compile-your-typescript) shows it.
+Jest does not run TypeScript by itself, so the café has a small transform for it:
+
+```js title="ts-transform.cjs" file=examples/cafe-guide/ts-transform.cjs
+// Jest runs TypeScript through the compiler's own transpiler: no type checking, no extra package.
+const ts = require("typescript");
+
+module.exports = {
+  process(source, path) {
+    const out = ts.transpileModule(source, {
+      fileName: path,
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
+    });
+    return { code: out.outputText };
+  },
+};
+```
+
+ [Run on Jest](../../how-to/running/jest.md#4-compile-your-typescript) shows it.
 
 ```bash
 pnpm exec jest
@@ -104,7 +157,7 @@ pnpm exec jest
 
 ```text title="The last lines" output=host-jest
 Test Suites: 17 passed, 17 total
-Tests:       25 passed, 25 total
+Tests:       26 passed, 26 total
 ```
 
 </TabItem>
@@ -116,7 +169,7 @@ pnpm add --save-dev @playwright/test @autometa/playwright-loader
 
 Playwright's config names a spec file and Autometa's reporter:
 
-```ts title="playwright.config.ts" file=examples/cafe-guide/playwright.config.ts region=playwright-config
+```ts title="playwright.config.ts" file=examples/cafe-guide/playwright.config.ts
 import { defineConfig } from "@playwright/test";
 
 // `src/features.spec.ts` imports the feature files, and the loader runs them as tests. Autometa's reporter prints the run as
@@ -133,7 +186,7 @@ export default defineConfig({
 
 The spec file imports each feature, and the order of the imports is the order of the run:
 
-```ts title="src/features.spec.ts" file=examples/cafe-guide/src/features.spec.ts region=playwright-spec
+```ts title="src/features.spec.ts" file=examples/cafe-guide/src/features.spec.ts
 // The Playwright loader turns each imported feature file into `test.describe` blocks.
 import "./features/opening.feature";
 import "./features/environment.feature";
@@ -161,7 +214,7 @@ node --import @autometa/playwright-loader/register ./node_modules/@playwright/te
 ```
 
 ```text title="The last line" output=host-playwright
-Total: 25 | Passed: 23 | Held: 1 | Pending: 1 | Duration: 300 ms
+Total: 26 | Passed: 24 | Held: 1 | Pending: 1 | Duration: 300 ms
 ```
 
 [Run on Playwright](../../how-to/running/playwright.md) has the rest, with the TypeScript settings it needs.
@@ -171,7 +224,7 @@ Total: 25 | Passed: 23 | Held: 1 | Pending: 1 | Duration: 300 ms
 
 ## What differs
 
-The same 25 scenarios run everywhere. The totals differ because each host has its own words. One scenario of the café is pending, and one is held by the quarantine file that [the next chapter](./retries-repeats-and-quarantine.md) is about:
+The same 26 scenarios run everywhere. The totals differ because each host has its own words. One scenario of the café is pending, and one is held by [chapter 15](./retries-repeats-and-quarantine.md)'s quarantine file:
 
 | | Standalone | Vitest | Jest | Playwright |
 | --- | --- | --- | --- | --- |
@@ -199,7 +252,7 @@ pnpm exec autometa run --standalone --workers 4
 ```
 
 ```text title="The last line" output=run-workers
-Environment: default | Total: 25 | Passed: 23 | Held: 1 | Pending: 1 | Duration: 300 ms | Workers: 4
+Environment: default | Total: 26 | Passed: 24 | Held: 1 | Pending: 1 | Duration: 300 ms | Workers: 4
 ```
 
 Each process started a café of its own, on a port of its own. A suite that shares something outside its processes, a database or a fixed port, has to give each worker its own: see [Run feature files in parallel](../../how-to/running/parallel-feature-files.md#2-know-what-a-worker-shares).
@@ -210,4 +263,4 @@ A suite that runs on four hosts from one set of feature files and step files, an
 
 ## Next
 
-[Retries, repeats and quarantine](./retries-repeats-and-quarantine.md) deals with the scenarios that do not pass every time, and the one that never does.
+[Run in CI](./run-in-ci.md) runs all of this on every pull request.

@@ -112,6 +112,7 @@
   },
   "dependencies": {
     "@autometa/config": "workspace:*",
+    "@autometa/cucumber-expressions": "workspace:*",
     "@autometa/env": "workspace:*",
     "@autometa/errors": "workspace:*",
     "@autometa/gherkin": "workspace:*",

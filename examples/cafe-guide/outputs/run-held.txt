@@ -1,23 +1,23 @@
 Feature: Vouchers
   ◇ Scenario: Paying with a voucher (quarantined: The café does not accept vouchers: it answers 501, payments-team, since 2026-12-14) (5 ms)
-    attempt 1 failed: ensure(received).toBe(expected)
-    attempt 2 failed: ensure(received).toBe(expected)
+    attempt 1 failed: expect(received).toHaveStatus(201)
+    attempt 2 failed: expect(received).toHaveStatus(201)
     ✓ Before
         starting "Paying with a voucher"
     ✓ When a customer orders a latte and pays with a voucher
         attached POST /orders 501 (text/plain, 389 B)
     ✗ Then the café accepts the order  src/features/vouchers.feature:6
-        EnsureError: ensure(received).toBe(expected)
-        Expected values to be strictly equal
+        EnsureError: expect(received).toHaveStatus(201)
+        Expected response status to be 201
 
-        Expected: 201
+        Expected: '201'
         Received: 501
 
-        src/steps/ordering.steps.ts:16:30
+        src/steps/ordering.steps.ts:16:23
           14 | // #region order-then
           15 | Then("the café accepts the order", ({ state, ensure }) => {
-        > 16 |   ensure(state.order.status).toBe(201);
-             |                              ^
+        > 16 |   ensure(state.order).toHaveStatus(201);
+             |                       ^
           17 | });
         2 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
     ✓ After

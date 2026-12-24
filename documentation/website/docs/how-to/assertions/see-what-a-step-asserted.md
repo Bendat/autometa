@@ -13,12 +13,11 @@ The café guide checks an order in two steps:
 
 ```ts title="src/steps/ordering.steps.ts" file=examples/cafe-guide/src/steps/ordering.steps.ts region=order-then
 Then("the café accepts the order", ({ state, ensure }) => {
-  ensure(state.order.status).toBe(201);
+  ensure(state.order).toHaveStatus(201);
 });
 
 Then("the order is for a {drink}", (name, { state, ensure }) => {
   ensure(state.order.data.drink).toBe(name);
-  ensure(state.order.data.drink).toBeOnTheMenu();
 });
 ```
 
@@ -35,9 +34,8 @@ Open the scenario. A step that passed stays closed, with a quiet count under it.
 ✓ Then the café accepts the order
     › 1 assertion
 ✓ And the order is for a latte
-    ⌄ 2 assertions
+    ⌄ 1 assertion
       ✓ value is 'latte'
-      ✓ value is on the menu
 ```
 
 A step that failed opens on its own. Its soft assertions are listed in the order they ran, each with what it got:

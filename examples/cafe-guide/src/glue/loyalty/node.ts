@@ -1,4 +1,4 @@
-import { slot } from "@autometa/autometa";
+import { response, type HTTPResponse } from "@autometa/autometa";
 import { LoyaltyCards, type LoyaltyCard } from "../../lib/loyalty/loyalty-cards";
 import { root } from "../../suite";
 
@@ -11,7 +11,7 @@ import { root } from "../../suite";
 export const loyalty = root.group("loyalty", {
   env: (parent) => ({ CAFE_LOYALTY_KEY: parent.CAFE_LOYALTY_KEY.required() }),
   requires: ["CAFE_LOYALTY_KEY"],
-  state: { card: slot<LoyaltyCard>() },
+  state: { card: response<HTTPResponse<LoyaltyCard>>("Look Up Card") },
   // #region loyalty-fixtures
   fixtures({ fixture, layers, override }) {
     return layers(

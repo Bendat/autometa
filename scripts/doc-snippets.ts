@@ -337,6 +337,7 @@ export const CHECKED_PAGES: readonly string[] = [
   "how-to/assertions/see-what-a-step-asserted.md",
   "how-to/checking/check-the-environment.md",
   "how-to/ci-and-reporting/build-a-report.md",
+  "how-to/ci-and-reporting/fold-passed-scenarios.md",
   "how-to/ci-and-reporting/github-actions.md",
   "how-to/ci-and-reporting/listen-to-events.md",
   "how-to/ci-and-reporting/messages-stream.md",
@@ -365,6 +366,10 @@ export const LANDING_PAGES: readonly string[] = ["components/landing/panes.mdx"]
 export const CHECKED_FILE_NONE_ALLOWED: readonly string[] = [
   "how-to/assertions/domain-matchers.md#src/steps/orders.steps.ts",
   "how-to/assertions/see-what-a-step-asserted.md#",
+  "how-to/ci-and-reporting/fold-passed-scenarios.md#.github/workflows/features.yml",
+  "how-to/ci-and-reporting/fold-passed-scenarios.md#.gitlab-ci.yml",
+  "how-to/ci-and-reporting/fold-passed-scenarios.md#azure-pipelines.yml",
+  "how-to/ci-and-reporting/fold-passed-scenarios.md#autometa.config.ts",
   "how-to/http-and-apis/technical-http-steps.md#a feature of your own",
   "how-to/running/jest.md#autometa.config.ts",
   "how-to/running/playwright.md#autometa.config.ts",

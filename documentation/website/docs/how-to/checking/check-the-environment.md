@@ -39,13 +39,13 @@ pnpm exec autometa env check
 ```text title="Output" output=env-check
 Env for the profile "default": .env, the process environment
 
-  ok       root             16 scenarios
+  ok       root             17 scenarios
   ok       loyalty           2 scenarios
   ok       orders            3 scenarios
   ok       orders/counter    3 scenarios
   ok       orders/takeaway   1 scenario
 
-ok: the env of every selected node is complete (25 scenarios).
+ok: the env of every selected node is complete (26 scenarios).
 ```
 
 Each row is a node that a selected scenario runs on, with the number of scenarios on it. A node is `ok`, `pending` (a `requires` is not met, and the policy is to skip: the run reports its scenarios pending) or `failed`. A value is never printed.

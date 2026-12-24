@@ -21,4 +21,14 @@ export {
 
 export type { ParameterRuntime, ParameterTransformFn } from "./extensions";
 
+export {
+	ParameterPatternError,
+	PARAMETER_PATTERN_CODE,
+	isParameterPatternError,
+	parameterFlagProblem,
+	rememberPatterns,
+	warnIgnoredFlags,
+	IGNORED_FLAG_CODE,
+} from "./parameter-flags";
+
 export type { CachedStep, StepDiff, StepDiffList, LimitedStepDiffs } from "./types";

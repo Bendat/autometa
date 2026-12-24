@@ -82,6 +82,7 @@ Two releases of one package are ordinary: packages are versioned one by one, and
 | `@autometa/executor/console-capture` | executor (the standalone runtime patches the console once, whichever copy asked) | |
 | `@autometa/assertions/all-scope` | assertions | |
 | `@autometa/assertions/record-mode` | assertions | |
+| `@autometa/cucumber-expressions/warned-flags` | cucumber-expressions (the parameter type flags already warned about, AM2541) | |
 | `@autometa/events/bus` | events | project (an introspection load hides it) |
 | `@autometa/env/redactor` | env | |
 | `@autometa/env/redact-api` | env (`redact`, published at load) | executor (masks the console it captures), playwright-executor (masks the console of a Playwright worker) |

@@ -1,0 +1,26 @@
+Feature: The morning rush
+\e[0Ksection_start:1700000000:autometa_scenario_1[collapsed=true]\r\e[0K✓ The morning rush › A customer orders a latte (5 ms)
+  ✓ Scenario: A customer orders a latte (5 ms)
+\e[0Ksection_end:1700000000:autometa_scenario_1\r\e[0K
+  ✗ Scenario: The order names the wrong drink (5 ms)
+    ✓ Before
+        starting "The order names the wrong drink"
+    ✓ When a customer orders a latte
+        attached POST /orders 201 (text/plain, 389 B)
+    ✗ Then the order is for a cortado  src/features/ci-logs.feature:9
+        EnsureError: ensure(received).toBe(expected)
+        Expected values to be strictly equal
+
+        Expected: "cortado"
+        Received: "latte"
+
+        src/steps/ordering.steps.ts:20:34
+          18 |
+          19 | Then("the order is for a {drink}", (name, { state, ensure }) => {
+        > 20 |   ensure(state.order.data.drink).toBe(name);
+             |                                  ^
+          21 | });
+        2 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
+    ✓ After
+        failed: "The order names the wrong drink"
+Environment: default | Total: 2 | Passed: 1 | Failed: 1 | Duration: 300 ms

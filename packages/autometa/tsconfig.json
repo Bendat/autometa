@@ -3,7 +3,14 @@
   "compilerOptions": {
     "composite": true,
     "tsBuildInfoFile": "./tsconfig.tsbuildinfo",
-    "outDir": "./dist"
+    "outDir": "./dist",
+    // The other packages are read through the declarations they publish, as a consumer reads them: the shared
+    // config maps them to their sources, which would be compiled under this package's options.
+    "baseUrl": "./",
+    "paths": {
+      "@autometa/autometa": ["./src/index"],
+      "@autometa/autometa/*": ["./src/*"]
+    }
   },
   "include": ["src/**/*"],
   "exclude": [

@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 // The real executor, imported from source on purpose: a record takes the path an attachment takes.
 import { createAttachmentScope } from "../../../executor/src/attachments";
@@ -725,5 +725,92 @@ describe("a failure whose recorded values were cut", () => {
     });
 
     expect(rows[0]?.failure).not.toHaveProperty("lossy");
+  });
+});
+
+describe("where a row says it was made", () => {
+  const linesOf = (rows: readonly Row[]): number[] => rows.map((row) => Number(row.source?.split(":").at(-1)));
+
+  it("is the caller's line for each way a row is written", async () => {
+    const till = extendEnsure({
+      matchers: {
+        toBeHot(cup: number) {
+          if (cup < 60) {
+            throw new EnsureError({ matcher: "toBeHot", message: "cold" });
+          }
+        },
+        toBeBrewed: () => Promise.resolve(),
+      },
+      track: () => undefined,
+    }) as unknown as (value: unknown) => { toBeHot(): void; toBeBrewed(): unknown };
+    let first = 0;
+    const { rows } = await step(async () => {
+      first = Number(new Error().stack?.split("\n")[1]?.split(":").at(-2));
+      ensure(1).toBe(1);
+      ensure.soft(1).toBe(2);
+      till(70).toBeHot();
+      till(20).toBeBrewed();
+      ensure([1]).each((price) => price.toBe(1));
+      try {
+        ensure(1 as unknown as { a: number }).prop("a");
+      } catch {
+        // listed, and its line is read
+      }
+    });
+    expect(linesOf(rows).sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 7].map((line) => first + line));
+  });
+
+  /** How many stacks are captured while `run` runs: what reading a call site costs. */
+  async function captured(run: () => unknown): Promise<number> {
+    const capture = vi.spyOn(Error, "captureStackTrace");
+    try {
+      await step(run);
+      return capture.mock.calls.length;
+    } finally {
+      capture.mockRestore();
+    }
+  }
+
+  it("is not read for a navigation that passes", async () => {
+    expect(
+      await captured(() => {
+        for (let cup = 0; cup < 10; cup += 1) {
+          ensure({ a: 1 }).prop("a");
+          ensure([{ a: 1 }]).pluck("a");
+          ensure([1]).map((price) => price);
+        }
+      })
+    ).toBe(0);
+  });
+
+  it("is not read for the elements of each(), only for its row", async () => {
+    const run = (items: number[]) => () => ensure(items).each((price) => price.toBeGreaterThan(0));
+    await captured(run([1]));
+    const one = await captured(run([1]));
+    const five = await captured(run([1, 2, 3, 4, 5]));
+    expect(five).toBe(one);
+  });
+
+  it("is not read for a pass past the step's row limit", async () => {
+    const at = async (times: number): Promise<number> =>
+      captured(() => {
+        for (let cup = 0; cup < times; cup += 1) {
+          ensure(cup).toBe(cup);
+        }
+      });
+    // The first run of a line captures twice: once for its place, once to resolve it.
+    await at(1);
+    expect(await at(300)).toBe(await at(200));
+  });
+
+  it("is not read for an error that is no verdict", async () => {
+    const till = extendEnsure({
+      matchers: {
+        toBeBroken() {
+          throw new TypeError("broken matcher");
+        },
+      },
+    }) as unknown as (value: unknown) => { toBeBroken(): void };
+    expect(await captured(() => till(1).toBeBroken())).toBe(0);
   });
 });

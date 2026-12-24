@@ -1,4 +1,4 @@
-import { PRICES } from "../menu";
+import { DRINKS, PRICES } from "../menu";
 import { Given, Then, docStringOf, tableOf } from "../suite";
 
 // #region menu-steps
@@ -25,12 +25,10 @@ Then("the board shows these prices:", { table: tableOf({ drink: "drink", price: 
 // #endregion
 
 // #region doc-string-step
-// A doc string is declared the same way. `content` is the text as written, and `contentType`
-// the tag after the quotes.
-Then("the board's special is on the menu:", { docString: docStringOf() }, ({ docString, ensure }) => {
-  ensure(docString.contentType).toBe("json");
-  const board = JSON.parse(docString.content) as { special: string };
-  ensure(board.special in PRICES).toBe(true);
+// A doc string is declared the same way. `content` is the text as written.
+Then("the chalkboard names one drink we sell:", { docString: docStringOf() }, ({ docString, ensure }) => {
+  const named = DRINKS.filter((drink) => docString.content.includes(drink));
+  ensure(named).toHaveLength(1);
 });
 // #endregion
 
@@ -38,7 +36,7 @@ Then("the board's special is on the menu:", { docString: docStringOf() }, ({ doc
 // A step that calls the café: `http` is a fixture of the root, and it arrives with the world.
 Then("the café's menu lists {int} drinks", async (count: number, { http, ensure }) => {
   const menu = await http.route("menu").returns<{ drink: string; price: number }[]>().get();
-  ensure(menu.status).toBe(200);
+  ensure(menu).toHaveStatus(200);
   ensure(menu.data).toHaveLength(count);
 });
 // #endregion

@@ -1,3 +1,5 @@
+import { parameterFlagProblem, warnIgnoredFlags } from "@autometa/cucumber-expressions";
+
 import { invalid } from "./errors";
 import { refuseUnknownKeys } from "./unknown-keys";
 import type { FacetContext, FacetDef, MatcherDef, Narrowing, ParameterType } from "./types";
@@ -61,6 +63,11 @@ export function defineParameterType<const N extends string, T>(
   if (patterns.length === 0 || !patterns.every((pattern) => pattern instanceof RegExp)) {
     throw invalid(`defineParameterType("${name}"): regexp must be a RegExp, or a list of them.`);
   }
+  const flagProblem = parameterFlagProblem(name, patterns);
+  if (flagProblem) {
+    throw invalid(`defineParameterType("${name}"): ${flagProblem}`);
+  }
+  warnIgnoredFlags(name, patterns);
   if (typeof transformer !== "function") {
     throw invalid(`defineParameterType("${name}"): transformer must be a function.`);
   }

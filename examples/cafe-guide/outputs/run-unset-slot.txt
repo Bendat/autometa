@@ -1,13 +1,13 @@
 Feature: Collecting an order nobody placed
   ✗ Scenario: A customer collects before ordering (5 ms)
     ✗ When the customer collects the order  src/features/collect-first.feature:4
-        SuiteTreeError: AM2507: State slot "order" ("Place Order") of "root" was read before anything set it in this scenario. Assigned by: "a customer orders a {drink}" (src/steps/ordering.steps.ts:4); "the customer collects the order" (src/steps/ordering.steps.ts:27); "a customer orders a {drink} and pays with a voucher" (src/steps/payment.steps.ts:5). If it is legitimately absent, check state.has("order") first.
+        SuiteTreeError: AM2507: State slot "order" ("Place Order") of "root" was read before anything set it in this scenario. Assigned by: "a customer orders a {drink}" (src/steps/ordering.steps.ts:4); "the customer collects the order" (src/steps/ordering.steps.ts:26). If it is legitimately absent, check state.has("order") first.
 
-        src/steps/ordering.steps.ts:28:50
-          26 | // A later step reads what an earlier one stored: the order's id comes from the response the first step kept.
-          27 | When("the customer collects the order", async ({ http, state }) => {
-        > 28 |   const found = await http.route("orders", state.order.data.id).returns<OrderReply>().get();
+        src/steps/ordering.steps.ts:27:50
+          25 | // A later step reads what an earlier one stored: the order's id comes from the response the first step kept.
+          26 | When("the customer collects the order", async ({ http, state }) => {
+        > 27 |   const found = await http.route("orders", state.order.data.id).returns<OrderReply>().get();
              |                                                  ^
-          29 |   state.order = found;
+          28 |   state.order = found;
         5 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
 Environment: default | Total: 1 | Failed: 1 | Duration: 300 ms

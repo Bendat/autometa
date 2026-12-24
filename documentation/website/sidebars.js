@@ -30,10 +30,10 @@ const sidebars = {
           collapsed: false,
           items: [
             "guide/part-2/configuration-and-environment",
-            "guide/part-2/call-the-api",
-            "guide/part-2/assert-with-ensure",
-            "guide/part-2/share-values-with-state",
             "guide/part-2/fixtures-and-scopes",
+            "guide/part-2/call-the-api",
+            "guide/part-2/share-values-with-state",
+            "guide/part-2/assert-with-ensure",
           ],
         },
         {
@@ -42,6 +42,7 @@ const sidebars = {
           collapsed: false,
           items: [
             "guide/part-3/groups-and-modules",
+            "guide/part-3/a-second-service",
             "guide/part-3/hooks-and-tags",
             "guide/part-3/http-steps-without-step-code",
             "guide/part-3/check-before-you-run",
@@ -52,8 +53,8 @@ const sidebars = {
           label: "Part 4: running it for real",
           collapsed: false,
           items: [
-            "guide/part-4/choose-a-host",
             "guide/part-4/retries-repeats-and-quarantine",
+            "guide/part-4/choose-a-host",
             "guide/part-4/run-in-ci",
             "guide/part-4/read-the-report",
             "guide/part-4/where-next",
@@ -153,6 +154,7 @@ const sidebars = {
       label: "CI and reporting",
       items: [
         "how-to/ci-and-reporting/github-actions",
+        "how-to/ci-and-reporting/fold-passed-scenarios",
         "how-to/ci-and-reporting/build-a-report",
         "how-to/ci-and-reporting/keep-report-history-on-github-pages",
         "how-to/ci-and-reporting/messages-stream",

@@ -1,9 +1,10 @@
-import { execFile } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { AFTER_GROUPS, COMMANDS, COVERAGE, RUN_MESSAGES, type GuideCommand } from "./commands";
+import { AFTER_TAKEAWAY, COMMANDS, COVERAGE, RUN_MESSAGES, type GuideCommand } from "./commands";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const project = join(here, "..");
@@ -37,7 +38,7 @@ const WRITE = process.env.CAFE_GUIDE_WRITE_OUTPUTS === "1";
 const cleanEnv = (extra: Readonly<Record<string, string>> = {}): NodeJS.ProcessEnv => {
   const env: NodeJS.ProcessEnv = { NO_COLOR: "1" };
   for (const [key, value] of Object.entries(process.env)) {
-    if (!/^(VITEST|PLAYWRIGHT_|AUTOMETA_|CUCUMBER_FILTER_TAGS|NODE_OPTIONS|NODE_ENV|FORCE_COLOR|NO_COLOR|CI$|GITHUB_ACTIONS$|CONTINUOUS_INTEGRATION$)/u.test(key)) {
+    if (!/^(VITEST|PLAYWRIGHT_|AUTOMETA_|CUCUMBER_FILTER_TAGS|NODE_OPTIONS|NODE_ENV|FORCE_COLOR|NO_COLOR|CI$|GITHUB_ACTIONS$|GITLAB_CI$|TF_BUILD$|CONTINUOUS_INTEGRATION$|GITHUB_WORKSPACE$)/u.test(key)) {
       env[key] = value;
     }
   }
@@ -49,13 +50,25 @@ interface Ran {
   readonly output: string;
 }
 
-const node = (args: readonly string[], cwd: string = project, env: Readonly<Record<string, string>> = {}): Promise<Ran> =>
-  new Promise((resolve) => {
-    execFile(process.execPath, [...args], { cwd, env: cleanEnv(env), maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
-      const code = error === null ? 0 : typeof error.code === "number" ? error.code : 1;
-      resolve({ code, output: `${stdout}${stderr}` });
+// Both streams go to one file, as they go to one terminal, so what was printed first is read first.
+const node = async (args: readonly string[], cwd: string = project, env: Readonly<Record<string, string>> = {}): Promise<Ran> => {
+  const folder = mkdtempSync(join(tmpdir(), "cafe-guide-output-"));
+  const file = join(folder, "output.txt");
+  const handle = openSync(file, "a");
+  try {
+    const code = await new Promise<number>((resolve, reject) => {
+      const child = spawn(process.execPath, [...args], { cwd, env: cleanEnv(env), stdio: ["ignore", handle, handle] });
+      child.on("error", reject);
+      child.on("close", (exit) => {
+        resolve(exit ?? 1);
+      });
     });
-  });
+    return { code, output: readFileSync(file, "utf8") };
+  } finally {
+    closeSync(handle);
+    rmSync(folder, { recursive: true, force: true });
+  }
+};
 
 const run = (args: readonly string[], cwd: string = project, env: Readonly<Record<string, string>> = {}): Promise<Ran> =>
   node([bin, ...args], cwd, env);
@@ -79,6 +92,10 @@ const shows = (id: string, shown: string): void => {
 export const normalise = (output: string, folder: string = project): string =>
   output
     .replace(/\r\n/gu, "\n")
+    // GitLab's section markers carry the time, and are written with control characters a page cannot show.
+    .replace(/\u001b\[0K/gu, "\\e[0K")
+    .replace(/\r(?=\\e\[0K)/gu, "\\r")
+    .replace(/(section_(?:start|end)):\d+:/gu, "$1:1700000000:")
     .split(folder)
     .join(".")
     // A scenario that is first to need a file (the OpenAPI spec a client names) can take seconds on a cold machine.
@@ -231,7 +248,7 @@ describe("the output the guide shows", () => {
 
   // Chapter 10 shows the folders it adds beside the root's, as the project stands at that chapter.
   it("tree-groups: the features, glue and lib folders", () => {
-    const left = new Set([...AFTER_GROUPS, "src/features/vouchers.feature"].map((path) => join(project, path)));
+    const left = new Set([...AFTER_TAKEAWAY, "src/features/vouchers.feature", "src/lib/loyalty"].map((path) => join(project, path)));
     const shown = ["features", "glue", "lib"]
       .map((name) => listing(join(project, "src", name), "  ", left).replace(/^ {2}/gmu, ""))
       .map((below, index) => `src/${["features", "glue", "lib"][index]}/\n${below}\n`)
@@ -253,7 +270,7 @@ describe("the output the guide shows", () => {
   // The config and the files it names are found from the project's folder, wherever the command starts.
   it("runs the suite from a folder below the project's", async () => {
     const { code, output } = await run(["run", "--standalone"], join(project, "src"));
-    expect(output).toContain("Environment: default | Total: 25 | Passed: 23 | Held: 1 | Pending: 1");
+    expect(output).toContain("Environment: default | Total: 26 | Passed: 24 | Held: 1 | Pending: 1");
     expect(code).toBe(0);
   });
 
@@ -311,6 +328,18 @@ describe("the output the guide shows", () => {
     const read = await node(args);
     expect(read.code, read.output).toBe(0);
     shows("report-again", sized(read.output));
+  });
+
+  // The how-to "Fold passed scenarios in CI logs": one run for each provider, of a scenario that passes and one that fails.
+  it.each(["github", "gitlab", "azure"])("howto-ci-%s: a passed scenario folded and a failed one open", async (provider) => {
+    const shown = await withDrafts({ "src/features/ci-logs.feature": "ci-logs.feature" }, false, [], async (folder) => {
+      const ran = await run(["run", "--standalone", "--ci-groups", provider, "src/features/ci-logs.feature"], folder, {
+        AUTOMETA_RETRIES: "0",
+      });
+      expect(ran.code).toBe(1);
+      return normalise(ran.output, folder);
+    });
+    shows(`howto-ci-${provider}`, shown);
   });
 
   // The how-to "Write and read a Messages stream": its script, run on the file the run wrote.

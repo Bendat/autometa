@@ -54,6 +54,36 @@ Given("I have a {drink} ready", (drink: string) => {
 - A name is unique across the tree. Declaring `drink` again on a group below the root is [AM2502](../../reference/technical/error-codes.md#am2502), so a `{drink}` means one thing everywhere.
 - The name cannot contain `{`, `}`, `(`, `)`, `\` or `/`.
 
+### Regexp flags, and accented text
+
+Add the `u` flag to match by Unicode property, so that a name is not limited to `A` to `Z`:
+
+```ts title="src/parameter-types.ts"
+import { defineParameterType } from "@autometa/autometa";
+
+export const city = defineParameterType({
+  name: "city",
+  regexp: /\p{Lu}[\p{L} ]*/u,
+  transformer: (text: string) => text,
+});
+// "I visit {city}" matches "I visit São Paulo" and "I visit Zürich"
+```
+
+A step expression is matched by one `RegExp`, joined from its text and the patterns of its parameter types, so a
+flag cannot apply to one parameter only:
+
+- `u` is kept. When one type in an expression has it, the whole joined pattern is compiled with `u`.
+- `d` is allowed. It changes nothing about what matches.
+- `i`, `m`, `g` and `y` are refused when the type is defined, with an error that names the type and the flag. In place
+  of `i`, write both cases: `/[Ee]spresso|[Ll]atte/`.
+- `s` and `v` are ignored, with the warning [AM2541](../../reference/technical/error-codes.md#am2541). 2.0 will refuse them.
+
+The other patterns in an expression that is compiled with `u` must be readable with it, the other alternatives of the
+same type included (`regexp` may be a list). `u` is stricter about escapes:
+`/a\-b/` is valid without it and not with it. A pattern without `u` that has `\p{`, `\P{` or `\u{` is refused there too,
+because `u` would change what it means. In both cases the error, [AM2542](../../reference/technical/error-codes.md#am2542), names the type; remove the needless escape, or add `u`
+to that type.
+
 Put a project's types in a file of their own and list them where they are used:
 
 ```ts title="src/parameter-types.ts"
