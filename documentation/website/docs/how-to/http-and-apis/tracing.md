@@ -22,7 +22,13 @@ Two settings do it, and you can use either alone:
 - Your services read the W3C `traceparent` header and send their spans to a tracing backend. OpenTelemetry does both by default.
 - For `export`, your backend receives OTLP over HTTP, as OpenTelemetry collectors and most backends do.
 
-To try it on your own machine, run [Jaeger](https://www.jaegertracing.io/docs/latest/getting-started/)'s all-in-one build and point your services' exporter at it. It receives OTLP over HTTP on port 4318 and shows traces on port 16686, so `export: true` below needs no address.
+To try it on your own machine, run [Jaeger](https://www.jaegertracing.io/docs/latest/getting-started/), which takes traces and shows them in one container:
+
+```bash
+docker run --rm --name jaeger -p 16686:16686 -p 4318:4318 jaegertracing/jaeger
+```
+
+It receives OTLP over HTTP on port 4318, so point your services' exporter there; `export: true` below then needs no address. Open `http://localhost:16686` to see the traces.
 
 ## 1. Send the run's spans and trace context
 
@@ -199,9 +205,10 @@ Spans are sent in batches while the run goes on, and each feature waits a few se
 
 - Only requests of the `@autometa/http` client carry the context and have spans. A request your steps make with `fetch` or another library does not.
 - A request outside a scenario, such as one in a feature hook, is a trace of its own.
+- A skipped step or scenario has no span, and neither has a hook outside a scenario, such as `BeforeFeature`.
 - If your test process runs its own OpenTelemetry instrumentation of `fetch`, Autometa's `traceparent` replaces the one the instrumentation adds, so that the ids in your report are the ids your services saw. A `traceparent` you set on a request yourself is sent as you wrote it, and the request has no span of Autometa's.
 - A transport that sends through `node:http`, such as an axios transport, is not protected from an instrumentation of `node:http` that adds its own header.
-- The report's trace links need the Messages stream, which the standalone runtime writes. `export` works on every runtime.
+- The report's trace links need the Messages stream, which the standalone runtime writes. `export` works on every runtime: standalone, Vitest, Jest and Playwright.
 
 ## Related
 

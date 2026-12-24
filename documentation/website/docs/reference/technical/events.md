@@ -72,6 +72,35 @@ Autometa emits these event types:
 
 All events are delivered as an `EventEnvelope` with a monotonically increasing `sequence` field.
 
+## Telling attempts apart
+
+A retried scenario runs again under the same id, and several scenarios can be running at once. Scenario, step and hook
+events carry `event.attemptScope`: one object for each attempt, the same on all of that attempt's events. Keep what you
+collect about an attempt in a `WeakMap` keyed by it:
+
+```ts title="src/support/autometa.events.ts"
+import { registerTestListener } from "@autometa/autometa/events";
+
+const failedSteps = new WeakMap<object, string[]>();
+
+registerTestListener({
+  onStepCompleted({ event }) {
+    if (event.attemptScope && event.metadata?.status === "failed") {
+      failedSteps.set(event.attemptScope, [...(failedSteps.get(event.attemptScope) ?? []), event.step.text]);
+    }
+  },
+  onScenarioCompleted({ event }) {
+    const failed = event.attemptScope && failedSteps.get(event.attemptScope);
+    if (failed) {
+      console.log(`[scenario] ${event.scenario.name} failed at: ${failed.join(", ")}`);
+    }
+  },
+});
+```
+
+The object holds nothing for you to read. The events of a skipped step have none, and neither has a hook outside a
+scenario.
+
 ## Step and scenario payloads
 
 The executor attaches typed `metadata` to step and scenario events. Handlers registered with `registerTestListener`
@@ -117,6 +146,7 @@ Special cases:
 | Key | Event | Type | Description |
 | --- | --- | --- | --- |
 | `hookId` | started, completed | `string` | Id of the hook definition (`HookDefinition.id`). The same hook has the same id in every scenario. |
+| `builtIn` | started, completed | `boolean` | `true` for a hook Autometa registered itself, such as the one that runs a suite's cleanups. Absent for your own. |
 | `status` | completed | `"passed" \| "failed"` | Outcome of the hook. |
 | `durationMs` | completed | `number` | Time spent in the hook handler in milliseconds. |
 | `error` | completed | `unknown` | The thrown error. Only present when `status` is `"failed"`. |
