@@ -120,6 +120,9 @@ interface EncodedBody {
   readonly type?: string | undefined;
 }
 
+const isAsyncIterable = (value: unknown): value is AsyncIterable<Uint8Array | string> =>
+  typeof value === "object" && value !== null && typeof (value as Partial<AsyncIterable<unknown>>)[Symbol.asyncIterator] === "function";
+
 /** What `request()` takes, from what fetch would: text and bytes as they are, the rest as fetch encodes them. */
 async function bodyOf(body: unknown): Promise<EncodedBody> {
   if (body === undefined || body === null) return {};
@@ -131,6 +134,10 @@ async function bodyOf(body: unknown): Promise<EncodedBody> {
   if (typeof ReadableStream !== "undefined" && body instanceof ReadableStream) {
     return { body: Readable.fromWeb(body) };
   }
+  // A stream or async iterable is sent as it comes, as fetch sends it: buffered first, a large upload would sit whole in
+  // memory, and a source that stalls would hold the request where neither its timeout nor its signal reaches it.
+  if (body instanceof Readable) return { body };
+  if (isAsyncIterable(body)) return { body: Readable.from(body, { objectMode: false }) };
   // Blob, FormData and the rest: let the platform's Response encode it, as fetch would. A FormData's boundary is only
   // in the type the Response generates.
   const encoded = new Response(body as ConstructorParameters<typeof Response>[0]);

@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { Readable } from "node:stream";
 import * as zlib from "node:zlib";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -338,4 +340,75 @@ describe("a compressed response", () => {
     await closed;
     await agent.close();
   });
+});
+
+describe("a streamed upload", () => {
+  // The server answers with what it received; `firstChunk` resolves when the first bytes of a request arrive, so a
+  // source can wait for the server to have read what it sent so far, which only a body sent as it comes can do.
+  let uploads: Server;
+  let url: string;
+  let firstChunk: () => void = () => undefined;
+  const agent = new Agent();
+
+  beforeAll(async () => {
+    uploads = createServer((request, response) => {
+      const hash = createHash("sha256");
+      let bytes = 0;
+      request.on("data", (chunk: Buffer) => {
+        if (bytes === 0) firstChunk();
+        bytes += chunk.length;
+        hash.update(chunk);
+      });
+      request.on("end", () => {
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify({ bytes, sha256: hash.digest("hex") }));
+      });
+    });
+    await new Promise<void>((resolve) => uploads.listen(0, "127.0.0.1", resolve));
+    url = `http://127.0.0.1:${(uploads.address() as AddressInfo).port}/receipts`;
+  });
+
+  afterAll(async () => {
+    await agent.close();
+    await new Promise<void>((resolve) => uploads.close(() => resolve()));
+  });
+
+  const CHUNK = Buffer.alloc(64 * 1024, "receipt line\n");
+  const CHUNKS = 64;
+
+  /** The first chunk, then the rest once the server has the first: a buffered body never gets past the wait. */
+  async function* receipts(): AsyncGenerator<Buffer> {
+    const seen = new Promise<void>((resolve) => (firstChunk = resolve));
+    yield CHUNK;
+    await seen;
+    for (let i = 1; i < CHUNKS; i += 1) yield CHUNK;
+  }
+
+  const expected = (): { bytes: number; sha256: string } => {
+    const hash = createHash("sha256");
+    for (let i = 0; i < CHUNKS; i += 1) hash.update(CHUNK);
+    return { bytes: CHUNK.length * CHUNKS, sha256: hash.digest("hex") };
+  };
+
+  it.each([
+    ["a Node Readable", () => Readable.from(receipts())],
+    ["an async iterable", () => receipts()],
+  ])("sends %s as it comes, and it arrives intact", async (_kind, body) => {
+    const response = await undiciFetch(agent)(url, { method: "POST", body: body() });
+    expect(response.status).toBe(200);
+    expect(JSON.parse(await response.text())).toEqual(expected());
+  }, 5000);
+
+  it.each([
+    ["a Node Readable", () => new Readable({ read: () => undefined })],
+    [
+      "an async iterable",
+      () => ({ [Symbol.asyncIterator]: () => ({ next: () => new Promise<IteratorResult<Uint8Array>>(() => undefined) }) }),
+    ],
+  ])("gives up on %s that stalls when the signal aborts, as fetch does", async (_kind, body) => {
+    const controller = new AbortController();
+    const reason = new Error("the till gave up");
+    setTimeout(() => controller.abort(reason), 50);
+    await expect(undiciFetch(agent)(url, { method: "POST", body: body(), signal: controller.signal })).rejects.toBe(reason);
+  }, 2000);
 });
