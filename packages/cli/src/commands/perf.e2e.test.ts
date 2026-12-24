@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
@@ -7,12 +7,13 @@ import { fileURLToPath } from "node:url";
 import { LOAD_SUMMARY_MEDIA_TYPE, LOAD_SUMMARY_SCHEMA, RUN_MEDIA_TYPE, type LoadSummaryRecord } from "@autometa/messages";
 import { installedTransport } from "@autometa/http/internal";
 import { validateRecord } from "@autometa/messages/testing";
+import { Command } from "commander";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AM3610 } from "../perf/groups";
 import { LatencyHistogram } from "../perf/histogram";
 import { AM3601 } from "../perf/targets";
-import { AM3603, AM3605, AM3607, runPerf } from "./perf";
+import { AM3603, AM3605, AM3607, registerPerfCommand, runPerf } from "./perf";
 import { UsageError } from "./run";
 
 /** Where the project under load reads the café's URL, and the URL of a service the load does not list. */
@@ -249,6 +250,24 @@ export default defineConfig({
     expect(summary?.testRunStartedId).toBeDefined();
     expect(kinds.at(-2)).toBe("attachment");
     expect(envelopes.at(-1)?.testRunFinished?.success).toBe(false);
+  });
+
+  it("writes --format paths relative to the folder it is run from, as a run does", { timeout: 60_000 }, async () => {
+    project(`Feature: The café under load
+
+  @perf
+  Scenario: Read the menu
+    When I read the menu
+`);
+    const cwd = join(dir, "src");
+    const configPath = join(dir, "autometa.config.ts");
+    expect((await perf({ cwd, configPath, formats: ["json:out/load.json", "messages:out/load.ndjson"] })).exitCode).toBe(0);
+    expect(existsSync(join(cwd, "out", "load.json"))).toBe(true);
+    expect(existsSync(join(cwd, "out", "load.ndjson"))).toBe(true);
+    expect((await perf({ cwd, configPath, formats: ["messages"] })).exitCode).toBe(0);
+    expect(existsSync(join(cwd, "reports", "run.ndjson"))).toBe(true);
+    expect(existsSync(join(dir, "out"))).toBe(false);
+    expect(existsSync(join(dir, "reports"))).toBe(false);
   });
 
   it("sends with undici for the load and restores fetch after, or keeps fetch with perf.transport (D-213)", { timeout: 60_000 }, async () => {
@@ -1010,5 +1029,13 @@ export default defineConfig({
         expect(record.wallMs).toBeLessThan(10_000);
       });
     }
+  });
+});
+
+describe("autometa perf --help", () => {
+  it("names both formats", () => {
+    const help = registerPerfCommand(new Command()).helpInformation().replace(/\s+/gu, " ");
+    expect(help).toContain("json:<path>");
+    expect(help).toContain("messages[:path]");
   });
 });

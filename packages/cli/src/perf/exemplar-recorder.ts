@@ -4,8 +4,6 @@
  * per virtual user and the kept ones. A kept one is a scenario view (D-132), built and masked here, in the process that
  * ran it, before it is stored, sent from a worker or written.
  */
-import { isAbsolute } from "node:path";
-
 import { redact } from "@autometa/env";
 import { isFrameworkStackFile } from "@autometa/errors/node";
 import { registerTestListener, type EventDispatcher, type EventEnvelope, type TestEvent } from "@autometa/events";
@@ -17,6 +15,7 @@ import {
   type ViewLocation,
   type ViewLogEntry,
 } from "@autometa/messages/view";
+import { toPosix } from "@autometa/project/pure";
 
 import type { CompletedIteration } from "./driver";
 import { ExemplarReservoir, pickExemplars, type ExemplarCandidate } from "./exemplars";
@@ -56,8 +55,14 @@ export interface IterationPlace {
 
 const cut = (text: string, chars: number): string => (text.length > chars ? `${text.slice(0, chars)}…` : text);
 
-/** A file of the project, as a view names one; anything else is this machine's own path, which no record holds. */
-const inProject = (file: string): boolean => !isAbsolute(file) && !file.startsWith("..");
+/**
+ * A file of the project, as a view names one; anything else is this machine's own path, which no record holds. Outside
+ * is what the run's Messages catalogue calls outside: above the root, rooted, or on a drive.
+ */
+const inProject = (file: string): boolean => {
+  const path = toPosix(file);
+  return !(path === ".." || path.startsWith("../") || path.startsWith("/") || /^[A-Za-z]:/u.test(path));
+};
 
 const toTenth = (ms: number): number => Math.round(ms * 10) / 10;
 

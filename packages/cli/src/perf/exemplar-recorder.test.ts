@@ -246,4 +246,31 @@ describe("what a kept view holds", () => {
     });
     expect(view.attempts[0]?.items.map((item) => item.location?.file)).toEqual([undefined, undefined, "src/hooks.ts"]);
   });
+
+  it("tells a file named ..something from one above the project, and knows a drive's path is outside", () => {
+    const files = ["..cafe.ts", "../cafe.ts", "..", "..\\cafe.ts", "C:/x.ts", "C:\\x.ts"];
+    const view = boundedView({
+      version: 1,
+      feature: { keyword: "Feature", name: "Café" },
+      keyword: "Scenario",
+      name: "Order a coffee",
+      tags: [],
+      attempts: [
+        {
+          attempt: 0,
+          status: "passed",
+          logs: [],
+          items: files.map((file) => ({
+            kind: "hook" as const,
+            text: "After",
+            status: "passed" as const,
+            location: { file, line: 3 },
+            logs: [],
+            attachments: [],
+          })),
+        },
+      ],
+    });
+    expect(view.attempts[0]?.items.map((item) => item.location?.file)).toEqual(["..cafe.ts", ...files.slice(1).map(() => undefined)]);
+  });
 });

@@ -100,7 +100,7 @@ export interface PerfCommandOptions extends ModelOverrides {
   /** `--dry-run`: print what the load would run, and run nothing. */
   readonly dryRun?: boolean;
   /**
-   * `--format`, relative to the project: `json:<path>` writes the load-summary record alone; `messages[:path]` writes
+   * `--format`, with paths relative to the current folder: `json:<path>` writes the load-summary record alone; `messages[:path]` writes
    * the Messages stream (default `reports/run.ndjson`), with the smoke pass as its test cases and the summary at its end.
    */
   readonly formats?: readonly string[];
@@ -321,6 +321,7 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
   for (const path of outputs.messages) {
     stream = startLoadStream({
       path,
+      cwd,
       projectRoot,
       features: featureFiles.map((file) => toRelative(projectRoot, file)),
       catalogue: buildCatalogue(registered.plans, (file) => toRelative(projectRoot, file)),
@@ -526,7 +527,7 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
       streamAttachments.push({ ...attachment, body });
       streamSuccess = passed;
       for (const path of outputs.json) {
-        const target = resolve(projectRoot, path);
+        const target = resolve(cwd, path);
         mkdirSync(dirname(target), { recursive: true });
         writeFileSync(target, `${body}\n`);
         write(`Wrote the load summary to ${path}`);
@@ -663,7 +664,13 @@ export function registerPerfCommand(program: Command): Command {
     .option("--iterations <n>", "A closed model's iterations for each virtual user", positiveInteger("--iterations"))
     .option("--seed <n>", "The seed the mix is picked with (default 1)", nonNegativeInteger)
     .option("--workers <n>", "How many processes carry the load, each with its share of the model (default 1)", positiveInteger("--workers"))
-    .option("--format <format>", "json:<path> writes the load-summary record to the path, relative to the project", collect, [] as string[])
+    .option(
+      "--format <format>",
+      "json:<path> writes the load-summary record alone; messages[:path] the Messages stream (default reports/run.ndjson). " +
+        "Paths are relative to the current folder",
+      collect,
+      [] as string[]
+    )
     .option("--dry-run", "Print the load's environment, model and mix, and send nothing")
     .action(
       async (

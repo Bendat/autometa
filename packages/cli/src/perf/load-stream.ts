@@ -9,12 +9,15 @@ import { resolve as resolvePath } from "node:path";
 
 import { registerTestListener } from "@autometa/events";
 import { MessagesMapper, NdjsonFileSink, detectMeta, type DefinitionCatalogue, type RecordAttachment } from "@autometa/messages";
+import { toPosix } from "@autometa/project/pure";
 
 import { warnMessagesOutput } from "../utils/messages-output";
 
 export interface LoadStreamOptions {
-  /** The file to write, resolved against the project root. */
+  /** The file to write, as typed. */
   readonly path: string;
+  /** Paths typed on the command line are relative to this folder, as a run's are. */
+  readonly cwd: string;
   readonly projectRoot: string;
   /** The load's feature files, relative to the project root. */
   readonly features: readonly string[];
@@ -32,12 +35,13 @@ export interface LoadStream {
 
 /** Starts the stream. `undefined`, after a warning, when the file cannot be opened: a load never stops for its report. */
 export function startLoadStream(options: LoadStreamOptions): LoadStream | undefined {
-  const path = resolvePath(options.projectRoot, options.path);
+  const path = resolvePath(options.cwd, options.path);
+  const shown = toPosix(path);
   let sink: NdjsonFileSink;
   try {
     sink = new NdjsonFileSink(path);
   } catch (error) {
-    warnMessagesOutput(`Could not write "${path}": ${describe(error)}. The load continues without a messages file.`);
+    warnMessagesOutput(`Could not write "${shown}": ${describe(error)}. The load continues without a messages file.`);
     return undefined;
   }
   const mapper = new MessagesMapper({
@@ -57,7 +61,7 @@ export function startLoadStream(options: LoadStreamOptions): LoadStream | undefi
       sink.write(envelopes());
     } catch (error) {
       failed = true;
-      warnMessagesOutput(`Could not write to "${path}": ${describe(error)}. The file is missing what came after.`);
+      warnMessagesOutput(`Could not write to "${shown}": ${describe(error)}. The file is missing what came after.`);
     }
   };
   write(() =>
@@ -91,7 +95,7 @@ export function startLoadStream(options: LoadStreamOptions): LoadStream | undefi
       try {
         sink.close();
       } catch (error) {
-        warnMessagesOutput(`Could not finish "${path}": ${describe(error)}. The file may be missing its last messages.`);
+        warnMessagesOutput(`Could not finish "${shown}": ${describe(error)}. The file may be missing its last messages.`);
       }
     },
   };
