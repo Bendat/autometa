@@ -145,7 +145,7 @@ With `pacing`, a closed model's users all start together, so their requests arri
 
 ## Groups and periods
 
-Some questions need two models at once: how does menu search hold up while the menu feed publishes new prices? [Groups](../how-to/running/run-a-load-test.md#give-groups-of-scenarios-a-model-each) run side by side on one clock, each with its own scenarios, model, start and warm-up. [Periods](../how-to/running/run-a-load-test.md#compare-periods) name stretches of that clock, keep figures for each, and compare them with the one you mark as the baseline.
+Some questions need two models at once: how does menu search hold up while the menu feed publishes new prices? [Groups](../how-to/running/scale-a-load-test.md#give-groups-of-scenarios-a-model-each) run side by side on one clock, each with its own scenarios, model, start and warm-up. [Periods](../how-to/running/scale-a-load-test.md#compare-periods) name stretches of that clock, keep figures for each, and compare them with the one you mark as the baseline.
 
 ```mermaid
 gantt
@@ -178,7 +178,7 @@ Each second of the measured load, the generator reads how long its event loop wa
 
 ### Workers
 
-[`--workers`](../how-to/running/run-a-load-test.md#carry-more-users-with-workers) splits the model between processes on the same machine. Each drives its share by its own clock, and the main process adds up what they measured, so a percentile is one of the whole load and not an average of the workers'. Set-up runs once in each. A load has at least one virtual user for each worker, and it runs from one machine.
+[`--workers`](../how-to/running/scale-a-load-test.md#carry-more-users-with-workers) splits the model between processes on the same machine. Each drives its share by its own clock, and the main process adds up what they measured, so a percentile is one of the whole load and not an average of the workers'. Set-up runs once in each. A load has at least one virtual user for each worker, and it runs from one machine.
 
 ### Ceilings
 

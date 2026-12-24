@@ -4713,7 +4713,7 @@ AM3610: The "feed" group selects no scenario of the load (select: "@feed"). Give
 
 **Triggered by.** Two `select` expressions that overlap, a scenario tagged `@perf` without a tag any group selects, a tag renamed in the features and not in the config, or `-t`, `-g`, `-m` or a path that takes every scenario of a group out of the load.
 
-**Fix.** Change the `select` expressions or the tags so that each scenario of the load has one group. To run part of the load, leave out the whole group in a `perf` of another environment. See [Give groups of scenarios a model each](../../how-to/running/run-a-load-test.md#give-groups-of-scenarios-a-model-each).
+**Fix.** Change the `select` expressions or the tags so that each scenario of the load has one group. To run part of the load, leave out the whole group in a `perf` of another environment. See [Give groups of scenarios a model each](../../how-to/running/scale-a-load-test.md#give-groups-of-scenarios-a-model-each).
 
 ### `AM4101` {#am4101}
 
