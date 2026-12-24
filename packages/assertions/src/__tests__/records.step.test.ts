@@ -103,6 +103,50 @@ describe("an assertion in a step", () => {
     expect(rows[1]?.compared?.truncated).toBe(true);
   });
 
+  it("names its subject with `as`, which is the `label` option", async () => {
+    const { rows, error } = await step(() => {
+      ensure(1).as("the repair job").toBe(1);
+      ensure(1).not.as("the repair job").toBe(2);
+      ensure([1]).as("the repair jobs").map((job) => job).toHaveLength(1);
+      ensure.soft(1).as("the repair job").toBe(2).toBe(1);
+    });
+    expect(rows.map((row) => row.label)).toEqual([
+      "the repair job",
+      "the repair job",
+      "the repair jobs",
+      "the repair job",
+      "the repair job",
+    ]);
+    expect((error as Error).message).toContain("the repair job");
+  });
+
+  it("names a domain matcher's subject by the matcher's own noun, unless the chain says one", async () => {
+    const cafe = extendEnsure({
+      matchers: {
+        toHaveOutcome(actual: unknown, { label }: { label?: string }, expected: string) {
+          if (actual !== expected) {
+            throw new EnsureError({ matcher: "toHaveOutcome", message: "no", receivedLabel: label ?? "none" });
+          }
+        },
+      },
+      subjects: { toHaveOutcome: "the repair job" },
+    }) as unknown as (value: unknown) => { toHaveOutcome(expected: string): void; as(label: string): never };
+    const { rows, error } = await step(() => {
+      cafe("applied").toHaveOutcome("applied");
+      (cafe("applied").as("the second job") as unknown as { toHaveOutcome(e: string): void }).toHaveOutcome("applied");
+      cafe("failed").toHaveOutcome("applied");
+    });
+    expect(rows.map((row) => row.label)).toEqual(["the repair job", "the second job", "the repair job"]);
+    expect(error).toMatchObject({ label: "the repair job" });
+  });
+
+  it("uses the matcher's noun for a polled check too", async () => {
+    const cafe = extendEnsure({ matchers: { toBeDone: () => undefined }, subjects: { toBeDone: "the repair job" } });
+    const { rows } = await step(async () => {
+      await (cafe.eventually(() => 1, { timeout: 100 }) as unknown as { toBeDone(): Promise<unknown> }).toBeDone();
+    });
+    expect(rows[0]).toMatchObject({ mode: "polled", label: "the repair job" });
+  });
 
   it("cuts a compared value at 2 KB and says so", async () => {
     const { rows } = await step(() => {

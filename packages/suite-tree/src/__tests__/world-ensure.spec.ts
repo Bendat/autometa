@@ -1274,3 +1274,22 @@ describe("a narrowed chain where failures are collected (D-102)", () => {
     expect(error.failures.map((f: any) => [f.kind, f.matcher])).toEqual([["assertion", "toBe"], ["assertion", "toHaveStatus"]]);
   });
 });
+
+describe("a matcher's own noun for its subject", () => {
+  const toBeApplied = defineMatcher({
+    subject: "the repair job",
+    check: (actual: string) => ({ pass: actual === "applied" }),
+  });
+  const declaration = { assertions: { matchers: { toBeApplied } } };
+
+  it("names the subject of a failure, unless the chain says one with `as`", async () => {
+    const named = await failure(() => inStep(({ ensure }) => ensure("failed").toBeApplied(), declaration));
+    expect(named).toMatchObject({ label: "the repair job" });
+    const said = await failure(() => inStep(({ ensure }) => ensure("failed").as("the second job").toBeApplied(), declaration));
+    expect(said).toMatchObject({ label: "the second job" });
+  });
+
+  it("is refused unless it is a non-empty string", () => {
+    expect(() => defineMatcher({ subject: " ", check: () => ({ pass: true }) })).toThrow(SuiteTreeError);
+  });
+});

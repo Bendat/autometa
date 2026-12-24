@@ -170,3 +170,16 @@ Then("the order is paid for", (table, { state, ensure }) => {
 Some calls have no answer either way: `toMatchTable` on something that is not an array, a column no row has, a date that is not a date. There the check throws the `EnsureError` the built-in matcher throws, so the matcher fails with and without `.not`, and the failure names the built-in (`ensure(received).toMatchTable(expected)`). `httpChecks.toHaveStatus` does the same for an expectation that is not a status.
 
 The [assertions reference](../../reference/api/assertions.md#assertionchecks-the-comparisons-on-their-own) lists the checks.
+
+## Name what the matcher checks
+
+Without a name, a record says *value has outcome 'applied'*. Give the matcher a `subject`, the noun for what it checks:
+
+```ts file=none reason="a sketch of the shape"
+export const toHaveOutcome = defineMatcher({
+  subject: "the repair job",
+  check: (actual: RepairJob, expected: string) => ({ pass: actual.outcome === expected }),
+});
+```
+
+The record then says *the repair job has outcome 'applied'*, and the failure has `Received the repair job:` where its message shows the value. A chain that names its own subject, with [`ensure(job).as("the second job")`](see-what-a-step-asserted.md#name-a-row) or `{ label }`, wins over the matcher's noun.

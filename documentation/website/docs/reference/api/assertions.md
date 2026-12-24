@@ -1825,7 +1825,7 @@ Each assertion made through `ensure` in a step or a hook is recorded on it, as a
 
 A step keeps at most 200 rows. One more row then says how many were left out; failures are kept up to 400.
 
-**A passing row never holds the value that was checked,** with one exception: `compared`. A comparison (`toBe`, `toEqual`, `toContain`, the number, string and date matchers) keeps the value it compared, up to 2 KB and marked when it was cut, and a table matcher keeps the table's columns and row count. A matcher of your own keeps no `compared`, since its subject may be a whole response.
+**A passing row never holds the value that was checked,** with one exception: `compared`. A comparison (`toBe`, `toEqual`, `toContain`, the number, string and date matchers) keeps the value it compared, up to 2 KB and marked when it was cut, and a table matcher keeps the table's columns, row count and the subject's rows cut to those columns. A matcher of your own keeps no `compared`, since its subject may be a whole response.
 
 **A failing row** holds the message and the expected and actual values.
 
@@ -1876,6 +1876,18 @@ Received: 456
 
 Received User ID: 456
 ```
+
+### `.as(name)`
+
+`.as` is the `label` option written on the chain, for a name that reads with the sentence. It returns the chain, so it goes before the matcher (and before `resolves`):
+
+```ts
+ensure(job.outcome).as("the repair job's outcome").toBe("applied");
+```
+
+`ensure.eventually` has no `.as`: pass `label` in its options.
+
+A matcher made with `defineMatcher` can name its subject with `subject: "the repair job"`, used by every chain that gives no name of its own. With `extendEnsure`, `subjects: { toHaveOutcome: "the repair job" }` does the same.
 
 ## Turning Checks Into Rules
 
