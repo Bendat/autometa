@@ -1315,6 +1315,7 @@ const registerProcessHook = (
           if (!epoch.after.has(registration)) {
             epoch.after.set(registration, {
               level,
+              ...(registration.options.name !== undefined ? { name: registration.options.name } : {}),
               // The process ends outside any feature, so a failure here is reported as the hook's own: a host that
               // cannot tie it to a scenario (the standalone run) says which hook it was.
               run: () =>

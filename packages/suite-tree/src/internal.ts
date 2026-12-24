@@ -141,6 +141,8 @@ export function readStepSourceInEffect(): SourceRef | undefined {
 export type { SourceRef };
 
 export { currentVirtualUser, runAsVirtualUser } from "./virtual-user";
+export { teardownFailuresOf } from "./teardown-failure";
+export type { TeardownOrigin } from "./teardown-failure";
 export { envOutcome } from "./env-runtime";
 export type { EnvOutcome, EnvOutcomeInput } from "./env-runtime";
 

@@ -6,6 +6,7 @@ import { runHookScope } from "@autometa/executor/internal";
 
 import { redacting } from "./env-runtime";
 import { DEFAULT_SETTLE_GRACE_MS, ScopeStore } from "./fixture-scopes";
+import { teardownFailuresOf, withTeardownOrigins, type TeardownOrigin } from "./teardown-failure";
 import type { NamedValues } from "./world-identity";
 
 /**
@@ -14,6 +15,8 @@ import type { NamedValues } from "./world-identity";
  */
 export interface Pending {
   readonly level: "run" | "worker";
+  /** The hook's `name` option, said when it fails. Optional, so an epoch another copy of the package filled is still read. */
+  readonly name?: string;
   readonly run: () => Promise<void>;
   /** The hook's `order` option, or the default of process hooks (the lowest, so a hook with an explicit order is torn down first). */
   readonly order: number;
@@ -119,11 +122,13 @@ export function endEpoch(epoch: Epoch): Promise<void> {
 
 async function endScopes(epoch: Epoch): Promise<void> {
   const failures: unknown[] = [];
-  const attempt = async (work: () => Promise<void>): Promise<void> => {
+  const origins: TeardownOrigin[] = [];
+  const attempt = async (work: () => Promise<void>, hook = "AfterAll"): Promise<void> => {
     try {
       await work();
     } catch (error) {
       failures.push(error);
+      origins.push(...teardownFailuresOf(error, hook));
     }
   };
   // A virtual user is narrower than the worker: its fixtures end first, while what AfterAll takes down is still there.
@@ -134,21 +139,22 @@ async function endScopes(epoch: Epoch): Promise<void> {
   // Sorted here, not taken in the order the features reported them: that is the order the features finished in.
   const hooks = [...epoch.after.values()].sort(teardownOrder);
   for (const level of ["worker", "run"] as const) {
+    const phrase = level === "run" ? "AfterRun" : "AfterAll";
     for (const hook of hooks.filter((entry) => entry.level === level)) {
-      await attempt(hook.run);
+      await attempt(hook.run, hook.name ?? phrase);
     }
     // The teardowns and cleanups of this scope run outside every hook the runner knows of, so they get a hook's scope here:
     // an assertion one of them forgets to await fails the end of the run, and does not surface later as an unhandled rejection.
-    await attempt(() => runHookScope(() => redacting(() => epoch[level].end())));
+    await attempt(() => runHookScope(() => redacting(() => epoch[level].end())), phrase);
   }
   if (failures.length === 1) {
-    throw failures[0];
+    throw withTeardownOrigins(failures[0], origins);
   }
   if (failures.length > 1) {
     // The failures are the error's `cause`, as they are for the executor's combined errors, so a host that reports each one on its own can.
     const combined = new Error(`${failures.length} things failed at the end of the run:\n${failures.map((error) => `  - ${error instanceof Error ? error.message : String(error)}`).join("\n")}`);
     Object.defineProperty(combined, "cause", { configurable: true, enumerable: false, writable: true, value: failures });
-    throw combined;
+    throw withTeardownOrigins(combined, origins);
   }
 }
 

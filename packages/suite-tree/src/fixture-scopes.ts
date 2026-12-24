@@ -23,6 +23,7 @@ import {
 } from "./errors";
 import { wideEnough } from "./fixtures";
 import { firstNonData, freezeData } from "./run-data";
+import { originsOn, withTeardownOrigins, type TeardownOrigin } from "./teardown-failure";
 import { wordsIn } from "./words";
 import type { FixtureRecord, FixtureView, LaterFixture } from "./registry";
 import type { Scope } from "./types";
@@ -31,7 +32,12 @@ import type { Scope } from "./types";
 export interface Teardown {
   readonly label: string;
   readonly fn: () => unknown;
+  /** The fixture whose cleanups these are, when they are a fixture's. */
+  readonly fixture?: string;
 }
+
+/** The hook each scope ends in: what a failed cleanup is said under when it is no worker or virtual user fixture's. */
+const ENDS_IN: Record<Scope, string> = { run: "AfterRun", worker: "AfterAll", vu: "AfterAll", feature: "AfterFeature", scenario: "After" };
 
 type Instance =
   | { readonly state: "creating" }
@@ -132,14 +138,14 @@ export class ScopeStore {
    * What the fixtures created so far registered, to run when the scope ends. A cleanup registered once the scope
    * ended cannot run, so it is refused (AM2516) instead of being lost: the resource it would close is still open.
    */
-  addTeardown(label: string, fn: () => unknown): Teardown {
+  addTeardown(label: string, fn: () => unknown, fixture?: string): Teardown {
     if (typeof fn !== "function") {
       throw invalid(`cleanup.add("${label}", fn) needs a function as its second argument.`);
     }
     if (this.phase === "ended") {
       throw cleanupAfterEnd(label, this.scope);
     }
-    const teardown = { label, fn };
+    const teardown = { label, fn, ...(fixture === undefined ? {} : { fixture }) };
     this.teardowns.push(teardown);
     return teardown;
   }
@@ -175,9 +181,15 @@ export class ScopeStore {
     const undo = this.teardowns.filter((teardown) => opened.has(teardown));
     this.teardowns.splice(0, this.teardowns.length, ...this.teardowns.filter((teardown) => !opened.has(teardown)));
     // Kept short: a factory that fails in every iteration of a long load says the same thing each time.
-    const errors = await unwindAll(undo);
+    const errors = await unwindAll(undo, this.originOf);
     this.undoErrors.push(...errors.slice(0, MAX_UNDO_ERRORS - this.undoErrors.length));
   }
+
+  /** What a failed cleanup of this scope was: `thrown` is what it said, `error` the report of it with its label. */
+  private readonly originOf: OriginOf = (fixture, thrown, error) =>
+    fixture !== undefined && (this.scope === "worker" || this.scope === "vu")
+      ? { kind: "fixture", name: fixture, scope: this.scope, error: thrown }
+      : { kind: "hook", name: ENDS_IN[this.scope], error };
 
   /**
    * Ends the scope: aborts its `signal`, waits a bounded time for fixtures still being created, then undoes what the
@@ -203,26 +215,30 @@ export class ScopeStore {
       this.abandoned.add(record);
     }
     // What an abandoned factory opened before it hung is undone first: it is the newest thing the scope holds.
-    const abandonedErrors: Error[] = [];
+    const abandonedErrors: unknown[] = [];
+    const described = (name: string, error: unknown): Error => {
+      const failure = error instanceof Error ? error : new Error(String(error));
+      return withTeardownOrigins(failure, [this.originOf(name, failure.message, failure.message)]) as Error;
+    };
     for (const { record } of [...stuck].reverse()) {
       const close = this.opened.get(record);
       this.opened.delete(record);
       try {
         await close?.();
       } catch (error) {
-        abandonedErrors.push(error instanceof Error ? error : new Error(String(error)));
+        abandonedErrors.push(described(record.name, error));
       }
     }
-    const errors = await unwindAll(this.teardowns, () => {
+    const errors = await unwindAll(this.teardowns, this.originOf, () => {
       // Sealed in the same turn as the last teardown ran: a later `cleanup.add` is refused, never dropped.
       this.phase = "ended";
       this.instances.clear();
     });
     raise([
       ...this.undoErrors,
-      ...abandonedErrors,
+      ...(abandonedErrors as Error[]),
       ...errors,
-      ...stuck.map(({ record }) => fixtureAbandoned(record.name, record.scope, this.graceMs)),
+      ...stuck.map(({ record }) => described(record.name, fixtureAbandoned(record.name, record.scope, this.graceMs))),
     ]);
   }
 }
@@ -246,14 +262,19 @@ async function waitFor<T extends { promise: Promise<unknown> }>(pending: readonl
   return pending.filter((entry) => !settled.has(entry));
 }
 
+/** Says what a failed cleanup was, for the error that reports it to carry. */
+type OriginOf = (fixture: string | undefined, thrown: string, error: string) => TeardownOrigin;
+
 /** Runs the teardowns last in first out, all of them, and returns the failures. `drained` is called when none is left. */
-async function unwindAll(teardowns: Teardown[], drained?: () => void): Promise<Error[]> {
+async function unwindAll(teardowns: Teardown[], originOf?: OriginOf, drained?: () => void): Promise<Error[]> {
   const errors: Error[] = [];
   for (let entry = teardowns.pop(); entry; entry = teardowns.pop()) {
     try {
       await entry.fn();
     } catch (error) {
-      errors.push(new Error(`cleanup "${entry.label}" failed: ${error instanceof Error ? error.message : String(error)}`));
+      const thrown = error instanceof Error ? error.message : String(error);
+      const failure = new Error(`cleanup "${entry.label}" failed: ${thrown}`);
+      errors.push(originOf ? (withTeardownOrigins(failure, [originOf(entry.fixture, thrown, failure.message)]) as Error) : failure);
     }
   }
   drained?.();
@@ -267,11 +288,16 @@ async function unwind(teardowns: Teardown[]): Promise<void> {
 
 /** Throws the failures as one error: the message of a single failure, or a list of them. */
 function raise(errors: readonly Error[]): void {
-  if (errors.length > 0) {
-    throw errors.length === 1
-      ? errors[0]
-      : new Error(`${errors.length} cleanups failed:\n${errors.map((error) => `  - ${error.message}`).join("\n")}`);
+  if (errors.length === 0) {
+    return;
   }
+  if (errors.length === 1) {
+    throw errors[0];
+  }
+  const combined = new Error(`${errors.length} cleanups failed:\n${errors.map((error) => `  - ${error.message}`).join("\n")}`);
+  // What this one scope failed at, each thing once: a scope is one virtual user, or one process.
+  const origins = new Map(errors.flatMap((error) => originsOn(error) ?? []).map((origin) => [JSON.stringify(origin), origin]));
+  throw origins.size === 0 ? combined : withTeardownOrigins(combined, [...origins.values()]);
 }
 
 /** Who is reading a fixture, in words, and at which scope: a step, a hook, or another fixture. */
@@ -359,7 +385,7 @@ function closeGroup(store: ScopeStore, record: FixtureRecord, group: Group): voi
     });
     return;
   }
-  store.trackBuilt(record, store.addTeardown(`fixture "${record.name}"`, () => unwind(group.teardowns)));
+  store.trackBuilt(record, store.addTeardown(`fixture "${record.name}"`, () => unwind(group.teardowns), record.name));
 }
 
 /**
