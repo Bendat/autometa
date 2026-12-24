@@ -137,12 +137,13 @@ export default defineConfig({
   it.each([1, 2])("keeps them in the record and the report, masked, with %i worker(s)", { timeout: 180_000 }, async (workers) => {
     // What reaches the terminal: the capture passes on to the method that was there when it was installed.
     const terminal = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const summary: string[] = [];
     const { exitCode } = await runPerf({
       cwd: dir,
       environment: "load",
       workers,
       formats: ["json:reports/load.json", "messages:reports/load.ndjson"],
-      write: () => undefined,
+      write: (line) => summary.push(line),
       live: () => undefined,
       interrupt: new AbortController().signal,
     });
@@ -152,6 +153,10 @@ export default defineConfig({
     expect(printed).toHaveLength(1);
     // The load failed its default error-rate threshold, which is what it is here to do.
     expect(exitCode).toBe(8);
+    // The summary names an example of the scenario that failed (PF31), across workers as in one process.
+    expect(summary.filter((line) => line.includes("Example:"))).toEqual([
+      expect.stringMatching(/^ {4}Example: worker [12], VU 1, [\d.]+ (ms|s|µs) · open it in the report$/u),
+    ]);
 
     const text = readFileSync(join(dir, "reports", "load.json"), "utf8");
     for (const secret of secrets) expect(text).not.toContain(secret);

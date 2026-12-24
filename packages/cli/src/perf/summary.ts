@@ -4,6 +4,7 @@
  * where they go.
  */
 import type { LoadSummaryRecord } from "@autometa/messages";
+import { exampleLine, scenarioExample } from "@autometa/messages/internal";
 
 import { formatMs } from "./format-ms";
 import { generatorLines } from "./generator-health";
@@ -42,13 +43,20 @@ export function summaryLines(outcome: Extract<LoadOutcome, { kind: "ran" }>, rec
   for (const block of record ? [groupLines(record), periodLines(record)] : []) {
     if (block.length > 0) lines.push("", ...block);
   }
+  /** The example of a failed scenario, or of one whose bound failed (PF31); the record lists scenarios as the figures do. */
+  const exampleOf = (at: number): string[] => {
+    const entry = record?.scenarios[at];
+    const found = record && entry ? scenarioExample(record, entry) : undefined;
+    const exemplar = found === undefined ? undefined : record?.exemplars?.[found];
+    return exemplar ? [`    ${exampleLine(exemplar, formatMs(exemplar.latencyMs))}`] : [];
+  };
   lines.push("", ...scenariosHeading(record));
-  for (const scenario of figures.scenarios) {
+  for (const [at, scenario] of figures.scenarios.entries()) {
     const notes = [
       scenario.errors > 0 ? `${scenario.errors} failed` : undefined,
       scenario.late > 0 ? `${scenario.late} started late` : undefined,
     ].filter((note): note is string => note !== undefined);
-    lines.push(`  ${scenario.scenario}`, `    ${String(scenario.latency.count).padStart(6)}  ${percentiles(scenario.latency)}${notes.length > 0 ? `  ${notes.join(", ")}` : ""}`);
+    lines.push(`  ${scenario.scenario}`, `    ${String(scenario.latency.count).padStart(6)}  ${percentiles(scenario.latency)}${notes.length > 0 ? `  ${notes.join(", ")}` : ""}`, ...exampleOf(at));
   }
   if (figures.steps.length > 0) {
     lines.push("", "Steps");

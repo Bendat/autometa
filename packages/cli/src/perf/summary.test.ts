@@ -254,3 +254,50 @@ describe("the load summary of a closed model without pacing (PF7)", () => {
     ]);
   });
 });
+
+// Which example a scenario names, and the line's words, are `@autometa/messages/internal`'s, and tested there.
+describe("the load summary's examples (PF31)", () => {
+  const example = (scenario: string, latencyMs: number, errorGroup?: string): NonNullable<LoadSummaryRecord["exemplars"]>[number] => ({
+    scenario,
+    kind: errorGroup === undefined ? "slowest" : "failed",
+    ...(errorGroup === undefined ? {} : { errorGroup }),
+    group: "default",
+    worker: 2,
+    vu: 3,
+    intendedMs: 0,
+    startMs: 0,
+    latencyMs,
+    serviceMs: latencyMs,
+    outcome: errorGroup === undefined ? "passed" : "failed",
+    view: { version: 1, feature: { keyword: "Feature", name: "Café" }, keyword: "Scenario", name: scenario, tags: [], attempts: [] },
+  });
+
+  const names = ["Café › Order a coffee", "Café › Read the menu", "Café › Pay the bill"];
+  const figures = (errors: number) => ({ latency: histogram(10), service: histogram(10), errors, late: 0 });
+  const ran: Ran = {
+    ...quiet,
+    figures: { ...quiet.figures, scenarios: names.map((scenario, at) => ({ scenario, ...figures(at === 0 ? 2 : 0) })) },
+  };
+
+  it("names an example under each scenario that failed or whose bound did, and under no other", () => {
+    const record = recordOf({
+      scenarios: names.map((scenario, at) => entry(scenario, { errors: at === 0 ? 2 : 0 })),
+      thresholds: [{ target: "scenario", name: "Café › Read the menu", metric: "p95", bound: "< 1ms", comparison: "<", figure: 1, passed: false }],
+      exemplars: [
+        example("Café › Order a coffee", 33, "Café › Order a coffee: Error: till closed"),
+        example("Café › Read the menu", 1234),
+        example("Café › Pay the bill", 500),
+      ],
+    });
+    const lines = summaryLines(ran, record);
+    expect(lines.filter((line) => line.includes("Example:"))).toEqual([
+      "    Example: worker 2, VU 3, 33.0 ms · open it in the report",
+      "    Example: worker 2, VU 3, 1.23 s · open it in the report",
+    ]);
+    // Under its scenario's figures.
+    expect(lines.slice(lines.indexOf("  Café › Order a coffee") + 2, lines.indexOf("  Café › Read the menu"))).toEqual([
+      "    Example: worker 2, VU 3, 33.0 ms · open it in the report",
+    ]);
+    expect(summaryLines(ran, recordOf({ scenarios: record.scenarios })).join("\n")).not.toContain("Example:");
+  });
+});

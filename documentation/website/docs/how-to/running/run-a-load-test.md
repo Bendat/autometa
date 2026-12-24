@@ -229,6 +229,7 @@ Latency is service time: a closed model without pacing has no schedule (see one 
 Scenarios (latency from when each iteration started)
   Ordering › Order a drink
        374  p50 61.2 ms    p95 118 ms     p99 164 ms      4 failed
+    Example: worker 1, VU 3, 164 ms · open it in the report
   Ordering › Read the menu
        126  p50 12.4 ms    p95 22.1 ms    p99 30.5 ms
 
@@ -330,7 +331,15 @@ Figures say how often something was slow or failed, not what happened when it di
 
 Every iteration is listed once: a failed one that is also among the slowest is shown as both. A scenario has 34 at most, and a load 300 at most, in 2 MB of the record at most. When a load has more, every scenario's slowest one, its first failure of each error and its typical one are kept before anyone's second. While it runs, each process holds 4 MB of candidates at most, giving up the lowest ranked first, so a load of many scenarios with long output takes no more memory than one with few. An example given up is not replaced by a later, lower one. With [workers](#carry-more-users-with-workers), they are chosen across all of them.
 
-Nothing to set: every load keeps them. In the report, open **Scenarios**, a scenario and then **Examples**; or **Errors**, and **Examples** under an error. Each row says why the iteration was kept, what went wrong, when it started and how long it took:
+Nothing to set: every load keeps them. The terminal summary names one under each scenario that failed, or whose bound did, on the scenario, one of its steps or one of its calls:
+
+```text
+  Ordering › Order a drink
+       374  p50 61.2 ms    p95 118 ms     p99 164 ms      4 failed
+    Example: worker 1, VU 3, 164 ms · open it in the report
+```
+
+To open it, write the Messages stream (`--format messages:reports/load.ndjson`) and build the report from it. In the report, open **Scenarios**, a scenario and then **Examples**; or **Errors**, and **Examples** under an error. Each row says why the iteration was kept, what went wrong, when it started and how long it took:
 
 ```text
 Failed  Slowest                                                  2.41 s  Open
