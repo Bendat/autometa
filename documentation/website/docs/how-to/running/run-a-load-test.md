@@ -50,7 +50,7 @@ The check covers requests through `fetch` and Autometa's HTTP clients, redirects
 
 During a load the global dispatcher is a guard around yours. A dispatcher you set during a load, with `setGlobalDispatcher`, is put behind the guard when the next scenario, hook or step starts or ends. Code that sets one and sends with it in the same hook or step, through undici's `request()` say, is **not** checked: set it in a `BeforeAll`, or in an earlier step. A `fetch` call is checked either way.
 
-This is checked with the `fetch` of Node 22 (undici 6.29) and of Node 24 (undici 7.30), and with your own undici 6.29, 7.30 or 8.14, its dispatcher set globally and its redirect interceptor composed onto it.
+This is checked with the `fetch` of Node 22.21 (undici 6.22), Node 22.23 (undici 6.29) and Node 24 (undici 7.30), and with your own undici 6.29, 7.30 or 8.14, its dispatcher set globally and its redirect interceptor composed onto it. Node 22.19, the oldest Node that Autometa supports, was not run.
 
 The guard changes what your code can do with the global dispatcher:
 
