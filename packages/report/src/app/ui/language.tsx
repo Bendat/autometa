@@ -1,9 +1,10 @@
 // The report's design language (D-218): the components every panel draws with. Neutral: nothing here knows about
 // loads, coverage or scenarios, so Coverage and the functional view can move onto them (C1-C6, F1-F4).
 import type { ComponentChildren } from "preact";
-import { useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 
 import { chipText, chipsForRow, FOLD_IN_CARD, type ChipFact } from "../language.js";
+import { Icon } from "./icons.js";
 
 /** One chip: `Kind · measure figure`, in its tone. */
 export function Chip({ fact }: { fact: ChipFact }) {
@@ -205,6 +206,63 @@ export function GateLine({
             </button>
           )}
         </p>
+      )}
+    </div>
+  );
+}
+
+let sequence = 0;
+
+/**
+ * The one disclosure idiom (DL9): a row with a chevron, the title left, a one-line summary right, a labelled region
+ * below. Sections, a step's distribution and its operations all open this way.
+ */
+export function Disclosure({
+  title,
+  summary,
+  open: initial = false,
+  children,
+  cls = "",
+  onToggle,
+}: {
+  title: ComponentChildren;
+  summary?: ComponentChildren;
+  open?: boolean;
+  children: ComponentChildren;
+  cls?: string;
+  /** Told when the reader opens or closes it, so a page that also opens it can keep `open` in step. */
+  onToggle?: ((open: boolean) => void) | undefined;
+}) {
+  const [open, setOpen] = useState(initial);
+  const id = useRef(`dc${++sequence}`).current;
+  useEffect(() => setOpen(initial), [initial]);
+  return (
+    <div class={`disc ${open ? "open" : ""} ${cls}`}>
+      <button
+        id={`${id}-b`}
+        class="disc-btn"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => {
+          setOpen(!open);
+          onToggle?.(!open);
+        }}
+      >
+        <span class="chev">
+          <Icon name="chevron" size={14} />
+        </span>
+        <span class="disc-title">{title}</span>
+        {summary !== undefined && <span class="disc-sum">{summary}</span>}
+      </button>
+      {open && (
+        <div
+          id={id}
+          class="disc-body"
+          role="region"
+          aria-labelledby={`${id}-b`}
+        >
+          {children}
+        </div>
       )}
     </div>
   );

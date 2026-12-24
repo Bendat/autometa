@@ -3858,3 +3858,10 @@ button.row-body:hover {
 .ld-p95 .note {
   white-space: nowrap;
 }
+/* A step's operations and distribution: the shared disclosure, set in a little (D-218 L6). */
+.ld-step-disc .seg {
+  margin: 4px 0 8px;
+}
+.ld-ops .ld-op .disc-btn code {
+  font-size: 12px;
+}

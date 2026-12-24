@@ -253,10 +253,15 @@ describe("a scenario", () => {
     expect(steps).toContain("Outside requests · 80%");
     expect(steps).toContain("Percentiles don't add");
     expect(steps).toContain("Iteration time, from when the iteration was due");
-    expect(steps).toContain("The request, as the client timed it");
+    // One disclosure idiom (D-218 L6): the operations open like the distribution and every section.
+    expect(steps).toContain("Operations1 operation · 200 ms of 1,000 ms");
+    expect(steps).not.toContain("The request, as the client timed it");
+    await press(document, /^Operations1 operation/);
     expect(
-      all(document, ".step .att summary").map((chip) => chip.textContent)
-    ).toContain("getOrder· 400 calls· p95 68 ms200 × 400");
+      all(document, ".step .ld-op .disc-btn").map((row) => row.textContent)
+    ).toContain("getOrder400 calls · p95 68 ms 200 × 400");
+    await press(document, /^getOrder400 calls/);
+    expect(text(document)).toContain("The request, as the client timed it");
   });
 
   it("draws how long its iterations took, readable by keyboard, filtering nothing", async () => {
@@ -347,7 +352,7 @@ describe("what slow iterations spend their time on (D-216)", () => {
     );
     must(
       [...poll.querySelectorAll("button")].find(
-        (button) => button.textContent === "Show distribution"
+        (button) => button.textContent?.startsWith("Distribution")
       ) as HTMLElement | undefined
     ).click();
     await tick();
@@ -369,7 +374,7 @@ describe("what slow iterations spend their time on (D-216)", () => {
     expect(poll.querySelector(".ld-parts")).toBeNull();
     must(
       [...poll.querySelectorAll("button")].find(
-        (button) => button.textContent === "Show distribution"
+        (button) => button.textContent?.startsWith("Distribution")
       ) as HTMLElement | undefined
     ).click();
     await tick();
@@ -701,5 +706,36 @@ describe("scenario rows (D-218 L5)", () => {
     const row = must(all(failing, ".ld-scenario").find((each) => each.textContent?.includes("Order a coffee")));
     expect(row.querySelector(".ld-p95 .t-failed")?.textContent).toBe("over < 2.5s");
     expect(row.querySelectorAll(".chip:not(.more)").length).toBeLessThanOrEqual(3);
+  });
+});
+
+describe("one disclosure idiom (D-218 L6)", () => {
+  it("opens a step's operations and distribution the same way, with rows or a table inside the operations", async () => {
+    const base = cafeLoad();
+    const espresso = must(base.steps[0]);
+    const record = cafeLoad({
+      steps: [
+        { ...espresso, operations: [...espresso.operations, { key: "printReceipt", count: 100, totalMs: 1_000 }] },
+        ...base.steps.slice(1),
+      ],
+    });
+    const document = await open(record);
+    await openScenario(document, "Order a coffee");
+    const step = must(all(document, ".step").find((each) => each.textContent?.includes("I order an espresso")));
+    const titles = [...step.querySelectorAll(".ld-step-disc > .disc-btn .disc-title")].map((title) => title.textContent);
+    expect(titles).toEqual(["Operations", "Distribution"]);
+    expect(step.querySelector(".seg")).toBeNull();
+    must(step.querySelector<HTMLElement>(".ld-step-disc > .disc-btn")).click();
+    await tick();
+    const seg = [...step.querySelectorAll<HTMLElement>(".seg button")];
+    expect(seg.map((button) => [button.textContent, button.getAttribute("aria-pressed")])).toEqual([
+      ["Rows", "true"],
+      ["Table", "false"],
+    ]);
+    expect(step.querySelectorAll(".ld-op")).toHaveLength(3);
+    must(seg[1]).click();
+    await tick();
+    expect(step.querySelector(".ld-op")).toBeNull();
+    expect(step.querySelector("table")?.textContent).toContain("printReceipt");
   });
 });

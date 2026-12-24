@@ -54,10 +54,9 @@ import {
 import { nodeOfFile, within } from "../../model/project.js";
 import { nodeOptions, pickedText } from "../picker.js";
 import { hasGroups, run } from "../state.js";
-import { Disclosure, StepText } from "./bits.js";
-import { Expander } from "./Attachments.js";
+import { StepText } from "./bits.js";
 import { FlagMark, Icon, StatusMark } from "./icons.js";
-import { Chips, FoldList, GateLine, Row, VerdictCard } from "./language.js";
+import { Chips, Disclosure, FoldList, GateLine, Row, VerdictCard } from "./language.js";
 import { Picker } from "./Picker.js";
 import { StepFrame } from "./Scenario.js";
 
@@ -570,13 +569,14 @@ function OperationLine({ record, step, index }: { record: LoadSummaryRecord; ste
   const shared = record.steps.filter((each) => each.operations.some((other) => other.key === call.key)).length > 1;
   const part = roundedBreakdown(step).operations[index] as { ms: number; calls: number };
   return (
-    <Expander
+    <Disclosure
+      cls="ld-op"
+      title={<code>{call.key}</code>}
       summary={
         <>
-          <code>{call.key}</code>
-          <span>· {plural(figures?.count ?? call.count, "call")}</span>
-          {figures?.p95 !== undefined && <span>· p95 {fmtMs(figures.p95)}</span>}
-          {shared && <span>· over the whole run</span>}
+          <span>{plural(figures?.count ?? call.count, "call")}</span>
+          {figures?.p95 !== undefined && <span> · p95 {fmtMs(figures.p95)}</span>}
+          {shared && <span> · over the whole run</span>}{" "}
           {operation && <Outcomes outcomes={operation.outcomes} />}
         </>
       }
@@ -592,7 +592,7 @@ function OperationLine({ record, step, index }: { record: LoadSummaryRecord; ste
         In this step: {plural(part.calls, "call")} a run, {count(part.ms)} ms of the step's{" "}
         {count(step.meanMs)} ms mean
       </p>
-    </Expander>
+    </Disclosure>
   );
 }
 
@@ -755,33 +755,49 @@ function LoadStep({
                 <Flags flags={flags} />
               </span>
             )}
-            {table && canTable ? (
-              <OperationTable record={record} step={step} />
-            ) : (
-              <div class="ld-ops">
-                {step.operations.map((call, index) => (
-                  <OperationLine key={call.key} record={record} step={step} index={index} />
-                ))}
-              </div>
+            {step.operations.length > 0 && (
+              <Disclosure
+                cls="ld-step-disc"
+                title="Operations"
+                summary={`${plural(step.operations.length + (step.otherOperations?.operations ?? 0), "operation")} · ${count(
+                  breakdown.meanMs - breakdown.outsideMs
+                )} ms of ${count(breakdown.meanMs)} ms`}
+              >
+                {canTable && (
+                  <div class="seg" role="group" aria-label="Show the operations as">
+                    <button aria-pressed={!table} onClick={() => setTable(false)}>
+                      Rows
+                    </button>
+                    <button aria-pressed={table} onClick={() => setTable(true)}>
+                      Table
+                    </button>
+                  </div>
+                )}
+                {table && canTable ? (
+                  <OperationTable record={record} step={step} />
+                ) : (
+                  <div class="ld-ops">
+                    {step.operations.map((call, index) => (
+                      <OperationLine key={call.key} record={record} step={step} index={index} />
+                    ))}
+                  </div>
+                )}
+              </Disclosure>
             )}
-            <span class="ld-codes">
-              <button class="btn" aria-expanded={distribution} onClick={onDistribution}>
-                {distribution ? "Hide distribution" : "Show distribution"}
-              </button>
-              {canTable && (
-                <button class="btn" aria-pressed={table} onClick={() => setTable(!table)}>
-                  {table ? "Show as chips" : "Show as table"}
-                </button>
-              )}
-            </span>
-            {distribution && (
+            <Disclosure
+              cls="ld-step-disc"
+              title="Distribution"
+              summary={figures.p95 === undefined ? "nothing recorded" : `p50 ${fmtMs(figures.p50 as number)} · p95 ${fmtMs(figures.p95)}`}
+              open={distribution}
+              onToggle={onDistribution}
+            >
               <Histogram
                 chart={chartOf(step.latency, record.histogram, scale, bound, step)}
                 caption="How long this step took · faster ← → slower"
                 label={`Step times for ${keyword} ${step.text}`}
                 note="Same time scale as the scenario's chart above. "
               />
-            )}
+            </Disclosure>
             {mix && (distribution || state !== "passed") && <PartsMix mix={mix} />}
           </>
         )

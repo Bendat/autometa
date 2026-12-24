@@ -1,5 +1,4 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
 
 import { STATUS_LABEL } from "../format.js";
 import { paramSpans } from "../params.js";
@@ -10,7 +9,7 @@ import {
   type Status,
   type StatusCounts,
 } from "../../model/types.js";
-import { Icon, StatusMark } from "./icons.js";
+import { StatusMark } from "./icons.js";
 
 /** Status as a mark plus its word. The word takes the status colour; nothing else does. */
 export const StatusBadge = ({ status }: { status: Status }) => (
@@ -179,58 +178,7 @@ export function StepText({
   return <span class="text">{out}</span>;
 }
 
-let sequence = 0;
-
-/** A quiet disclosure row: chevron, title, a one-line summary on the right, a labelled region below. */
-export function Disclosure({
-  title,
-  summary,
-  open: initial = false,
-  children,
-  cls = "",
-  onToggle,
-}: {
-  title: ComponentChildren;
-  summary?: ComponentChildren;
-  open?: boolean;
-  children: ComponentChildren;
-  cls?: string;
-  /** Told when the reader opens or closes it, so a page that also opens it can keep `open` in step. */
-  onToggle?: ((open: boolean) => void) | undefined;
-}) {
-  const [open, setOpen] = useState(initial);
-  const id = useRef(`dc${++sequence}`).current;
-  useEffect(() => setOpen(initial), [initial]);
-  return (
-    <div class={`disc ${open ? "open" : ""} ${cls}`}>
-      <button
-        id={`${id}-b`}
-        class="disc-btn"
-        aria-expanded={open}
-        aria-controls={id}
-        onClick={() => {
-          setOpen(!open);
-          onToggle?.(!open);
-        }}
-      >
-        <span class="chev">
-          <Icon name="chevron" size={14} />
-        </span>
-        <span class="disc-title">{title}</span>
-        {summary !== undefined && <span class="disc-sum">{summary}</span>}
-      </button>
-      {open && (
-        <div
-          id={id}
-          class="disc-body"
-          role="region"
-          aria-labelledby={`${id}-b`}
-        >
-          {children}
-        </div>
-      )}
-    </div>
-  );
-}
+/** The disclosure row lives in the design-language module (D-218 L6); it is exported here too for older imports. */
+export { Disclosure } from "./language.js";
 
 export { StatusMark };

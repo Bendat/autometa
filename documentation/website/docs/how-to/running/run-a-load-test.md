@@ -237,7 +237,7 @@ Each level's figures measure something different, and the report says which besi
 
 Percentiles do not add up. A scenario's p95 is the p95 of its own iterations, not the sum of its steps' p95s.
 
-The chart under a scenario shows how long each iteration took, faster on the left. Its time scale grows: each bar spans more time than the one before. Lines mark p50, p95, p99 and the threshold's bound, if there is one. Hover a bar, or reach the chart with Tab and move with the arrow keys, Home and End, to read it: `95–121 ms · 76 iterations (13%)`. A step's **Show distribution** draws the same chart for that step, on the same scale. The load keeps counts per time range, not each iteration, so a bar cannot filter the list.
+The chart under a scenario shows how long each iteration took, faster on the left. Its time scale grows: each bar spans more time than the one before. Lines mark p50, p95, p99 and the threshold's bound, if there is one. Hover a bar, or reach the chart with Tab and move with the arrow keys, Home and End, to read it: `95–121 ms · 76 iterations (13%)`. A step's **Distribution** row opens the same chart for that step, on the same scale. The load keeps counts per time range, not each iteration, so a bar cannot filter the list.
 
 A step's bar also says what its iterations spent their time on, on average: `1.32–1.67 s · 11 iterations (11%) · getOrder 200 ms · outside requests 1.27 s`. Under a step's chart, and under any step that failed or is flagged, two bars on one time scale compare the slowest iterations with the typical ones:
 
