@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 import type { Envelope } from "@cucumber/messages";
 import type { LoadSummaryRecord } from "@autometa/messages";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { fixtureEnvelopes } from "./__tests__/helpers.js";
 import {
@@ -19,7 +19,7 @@ import {
 } from "./__tests__/load-summary.js";
 import { ALONE, UNDER, cafeWithPeriods, periodOf } from "./__tests__/load-periods.js";
 import { cafeOverTime, cafeSeries, FIELDS } from "./__tests__/load-series.js";
-import { openReport } from "./__tests__/open.js";
+import { manualScheduler, openReport } from "./__tests__/open.js";
 import { verdictOf } from "./app/load-summary.js";
 import type { ReportDocument } from "./__tests__/open.js";
 import { gateOf } from "./app/load-summary.js";
@@ -40,13 +40,16 @@ afterAll(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
+// The page's timers and animation frames run when a test says so (`manualScheduler`): a fixed wait after a click was a
+// race a busy CI runner lost. Each report opened gets its own; `tick` runs what the latest has scheduled.
+let scheduler = manualScheduler();
+const scheduled = (): ReturnType<typeof manualScheduler> => (scheduler = manualScheduler());
 const open = (
   record: LoadSummaryRecord = cafeLoad(),
   hash = "#/x/load"
 ): Promise<ReportDocument> =>
-  openReport(dir, "load", hash, loadOnlyEnvelopes(record));
-const tick = (): Promise<void> =>
-  new Promise((resolve) => setTimeout(resolve, 80));
+  openReport(dir, "load", hash, loadOnlyEnvelopes(record), {}, scheduled());
+const tick = (): Promise<void> => scheduler.flush();
 const text = (document: ReportDocument): string =>
   document.getElementById("app")?.textContent ?? "";
 const headerTabs = (document: ReportDocument): string[] =>
@@ -130,7 +133,7 @@ const threeFailed = (): LoadSummaryRecord =>
 describe("the Load tab", () => {
   it("is offered when the run carries a load summary, and not otherwise", async () => {
     expect(headerTabs(await open())).toContain("Load");
-    const functional = await openReport(dir, "cafe-run", "#/");
+    const functional = await openReport(dir, "cafe-run", "#/", undefined, {}, scheduled());
     expect(headerTabs(functional)).not.toContain("Load");
   });
 
@@ -159,7 +162,7 @@ describe("the Load tab", () => {
       ...envelopes.slice(0, finished),
       attachment,
       ...envelopes.slice(finished),
-    ]);
+    ], {}, scheduled());
     const line = all(document, ".load-line");
     expect(line).toHaveLength(1);
     expect(line[0]?.textContent).toContain(
@@ -726,7 +729,7 @@ describe("two scenarios of one name, and the group or module picker (D-217)", ()
   });
 
   it("narrows the list to a group or module, and lifts it with Any", async () => {
-    const document = await openReport(dir, "load-groups", "#/x/load", loadOnlyEnvelopes(twins()), { project: PROJECT });
+    const document = await openReport(dir, "load-groups", "#/x/load", loadOnlyEnvelopes(twins()), { project: PROJECT }, scheduled());
     await press(document, /^Scenarios/);
     await press(document, /^All · /);
     expect(rows(document)).toHaveLength(3);
@@ -793,22 +796,17 @@ describe("one disclosure idiom (D-218 L6)", () => {
     expect(titles).toEqual(["Operations", "Distribution"]);
     expect(step.querySelector(".seg")).toBeNull();
     must(step.querySelector<HTMLElement>(".ld-step-disc > .disc-btn")).click();
-    // Wait for what the click draws, not a fixed delay: a busy CI runner took longer than one.
-    const settled = { timeout: 5000, interval: 25 };
-    const seg = await vi.waitFor(() => {
-      const buttons = [...step.querySelectorAll<HTMLElement>(".seg button")];
-      expect(buttons.map((button) => [button.textContent, button.getAttribute("aria-pressed")])).toEqual([
-        ["Rows", "true"],
-        ["Table", "false"],
-      ]);
-      return buttons;
-    }, settled);
+    await tick();
+    const seg = [...step.querySelectorAll<HTMLElement>(".seg button")];
+    expect(seg.map((button) => [button.textContent, button.getAttribute("aria-pressed")])).toEqual([
+      ["Rows", "true"],
+      ["Table", "false"],
+    ]);
     expect(step.querySelectorAll(".ld-op")).toHaveLength(3);
     must(seg[1]).click();
-    await vi.waitFor(() => {
-      expect(step.querySelector(".ld-op")).toBeNull();
-      expect(step.querySelector("table")?.textContent).toContain("printReceipt");
-    }, settled);
+    await tick();
+    expect(step.querySelector(".ld-op")).toBeNull();
+    expect(step.querySelector("table")?.textContent).toContain("printReceipt");
   });
 });
 

@@ -9,7 +9,7 @@ import type { LoadExemplar, LoadSummaryRecord, LoadThresholdOutcome } from "@aut
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { cafeLoad, loadOnlyEnvelopes } from "./__tests__/load-summary.js";
-import { openReport } from "./__tests__/open.js";
+import { manualScheduler, openReport } from "./__tests__/open.js";
 import type { ReportDocument } from "./__tests__/open.js";
 
 let dir: string;
@@ -95,10 +95,15 @@ const bound = (more: Partial<LoadThresholdOutcome>): LoadThresholdOutcome => ({
 const load = (more: Partial<LoadSummaryRecord> = {}): LoadSummaryRecord =>
   cafeLoad({ errors: { [GROUP]: 2 }, exemplars: kept, thresholds: [bound({})], ...more });
 
-const open = (record: LoadSummaryRecord): Promise<ReportDocument> =>
-  openReport(dir, "load", "#/x/load", loadOnlyEnvelopes(record));
+// The page's timers and animation frames run when a test says so (`manualScheduler`): a fixed wait after a click was a
+// race a busy CI runner lost. Each report opened gets its own; `tick` runs what the latest has scheduled.
+let scheduler = manualScheduler();
+const open = (record: LoadSummaryRecord): Promise<ReportDocument> => {
+  scheduler = manualScheduler();
+  return openReport(dir, "load", "#/x/load", loadOnlyEnvelopes(record), {}, scheduler);
+};
 
-const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 80));
+const tick = (): Promise<void> => scheduler.flush();
 const all = (document: ReportDocument, selector: string): HTMLElement[] =>
   [...document.querySelectorAll(selector)] as unknown as HTMLElement[];
 const section = (document: ReportDocument, name: string): HTMLElement | undefined =>
