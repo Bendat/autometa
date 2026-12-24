@@ -56,7 +56,7 @@ When("I use a flaky till", ({ ensure }) => {
 });
 // Worker 2 of a load is slow: a load over two workers has one fast half and one slow half.
 When("I read the menu, slowly in worker 2", async ({ http, ensure }) => {
-  if (process.env.AUTOMETA_WORKER === "2") await new Promise((resolve) => setTimeout(resolve, 400));
+  if (process.env.AUTOMETA_WORKER === "2") await new Promise((resolve) => setTimeout(resolve, 1200));
   ensure((await http.route("menu").get()).status).toBe(200);
 });
 let served = 0;
@@ -449,10 +449,11 @@ export default defineConfig({
     expect(record.workers).toBe(2);
     const latency = LatencyHistogram.fromCounts(record.scenarios[0]?.latency ?? { count: 0, sum: 0, counts: [] });
     expect(latency.count).toBe(20);
-    // Ten fast iterations in worker 1, ten of 400 ms or more in worker 2. Averaging the workers' p50s would give 200 ms
-    // or more; the merged p50 is a fast one, and the merged p95 a slow one.
-    expect(latency.percentile(50)).toBeLessThan(150);
-    expect(latency.percentile(95)).toBeGreaterThanOrEqual(396);
+    // Ten fast iterations in worker 1, ten of 1.2 s or more in worker 2. Averaging the workers' p50s would put the p50
+    // at 600 ms or more, about half the p95; the merged p50 is a fast one, at most a third of it. Said as a ratio, and
+    // with a long delay, so a busy machine's slower fast iterations do not decide it.
+    expect(latency.percentile(95)).toBeGreaterThanOrEqual(1188);
+    expect(latency.percentile(95) as number).toBeGreaterThanOrEqual(3 * (latency.percentile(50) as number));
     // The step's parts, bar by bar (D-216, D-217), add up to its time to the 0.01 ms the record keeps.
     const step = record.steps[0];
     const bars = step?.parts?.bars ?? [];
@@ -463,8 +464,8 @@ export default defineConfig({
     expect(partsMs).toBeLessThan((step?.totalMs ?? 0) * 1.01 + rounding);
     // The slow worker's iterations are slow outside requests: the sleep, worked out exactly in the slow band.
     const tail = step?.bands?.find((band) => band.band === "past-p95");
-    expect(tail?.outsideMs).toBeGreaterThanOrEqual(390);
-    expect(tail?.meanMs).toBeGreaterThanOrEqual(396);
+    expect(tail?.outsideMs).toBeGreaterThanOrEqual(1180);
+    expect(tail?.meanMs).toBeGreaterThanOrEqual(1188);
     // Half the iterations are fast and half slow, so p40 to p60 straddles both: its mean lies between.
     const typical = step?.bands?.find((band) => band.band === "p40-p60");
     expect(typical?.meanMs).toBeLessThan(tail?.meanMs ?? 0);
