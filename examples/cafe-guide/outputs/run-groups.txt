@@ -1,7 +1,5 @@
-Feature: Loyalty cards
-  ✓ Scenario: A customer's card shows her stamps (5 ms)
 Feature: Orders for a customer
   ✓ Scenario: A customer orders two lattes (5 ms)
 Feature: Takeaway orders
   ✓ Scenario: A takeaway cup names the customer and the drink (5 ms)
-Environment: default | Total: 3 | Passed: 3 | Duration: 300 ms
+Environment: default | Total: 2 | Passed: 2 | Duration: 300 ms

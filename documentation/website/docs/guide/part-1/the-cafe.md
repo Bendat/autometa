@@ -79,8 +79,9 @@ cafe/
 │   │       ├── node.ts
 │   │       └── orders.steps.ts
 │   ├── lib/
-│   │   └── loyalty/
-│   │       └── loyalty-cards.ts
+│   │   ├── loyalty/
+│   │   │   └── loyalty-cards.ts
+│   │   └── tab.ts
 │   ├── steps/
 │   │   ├── hooks.steps.ts
 │   │   ├── matching.steps.ts
@@ -88,7 +89,8 @@ cafe/
 │   │   ├── opening.steps.ts
 │   │   ├── ordering.steps.ts
 │   │   ├── payment.steps.ts
-│   │   └── tab.steps.ts
+│   │   ├── tab.steps.ts
+│   │   └── vouchers.steps.ts
 │   ├── features.spec.ts
 │   ├── menu.ts
 │   └── suite.ts
@@ -106,7 +108,7 @@ cafe/
 └── vitest.config.ts
 ```
 
-You do not write all of it at once. Each chapter adds files, or adds to files, and never rewrites what an earlier chapter wrote. Chapter 2 adds the first feature, its step and the config. Chapter 14 adds the files of the other hosts, and chapter 16 the CI workflow.
+You do not write all of it at once. Each chapter adds files, or adds to files, and never rewrites what an earlier chapter wrote. Chapter 2 adds the first feature, its step and the config. Chapter 16 adds the files of the other hosts, and chapter 17 the CI workflow.
 
 ## Run it
 
@@ -122,7 +124,7 @@ pnpm exec autometa run --standalone
 ```text title="Output" output=run-standalone
 Feature: The board
   ✓ Scenario: The board shows the prices (5 ms)
-  ✓ Scenario: The board carries a special (5 ms)
+  ✓ Scenario: The chalkboard has a special (5 ms)
 Feature: Collecting an order
   ✓ Scenario: A customer collects what they ordered (5 ms)
   ✓ Scenario: Each scenario starts with nothing ordered (5 ms)
@@ -135,6 +137,7 @@ Feature: A slow loyalty service
     attempt 1 failed: expect(received).toHaveStatus(200)
 Feature: The menu matches what the café sells
   ✓ Scenario: Every drink on the menu is one the café sells (5 ms)
+  ✓ Scenario: An order for a drink on the menu is queued (5 ms)
 Feature: The menu
   Scenario Outline: A drink is priced
     ✓ Example: A drink is priced [drink: espresso · price: 3] (5 ms)
@@ -165,33 +168,33 @@ Feature: Payment
 Feature: The published menu
   ✓ Scenario: The café publishes its menu (5 ms)
 Feature: The tab
-  ✓ Scenario: A customer puts an order on the tab (5 ms)
+  ✓ Scenario: A customer puts a drink on the tab (5 ms)
   ✓ Scenario: Each scenario starts with an empty tab (5 ms)
 Feature: Vouchers
   ◇ Scenario: Paying with a voucher (quarantined: The café does not accept vouchers: it answers 501, payments-team, since 2026-12-14) (5 ms)
-    attempt 1 failed: ensure(received).toBe(expected)
-    attempt 2 failed: ensure(received).toBe(expected)
+    attempt 1 failed: expect(received).toHaveStatus(201)
+    attempt 2 failed: expect(received).toHaveStatus(201)
     ✓ Before
         starting "Paying with a voucher"
     ✓ When a customer orders a latte and pays with a voucher
         attached POST /orders 501 (text/plain, 389 B)
     ✗ Then the café accepts the order  src/features/vouchers.feature:6
-        EnsureError: ensure(received).toBe(expected)
-        Expected values to be strictly equal
+        EnsureError: expect(received).toHaveStatus(201)
+        Expected response status to be 201
 
-        Expected: 201
+        Expected: '201'
         Received: 501
 
-        src/steps/ordering.steps.ts:16:30
+        src/steps/ordering.steps.ts:16:23
           14 | // #region order-then
           15 | Then("the café accepts the order", ({ state, ensure }) => {
-        > 16 |   ensure(state.order.status).toBe(201);
-             |                              ^
+        > 16 |   ensure(state.order).toHaveStatus(201);
+             |                       ^
           17 | });
         2 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
     ✓ After
         failed: "Paying with a voucher"
-Environment: default | Total: 25 | Passed: 23 | Held: 1 | Pending: 1 | Duration: 300 ms
+Environment: default | Total: 26 | Passed: 24 | Held: 1 | Pending: 1 | Duration: 300 ms
 quarantined: 1 held, 0 passing
   ◇ Vouchers › Paying with a voucher (The café does not accept vouchers: it answers 501; payments-team, since 2026-12-14)
 ```

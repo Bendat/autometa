@@ -9,9 +9,9 @@ Feature: The board
   # #endregion
 
   # #region menu-doc-string
-  Scenario: The board carries a special
-    Then the board's special is on the menu:
-      """json
-      { "special": "cortado" }
+  Scenario: The chalkboard has a special
+    Then the chalkboard names one drink we sell:
+      """
+      Today's special: a cortado and a biscuit
       """
   # #endregion

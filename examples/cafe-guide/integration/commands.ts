@@ -48,6 +48,9 @@ const COUNTER = ["src/features/orders/counter", "src/glue/orders/counter"];
 /** What the project does not have yet in chapter 10: the Before hooks' scenarios, the flaky scenario and the counter. */
 export const AFTER_GROUPS: readonly string[] = [...COUNTER, "src/features/orders/customers.feature", "src/features/loyalty/waking.feature"];
 
+/** What it does not have either while it has the orders group only. */
+export const AFTER_TAKEAWAY: readonly string[] = [...AFTER_GROUPS, "src/features/loyalty", "src/glue/loyalty"];
+
 export const COMMANDS: readonly GuideCommand[] = [
   // Quick start and chapter 2: one feature, one step.
   { id: "run-opening", chapter: 2, starter: true, shown: "pnpm exec autometa run --standalone src/features/opening.feature", args: ["run", "--standalone", "src/features/opening.feature"], exitCode: 0 },
@@ -98,21 +101,21 @@ export const COMMANDS: readonly GuideCommand[] = [
   },
   {
     id: "run-published-menu",
-    chapter: 6,
+    chapter: 7,
     shown: "pnpm exec autometa run --standalone src/features/published-menu.feature",
     args: ["run", "--standalone", "src/features/published-menu.feature"],
     exitCode: 0,
   },
   {
     id: "run-matching",
-    chapter: 7,
+    chapter: 9,
     shown: "pnpm exec autometa run --standalone src/features/matching.feature",
     args: ["run", "--standalone", "src/features/matching.feature"],
     exitCode: 0,
   },
   {
     id: "run-five-drinks",
-    chapter: 7,
+    chapter: 9,
     without: ["src/steps/hooks.steps.ts"],
     withoutRetries: true,
     shown: "pnpm exec autometa run --standalone src/features/five-drinks.feature",
@@ -131,7 +134,7 @@ export const COMMANDS: readonly GuideCommand[] = [
   {
     id: "run-unset-slot",
     // The message names every step that writes the slot, and chapter 8's reader has no groups.
-    without: ["src/steps/hooks.steps.ts", "src/glue", "src/features/orders", "src/features/loyalty"],
+    without: ["src/steps/hooks.steps.ts", "src/steps/vouchers.steps.ts", "src/glue", "src/features/orders", "src/features/loyalty", "src/features/vouchers.feature"],
     withoutRetries: true,
     chapter: 8,
     shown: "pnpm exec autometa run --standalone src/features/collect-first.feature",
@@ -141,23 +144,32 @@ export const COMMANDS: readonly GuideCommand[] = [
   },
   {
     id: "run-tabs",
-    chapter: 9,
+    chapter: 6,
     shown: "pnpm exec autometa run --standalone src/features/tabs.feature",
     args: ["run", "--standalone", "src/features/tabs.feature"],
     exitCode: 0,
   },
-  { id: "list-groups", chapter: 10, without: AFTER_GROUPS, shown: "pnpm exec autometa list --groups --modules", args: ["list", "--groups", "--modules"], exitCode: 0 },
+  { id: "list-groups", chapter: 10, without: AFTER_TAKEAWAY, shown: "pnpm exec autometa list --groups --modules", args: ["list", "--groups", "--modules"], exitCode: 0 },
   {
     id: "run-groups",
     chapter: 10,
+    without: AFTER_TAKEAWAY,
+    shown: "pnpm exec autometa run --standalone -g orders",
+    args: ["run", "--standalone", "-g", "orders"],
+    exitCode: 0,
+  },
+  { id: "list-loyalty", chapter: 11, without: AFTER_GROUPS, shown: "pnpm exec autometa list --groups --modules", args: ["list", "--groups", "--modules"], exitCode: 0 },
+  {
+    id: "run-loyalty",
+    chapter: 11,
     without: AFTER_GROUPS,
-    shown: "pnpm exec autometa run --standalone -g orders -g loyalty",
-    args: ["run", "--standalone", "-g", "orders", "-g", "loyalty"],
+    shown: "pnpm exec autometa run --standalone -g loyalty",
+    args: ["run", "--standalone", "-g", "loyalty"],
     exitCode: 0,
   },
   {
     id: "run-regular-bill",
-    chapter: 11,
+    chapter: 12,
     withoutRetries: true,
     shown: "pnpm exec autometa run --standalone src/features/orders/regular-bill.feature",
     args: ["run", "--standalone", "src/features/orders/regular-bill.feature"],
@@ -166,7 +178,7 @@ export const COMMANDS: readonly GuideCommand[] = [
   },
   {
     id: "run-tags",
-    chapter: 11,
+    chapter: 12,
     without: COUNTER,
     shown: 'pnpm exec autometa run --standalone -g orders --tags "@regular"',
     args: ["run", "--standalone", "-g", "orders", "--tags", "@regular"],
@@ -174,7 +186,7 @@ export const COMMANDS: readonly GuideCommand[] = [
   },
   {
     id: "run-skip",
-    chapter: 11,
+    chapter: 12,
     shown: "pnpm exec autometa run --standalone src/features/terrace-winter.feature",
     args: ["run", "--standalone", "src/features/terrace-winter.feature"],
     exitCode: 0,
@@ -182,26 +194,26 @@ export const COMMANDS: readonly GuideCommand[] = [
   },
   {
     id: "run-counter",
-    chapter: 12,
+    chapter: 13,
     shown: "pnpm exec autometa run --standalone src/features/orders/counter/counter.feature",
     args: ["run", "--standalone", "src/features/orders/counter/counter.feature"],
     exitCode: 0,
   },
   {
     id: "run-wrong-name",
-    chapter: 12,
+    chapter: 13,
     withoutRetries: true,
     shown: "pnpm exec autometa run --standalone src/features/orders/counter/wrong-name.feature",
     args: ["run", "--standalone", "src/features/orders/counter/wrong-name.feature"],
     exitCode: 1,
     drafts: { "src/features/orders/counter/wrong-name.feature": "wrong-name.feature" },
   },
-  { id: "verify", chapter: 13, shown: "pnpm exec autometa verify", args: ["verify"], exitCode: 0 },
-  { id: "steps", chapter: 13, shown: "pnpm exec autometa steps", args: ["steps"], exitCode: 0 },
-  { id: "env-check", chapter: 13, shown: "pnpm exec autometa env check", args: ["env", "check"], exitCode: 0 },
+  { id: "verify", chapter: 14, shown: "pnpm exec autometa verify", args: ["verify"], exitCode: 0 },
+  { id: "steps", chapter: 14, shown: "pnpm exec autometa steps", args: ["steps"], exitCode: 0 },
+  { id: "env-check", chapter: 14, shown: "pnpm exec autometa env check", args: ["env", "check"], exitCode: 0 },
   {
     id: "verify-out-of-scope",
-    chapter: 13,
+    chapter: 14,
     shown: "pnpm exec autometa verify",
     args: ["verify"],
     exitCode: 4,
@@ -209,7 +221,7 @@ export const COMMANDS: readonly GuideCommand[] = [
   },
   {
     id: "preflight-strict",
-    chapter: 13,
+    chapter: 14,
     shown: "pnpm exec autometa run --standalone --strict src/features/orders/phone.feature",
     args: ["run", "--standalone", "--strict", "src/features/orders/phone.feature"],
     exitCode: 4,
@@ -217,7 +229,7 @@ export const COMMANDS: readonly GuideCommand[] = [
   },
   {
     id: "env-check-no-key",
-    chapter: 13,
+    chapter: 14,
     shown: "pnpm exec autometa env check",
     args: ["env", "check"],
     exitCode: 7,
@@ -227,17 +239,17 @@ export const COMMANDS: readonly GuideCommand[] = [
   // Chapter 14: the same suite on the four hosts. The totals are what each one counts.
   {
     id: "run-workers",
-    chapter: 14,
+    chapter: 16,
     shown: "pnpm exec autometa run --standalone --workers 4",
     args: ["run", "--standalone", "--workers", "4"],
     exitCode: 0,
     keep: /^Environment:/u,
   },
-  { id: "host-vitest", chapter: 14, tool: "vitest", shown: "pnpm exec vitest run", args: ["run"], exitCode: 0, keep: /^\s+(?:Test Files|Tests)\s/u },
-  { id: "host-jest", chapter: 14, tool: "jest", shown: "pnpm exec jest", args: ["--no-cache"], exitCode: 0, keep: /^(?:Test Suites|Tests):/u },
+  { id: "host-vitest", chapter: 16, tool: "vitest", shown: "pnpm exec vitest run", args: ["run"], exitCode: 0, keep: /^\s+(?:Test Files|Tests)\s/u },
+  { id: "host-jest", chapter: 16, tool: "jest", shown: "pnpm exec jest", args: ["--no-cache"], exitCode: 0, keep: /^(?:Test Suites|Tests):/u },
   {
     id: "host-playwright",
-    chapter: 14,
+    chapter: 16,
     tool: "playwright",
     shown: "node --import @autometa/playwright-loader/register ./node_modules/@playwright/test/cli.js test",
     args: ["test"],
@@ -274,14 +286,14 @@ export const COMMANDS: readonly GuideCommand[] = [
     exitCode: 1,
     drafts: { "autometa.quarantine.json": "stale.quarantine.json" },
   },
-  { id: "run-ci-profile", chapter: 16, keep: /^(?:Environment:|quarantined:|\s+◇ Vouchers)/u, shown: "pnpm exec autometa run --standalone -e ci", args: ["run", "--standalone", "-e", "ci"], exitCode: 0 },
-  { id: "list-shards", chapter: 16, shown: "pnpm exec autometa list --format github-matrix --shards 2", args: ["list", "--format", "github-matrix", "--shards", "2"], exitCode: 0 },
+  { id: "run-ci-profile", chapter: 17, keep: /^(?:Environment:|quarantined:|\s+◇ Vouchers)/u, shown: "pnpm exec autometa run --standalone -e ci", args: ["run", "--standalone", "-e", "ci"], exitCode: 0 },
+  { id: "list-shards", chapter: 17, shown: "pnpm exec autometa list --format github-matrix --shards 2", args: ["list", "--format", "github-matrix", "--shards", "2"], exitCode: 0 },
 ];
 
 /** Run before the commands that read a run's Messages file. */
 export const RUN_MESSAGES: GuideCommand = {
   id: "run-messages",
-  chapter: 17,
+  chapter: 18,
   keep: /^(?:Environment:|quarantined:|\s+◇ Vouchers)/u,
   shown: "pnpm exec autometa run --standalone --format messages",
   args: ["run", "--standalone", "--format", "messages"],
@@ -290,7 +302,7 @@ export const RUN_MESSAGES: GuideCommand = {
 
 export const COVERAGE: GuideCommand = {
   id: "coverage",
-  chapter: 17,
+  chapter: 18,
   shown: "pnpm exec autometa coverage openapi --messages reports/run.ndjson",
   args: ["coverage", "openapi", "--messages", "reports/run.ndjson"],
   exitCode: 0,

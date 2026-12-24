@@ -4,7 +4,7 @@ import { After, Before, BeforeAll } from "../suite";
 // Once per worker, before its first scenario: is the café up?
 BeforeAll({ name: "the café answers" }, async ({ http, ensure }) => {
   const health = await http.route("health").get();
-  ensure(health.status).toBe(200);
+  ensure(health).toHaveStatus(200);
 });
 // #endregion
 

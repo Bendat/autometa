@@ -103,7 +103,7 @@ pnpm exec autometa list --format github-matrix --shards 2
 ```
 
 ```text title="Output" output=list-shards
-{"include":[{"name":"shard 1/2","shard":1,"shards":2,"features":9,"scenarios":11,"args":"src/features/board.feature src/features/environment.feature src/features/loyalty/waking.feature src/features/menu.feature src/features/opening.feature src/features/orders/customers.feature src/features/orders/orders.feature src/features/payment.feature src/features/vouchers.feature"},{"name":"shard 2/2","shard":2,"shards":2,"features":8,"scenarios":12,"args":"src/features/collecting.feature src/features/loyalty/loyalty.feature src/features/matching.feature src/features/ordering.feature src/features/orders/counter/counter.feature src/features/orders/takeaway/takeaway.feature src/features/published-menu.feature src/features/tabs.feature"}]}
+{"include":[{"name":"shard 1/2","shard":1,"shards":2,"features":8,"scenarios":11,"args":"src/features/board.feature src/features/loyalty/waking.feature src/features/matching.feature src/features/menu.feature src/features/ordering.feature src/features/orders/takeaway/takeaway.feature src/features/published-menu.feature src/features/tabs.feature"},{"name":"shard 2/2","shard":2,"shards":2,"features":9,"scenarios":13,"args":"src/features/collecting.feature src/features/environment.feature src/features/loyalty/loyalty.feature src/features/opening.feature src/features/orders/counter/counter.feature src/features/orders/customers.feature src/features/orders/orders.feature src/features/payment.feature src/features/vouchers.feature"}]}
 ```
 
 One job writes that line to its outputs, and a second job runs once for each entry, with `args` naming its feature files. Replace the workflow with this one:

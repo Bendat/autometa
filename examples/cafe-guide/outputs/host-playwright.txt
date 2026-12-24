@@ -1,1 +1,1 @@
-Total: 25 | Passed: 23 | Held: 1 | Pending: 1 | Duration: 300 ms
+Total: 26 | Passed: 24 | Held: 1 | Pending: 1 | Duration: 300 ms

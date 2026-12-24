@@ -23,8 +23,8 @@ Scenario: The loyalty service is slow to wake
 ```ts title="src/glue/loyalty/loyalty.steps.ts" file=examples/cafe-guide/src/glue/loyalty/loyalty.steps.ts region=loyalty-flaky
 // The loyalty service is slow to wake: its first answer about Sam is a 503. The step fails, the run tries the scenario again,
 // and it passes. The scenario is reported as flaky, and the run is green.
-Then("the service answered", ({ ensure }) => {
-  ensure.http.last({ method: "GET" }).toHaveStatus(200);
+Then("the service answered", ({ state, ensure }) => {
+  ensure(state.card).toHaveStatus(200);
 });
 ```
 
@@ -48,6 +48,68 @@ Environment: default | Total: 1 | Passed: 1 | Duration: 300 ms
 
 The run is green, and the line still says what happened: the scenario is **flaky**. Each attempt is a whole run of the scenario, with a new world and its own hooks. Retries need a `test.timeout`, which holds each attempt.
 
+<details>
+<summary><code>src/features/loyalty/waking.feature</code>, <code>src/glue/loyalty/loyalty.steps.ts</code> and <code>autometa.config.ts</code> at this point</summary>
+
+```gherkin title="src/features/loyalty/waking.feature" file=examples/cafe-guide/src/features/loyalty/waking.feature
+Feature: A slow loyalty service
+
+  Scenario: The loyalty service is slow to wake
+    When I look up the card of Sam
+    Then the service answered
+    And the card shows 4 stamps for Sam
+```
+
+```ts title="src/glue/loyalty/loyalty.steps.ts" file=examples/cafe-guide/src/glue/loyalty/loyalty.steps.ts
+import { Then, When } from "#groups/loyalty";
+
+When("I look up the card of {word}", async (holder: string, { app, state }) => {
+  state.card = await app.cards.cardOf(holder);
+});
+
+Then("the card shows {int} stamps for {word}", (stamps: number, holder: string, { state, ensure }) => {
+  ensure(state.card).toHaveStatus(200);
+  ensure(state.card.data).toEqual({ holder, stamps });
+});
+
+// The loyalty service is slow to wake: its first answer about Sam is a 503. The step fails, the run tries the scenario again,
+// and it passes. The scenario is reported as flaky, and the run is green.
+Then("the service answered", ({ state, ensure }) => {
+  ensure(state.card).toHaveStatus(200);
+});
+```
+
+```ts title="autometa.config.ts" file=examples/cafe-guide/integration/stages/retries/autometa.config.ts
+import { defineConfig } from "@autometa/autometa/config";
+
+export default defineConfig({
+  default: {
+    roots: {
+      features: ["src/features"],
+      steps: ["src/suite.ts", "src/steps/**/*.ts", "src/glue/**/node.ts", "src/glue/**/*.steps.ts"],
+    },
+    // A scenario that fails is run again, up to twice. One that passes on a retry is reported as flaky.
+    test: { retries: 2, timeout: "30s" },
+    modules: {
+      stepScoping: "scoped",
+      // Each folder of src/features is a group, and each folder inside one is a module: orders, with counter and takeaway,
+      // and loyalty. A feature that sits directly in src/features is the root's.
+      discover: "src/features",
+    },
+    // A customer's name is personal: wherever Autometa writes a request, a response or a failed check, it is hidden.
+    reporting: { mask: { fields: ["**.customer"] } },
+    // The café's OpenAPI document, by the name a client asks for it with (`spec: "cafe"`).
+    openapi: { specs: { cafe: { source: "openapi.json" } } },
+  },
+  // `-e ci` reads `.env.ci` on top of `.env`.
+  environments: {
+    ci: {},
+  },
+});
+```
+
+</details>
+
 ## Repeat it
 
 One retry says the scenario can pass. To find out how often it fails, turn retries off and run it five times:
@@ -70,12 +132,12 @@ Feature: A slow loyalty service
         Expected: '200'
         Received: 503
 
-        src/glue/loyalty/loyalty.steps.ts:17:39
-          15 | // and it passes. The scenario is reported as flaky, and the run is green.
-          16 | Then("the service answered", ({ ensure }) => {
-        > 17 |   ensure.http.last({ method: "GET" }).toHaveStatus(200);
-             |                                       ^
-          18 | });
+        src/glue/loyalty/loyalty.steps.ts:18:22
+          16 | // and it passes. The scenario is reported as flaky, and the run is green.
+          17 | Then("the service answered", ({ state, ensure }) => {
+        > 18 |   ensure(state.card).toHaveStatus(200);
+             |                      ^
+          19 | });
         2 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
     ○ And the card shows 4 stamps for Sam
     ✓ After
@@ -91,13 +153,17 @@ A retry asks "did it pass once?". A repetition asks "does it pass every time?". 
 
 The café does not accept vouchers. It answers 501, and no retry changes that:
 
-```gherkin title="src/features/vouchers.feature" file=examples/cafe-guide/src/features/vouchers.feature region=payment-voucher
-Scenario: Paying with a voucher
-  When a customer orders a latte and pays with a voucher
-  Then the café accepts the order
+```gherkin title="src/features/vouchers.feature" file=examples/cafe-guide/src/features/vouchers.feature
+Feature: Vouchers
+
+  Scenario: Paying with a voucher
+    When a customer orders a latte and pays with a voucher
+    Then the café accepts the order
 ```
 
-```ts title="src/steps/payment.steps.ts" file=examples/cafe-guide/src/steps/payment.steps.ts region=payment-voucher-step
+```ts title="src/steps/vouchers.steps.ts" file=examples/cafe-guide/src/steps/vouchers.steps.ts
+import { type OrderReply, When } from "../suite";
+
 When("a customer orders a {drink} and pays with a voucher", async (name, { http, state }) => {
   state.order = await http.route("orders").data({ drink: name, payment: "voucher" }).returns<OrderReply>().post();
 });
@@ -129,24 +195,24 @@ pnpm exec autometa run --standalone src/features/vouchers.feature
 ```text title="Output" output=run-held
 Feature: Vouchers
   ◇ Scenario: Paying with a voucher (quarantined: The café does not accept vouchers: it answers 501, payments-team, since 2026-12-14) (5 ms)
-    attempt 1 failed: ensure(received).toBe(expected)
-    attempt 2 failed: ensure(received).toBe(expected)
+    attempt 1 failed: expect(received).toHaveStatus(201)
+    attempt 2 failed: expect(received).toHaveStatus(201)
     ✓ Before
         starting "Paying with a voucher"
     ✓ When a customer orders a latte and pays with a voucher
         attached POST /orders 501 (text/plain, 389 B)
     ✗ Then the café accepts the order  src/features/vouchers.feature:6
-        EnsureError: ensure(received).toBe(expected)
-        Expected values to be strictly equal
+        EnsureError: expect(received).toHaveStatus(201)
+        Expected response status to be 201
 
-        Expected: 201
+        Expected: '201'
         Received: 501
 
-        src/steps/ordering.steps.ts:16:30
+        src/steps/ordering.steps.ts:16:23
           14 | // #region order-then
           15 | Then("the café accepts the order", ({ state, ensure }) => {
-        > 16 |   ensure(state.order.status).toBe(201);
-             |                              ^
+        > 16 |   ensure(state.order).toHaveStatus(201);
+             |                       ^
           17 | });
         2 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
     ✓ After
@@ -156,7 +222,7 @@ quarantined: 1 held, 0 passing
   ◇ Vouchers › Paying with a voucher (The café does not accept vouchers: it answers 501; payments-team, since 2026-12-14)
 ```
 
-The scenario ran, failed three times, and was **held**: counted apart from passed and failed, and listed under the summary. Its steps and last error are still printed, so you can see that it fails for the reason you wrote down. The report counts it as Held too. Vitest and Playwright show it as a skipped test, and Jest as a passed one with a warning.
+The scenario ran, failed three times, and was **held**: counted apart from passed and failed, and listed under the summary. Its steps and last error are still printed, so you can see that it fails for the reason you wrote down. The report counts it as Held too. The other hosts, in chapter 16, show it as a skipped test, and Jest as a passed one with a warning.
 
 ## Run it
 
@@ -217,4 +283,4 @@ A flaky scenario that is named as one, a way to measure how flaky it is, and a k
 
 ## Next
 
-[Run in CI](./run-in-ci.md) runs all of this on every pull request.
+[Choose a host](./choose-a-host.md) runs the same suite on Vitest, Jest and Playwright.

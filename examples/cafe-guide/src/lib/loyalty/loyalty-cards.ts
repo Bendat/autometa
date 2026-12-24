@@ -1,5 +1,5 @@
 // #region loyalty-cards
-import type { HTTP } from "@autometa/autometa";
+import type { HTTP, HTTPResponse } from "@autometa/autometa";
 
 /** What the loyalty service answers to `GET /cards/<holder>`. */
 export interface LoyaltyCard {
@@ -11,8 +11,9 @@ export interface LoyaltyCard {
 export class LoyaltyCards {
   constructor(private readonly http: HTTP) {}
 
-  async cardOf(holder: string): Promise<LoyaltyCard> {
-    return (await this.http.route("cards", holder).returns<LoyaltyCard>().get()).data;
+  /** The whole response, so a step sees the status before it reads the card: a 503 is not a card. */
+  cardOf(holder: string): Promise<HTTPResponse<LoyaltyCard>> {
+    return this.http.route("cards", holder).returns<LoyaltyCard>().get();
   }
 }
 // #endregion
