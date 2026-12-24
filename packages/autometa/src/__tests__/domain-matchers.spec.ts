@@ -14,7 +14,7 @@ import { root } from "./domain-matchers/suite";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-const PAGE = readFileSync(join(__dirname, "../../../../documentation/website/docs/how-to/assertions/domain-matchers.md"), "utf8");
+const PAGE = readFileSync(join(__dirname, "../../../../documentation/website/docs/how-to/assertions/domain-matchers.md"), "utf8").replace(/\r\n/g, "\n");
 
 /** Runs a step on the node, the way the executor does, and returns what it threw. */
 const failureOf = async (body: (ensure: any) => unknown): Promise<EnsureError> => {
