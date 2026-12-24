@@ -1,6 +1,7 @@
 import { Command, CommanderError } from "commander";
 
 import { registerCoverageCommand } from "./commands/coverage";
+import { registerTracesCommand } from "./commands/traces";
 import { registerEnvCommand } from "./commands/env";
 import { registerGenerateCommand } from "./commands/generate";
 import { registerListCommand } from "./commands/list";
@@ -33,6 +34,7 @@ function buildProgram(options: { readonly ownsProcess?: boolean }): Command {
   registerEnvCommand(program);
   registerGenerateCommand(program);
   registerCoverageCommand(program);
+  registerTracesCommand(program);
 
   return program;
 }

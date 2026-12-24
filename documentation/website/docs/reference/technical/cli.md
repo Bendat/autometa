@@ -2404,3 +2404,46 @@ Warnings from reading a spec go on stderr. The report files are written whether 
 | A spec that cannot be read ([AM4401](./error-codes.md#am4401) to [AM4409](./error-codes.md#am4409)), a spec name that is not configured ([AM4411](./error-codes.md#am4411)), `@autometa/openapi` not installed ([AM4412](./error-codes.md#am4412)), a stream that cannot be read ([AM4418](./error-codes.md#am4418)), an option that cannot be used ([AM4419](./error-codes.md#am4419)), a missing or invalid config ([AM1001](./error-codes.md#am1001)) | `2` |
 
 A gate is only meaningful on the whole picture: give it the merged streams of every shard, not one shard's.
+
+## `autometa traces fetch`
+
+Fetches your services' spans for a run's traces and writes them into the run's [Messages stream](./messages.md), where [Autometa Report](./report.md) shows them under each request. A walk-through is in [Keep server traces with the report](../../how-to/http-and-apis/keep-server-traces.md).
+
+```bash
+autometa run --standalone --format messages:reports/run.ndjson
+autometa traces fetch [options]
+```
+
+The command needs `@autometa/traces-fetch`, an optional peer of `@autometa/cli` (`pnpm add -D @autometa/traces-fetch`), and a [`tracing.source`](./configuration.md#tracing-keys) in the config. It loads the project, as `verify` does, to learn what to mask; no scenario runs.
+
+### Options
+
+| Option | Description |
+| --- | --- |
+| `--messages <files...>` | The run stream or streams to read and rewrite, relative to the folder you run from. Default `reports/run.ndjson`. |
+| `--scope <which>` | `failed` (the default) takes the attempts that failed; `all` takes every attempt. |
+| `--wait <duration>` | How long to wait for the backend to have the traces, such as `500ms`, `60s` or `2m`. Default `60s`, for the whole command. |
+| `--max-traces <number>` | The most traces to fetch. Default `20`: failed attempts first, then the slowest. |
+| `--max-spans <number>` | The most spans kept of one trace. Default `200`. |
+| `--logs` | Also keep warning and error log lines, when the source has them. `tracing.logs` turns it on in the config. |
+| `-c, --config <path>` | The config file, as for `run`. |
+| `-e, --environment <name>` | The profile, as for `run`. |
+
+### Output
+
+One line, and a second when the cap left traces out:
+
+```text
+Traces: 3 found, 1 not found.
+2 more traces not fetched (cap 20).
+```
+
+With nothing to fetch, the line says why. Config warnings go on stderr. Each file is replaced in one step, so an interrupted fetch leaves it as it was.
+
+### Exit codes and errors
+
+| Result | Exit code |
+| --- | --- |
+| Done, whether or not every trace was found | `0` |
+| The source refused the request ([AM4606](./error-codes.md#am4606), no file changed), or every trace asked for failed | `1` |
+| No `tracing.source` ([AM4603](./error-codes.md#am4603)), `@autometa/traces-fetch` not installed ([AM4604](./error-codes.md#am4604)), a stream that cannot be read ([AM4605](./error-codes.md#am4605)), a source that cannot be loaded ([AM4607](./error-codes.md#am4607)), an option that cannot be used ([AM4608](./error-codes.md#am4608)), a missing or invalid config | `2` |

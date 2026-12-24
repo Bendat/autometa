@@ -66,6 +66,9 @@ export default defineConfig({
       baggage?: boolean;
       link?: string;
       export?: boolean | { endpoint?: string; headers?: Record<string, string> };
+      source?: { otlp: { url: string; headers?: Record<string, string> } } | { use: string; options?: unknown };
+      attributes?: string[];
+      logs?: boolean;
     };
     // OpenAPI specs to generate typed code from (`autometa generate openapi`)
     openapi?: {
@@ -208,6 +211,14 @@ are added, and the first name that is not blank wins:
 | `tracing.export` | Sends the run's own spans (scenarios, steps, hooks and requests) to your tracing backend over OTLP/HTTP as the run goes on. `true` takes the `OTEL_EXPORTER_OTLP_*` variables, else `http://localhost:4318`. Defaults to `false`. A backend that cannot be reached is one warning, [`AM4601`](./error-codes.md#am4601), and never fails the run. Example: `tracing: { export: true }`. |
 | `tracing.export.endpoint` | The full URL spans are posted to, before the variables. Unset by default. Example: `tracing: { export: { endpoint: "http://localhost:4318/v1/traces" } }`. |
 | `tracing.export.headers` | Headers for each export, over the ones `OTEL_EXPORTER_OTLP_HEADERS` names. None by default. Give a credential in the variable: the resolved config is written to the project's cache folder, and a name that reads as a credential's gets a warning, [`AM4602`](./error-codes.md#am4602). Example: `tracing: { export: { headers: { "x-team": "orders" } } }`. |
+| `tracing.source` | Where [`autometa traces fetch`](./cli.md#autometa-traces-fetch) reads your services' traces from. A run does not read it. Unset by default. See [Keep server traces with the report](../../how-to/http-and-apis/keep-server-traces.md). Example: `tracing: { source: { otlp: { url: "http://localhost:16686/api/v3/traces/{traceId}" } } }`. |
+| `tracing.source.otlp` | The built-in source: a backend that answers a `GET` of one trace in OTLP JSON. |
+| `tracing.source.otlp.url` | The address of one trace in OTLP JSON: an `http` or `https` URL holding `{traceId}`. |
+| `tracing.source.otlp.headers` | Headers for each request to it. None by default. They are written to the project's cache folder with the rest of the config, so give a credential that can only read. |
+| `tracing.source.use` | Instead of `otlp`: a package, or a file of the project, whose default export builds a [trace source](../../how-to/http-and-apis/keep-server-traces.md#5-read-from-another-backend). Example: `tracing: { source: { use: "./traces/backend.ts" } }`. |
+| `tracing.source.options` | Passed to that export. None by default. |
+| `tracing.attributes` | Span attribute names the fetch keeps beside its [built-in ones](../../how-to/http-and-apis/keep-server-traces.md#what-is-kept). None by default. Example: `tracing: { attributes: ["app.tenant.tier"] }`. |
+| `tracing.logs` | Whether the fetch also keeps warning and error log lines, when the source has them. Defaults to `false`. Example: `tracing: { logs: true }`. |
 
 An environment's `tracing` changes the keys it names and keeps the default's others:
 

@@ -61,6 +61,7 @@ export type {
   TracingConfig,
   TracingExportInput,
   TracingInput,
+  TracingSourceInput,
   EnvConfig,
   OpenApiConfig,
   OpenApiSpecConfig,

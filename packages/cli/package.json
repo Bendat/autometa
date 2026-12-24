@@ -72,6 +72,7 @@
     "@autometa/runner": "workspace:*",
     "@autometa/scopes": "workspace:*",
     "@autometa/test-builder": "workspace:*",
+    "@autometa/traces-fetch": "workspace:*",
     "@types/node": "^18.11.18",
     "@types/picomatch": "^4.0.3",
     "@types/source-map-support": "^0.5.10",
@@ -90,10 +91,14 @@
     "vitest": "4.1.12"
   },
   "peerDependencies": {
-    "@autometa/openapi": "workspace:^"
+    "@autometa/openapi": "workspace:^",
+    "@autometa/traces-fetch": "workspace:^"
   },
   "peerDependenciesMeta": {
     "@autometa/openapi": {
+      "optional": true
+    },
+    "@autometa/traces-fetch": {
       "optional": true
     }
   }

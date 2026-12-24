@@ -50,6 +50,15 @@ export const FEATURE_FAILURE_MEDIA_TYPE = "application/vnd.autometa.feature-fail
  */
 export const RUN_MEDIA_TYPE = "application/vnd.autometa.run+json";
 
+/**
+ * The server's spans of one trace, fetched from a tracing backend after the run and attached to the attempt whose
+ * requests started it. Written by `autometa traces fetch` (`@autometa/traces-fetch`).
+ */
+export const TRACE_MEDIA_TYPE = "application/vnd.autometa.trace+json";
+
+/** What one `autometa traces fetch` found, attached to the test run. */
+export const TRACE_SUMMARY_MEDIA_TYPE = "application/vnd.autometa.trace-summary+json";
+
 export const AUTOMETA_MEDIA_TYPES = [
   ACTIVITY_MEDIA_TYPE,
   ASSERTION_MEDIA_TYPE,
@@ -57,6 +66,8 @@ export const AUTOMETA_MEDIA_TYPES = [
   HTTP_EXCHANGE_MEDIA_TYPE,
   RUN_MEDIA_TYPE,
   SCENARIO_OUTCOME_MEDIA_TYPE,
+  TRACE_MEDIA_TYPE,
+  TRACE_SUMMARY_MEDIA_TYPE,
 ] as const;
 
 export type AutometaMediaType = (typeof AUTOMETA_MEDIA_TYPES)[number];
@@ -272,6 +283,70 @@ export interface RunRecord {
   readonly traceLink?: string;
 }
 
+/**
+ * What became of one trace: its spans were all there (`found`), some were when the wait ended (`partial`), none were
+ * (`not-found`), it was never asked for because it was not sampled (`not-sampled`), or the backend failed (`error`).
+ */
+export type TraceOutcome = "found" | "partial" | "not-found" | "not-sampled" | "error";
+
+/** One span a server recorded, as a fetch keeps it: allow-listed attributes, masked and capped. */
+export interface TraceRecordSpan {
+  /** 16 hex digits. */
+  readonly spanId: string;
+  /** 16 hex digits. Absent for a root. */
+  readonly parentSpanId?: string;
+  readonly name: string;
+  readonly service?: string;
+  readonly kind?: "server" | "client" | "internal" | "producer" | "consumer";
+  /** Milliseconds since the epoch, by the server's clock. */
+  readonly startMs: number;
+  readonly durationMs: number;
+  readonly status: "unset" | "ok" | "error";
+  readonly statusMessage?: string;
+  readonly attributes: Readonly<Record<string, string | number | boolean>>;
+}
+
+/** One log line of a trace. Fetched only when asked for. */
+export interface TraceRecordLog {
+  readonly timeMs: number;
+  readonly severity?: string;
+  readonly message: string;
+  readonly service?: string;
+  readonly spanId?: string;
+}
+
+/** `application/vnd.autometa.trace+json`, version 1. */
+export interface TraceRecord {
+  readonly version: 1;
+  /** 32 hex digits: the id the attempt's requests carried. */
+  readonly traceId: string;
+  /** The name of the source the spans came from, such as `otlp`. */
+  readonly source: string;
+  /** When they were fetched, as ISO 8601. */
+  readonly fetchedAt: string;
+  readonly status: TraceOutcome;
+  /** For a person: why a trace has no spans, or what failed. */
+  readonly note?: string;
+  readonly spans: readonly TraceRecordSpan[];
+  readonly logs?: readonly TraceRecordLog[];
+  /** What the caps cut. Absent when nothing was. */
+  readonly omitted?: { readonly spans: number; readonly logs: number };
+}
+
+/** `application/vnd.autometa.trace-summary+json`, version 1: the counts of the traces a stream now holds. */
+export interface TraceSummaryRecord {
+  readonly version: 1;
+  readonly found: number;
+  readonly partial: number;
+  readonly notFound: number;
+  readonly notSampled: number;
+  readonly errors: number;
+  /** Traces the cap left unfetched. */
+  readonly capped: number;
+  /** Their ids. */
+  readonly cappedTraceIds?: readonly string[];
+}
+
 /** The body and media type of an attachment that carries one of Autometa's records. */
 export interface RecordAttachment {
   readonly mediaType: AutometaMediaType;
@@ -300,6 +375,14 @@ export function featureFailureAttachment(record: FeatureFailureRecord): RecordAt
 
 export function runAttachment(record: RunRecord): RecordAttachment {
   return { mediaType: RUN_MEDIA_TYPE, body: JSON.stringify(record) };
+}
+
+export function traceAttachment(record: TraceRecord): RecordAttachment {
+  return { mediaType: TRACE_MEDIA_TYPE, body: JSON.stringify(record) };
+}
+
+export function traceSummaryAttachment(record: TraceSummaryRecord): RecordAttachment {
+  return { mediaType: TRACE_SUMMARY_MEDIA_TYPE, body: JSON.stringify(record) };
 }
 
 /**

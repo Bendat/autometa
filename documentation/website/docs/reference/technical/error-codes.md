@@ -352,6 +352,12 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM4510`](#am4510) | error | `@autometa/http` | emitted |
 | [`AM4601`](#am4601) | warning | `@autometa/tracing` | emitted |
 | [`AM4602`](#am4602) | warning | `@autometa/tracing` | emitted |
+| [`AM4603`](#am4603) | error | `@autometa/cli` | emitted |
+| [`AM4604`](#am4604) | error | `@autometa/cli` | emitted |
+| [`AM4605`](#am4605) | error | `@autometa/traces-fetch` | emitted |
+| [`AM4606`](#am4606) | error | `@autometa/traces-fetch` | emitted |
+| [`AM4607`](#am4607) | error | `@autometa/traces-fetch` | emitted |
+| [`AM4608`](#am4608) | error | `@autometa/cli` | emitted |
 | [`AM5001`](#am5001) | error | `@autometa/assertions` | emitted |
 | [`AM5002`](#am5002) | error | `@autometa/assertions` | emitted |
 | [`AM5003`](#am5003) | error | `@autometa/cli` | emitted |
@@ -5701,6 +5707,140 @@ export default defineConfig({
 ```
 
 **Fix.** Remove the header from the config and set it in the variable the run is given: `OTEL_EXPORTER_OTLP_HEADERS="authorization=Basic%20..."`.
+
+### `AM4603` {#am4603}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2.
+
+**Meaning.** `autometa traces fetch` was run with no `tracing.source` in the config, so there is nowhere to read traces from.
+
+**Emitted by.** `@autometa/cli` (`tracesFetch`, `packages/cli/src/commands/traces.ts`).
+
+**Message.**
+
+```text
+AM4603: There is no trace source to fetch from. Set tracing.source in the config, for example { otlp: { url: "http://localhost:16686/api/v3/traces/{traceId}" } }.
+```
+
+**Triggered by.**
+
+```bash
+pnpm exec autometa traces fetch
+```
+
+**Fix.** Set [`tracing.source`](./configuration.md#tracing-keys), under the profile you pass with `-e`.
+
+### `AM4604` {#am4604}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2.
+
+**Meaning.** `autometa traces fetch` needs `@autometa/traces-fetch`, which is not installed. It is an optional peer of the CLI.
+
+**Emitted by.** `@autometa/cli` (`loadTracesFetch`, `packages/cli/src/commands/traces.ts`).
+
+**Message.**
+
+```text
+AM4604: autometa traces fetch needs @autometa/traces-fetch, which is not installed. Add it to the project, for example: pnpm add -D @autometa/traces-fetch
+```
+
+**Triggered by.**
+
+```bash
+pnpm exec autometa traces fetch
+```
+
+**Fix.** `pnpm add -D @autometa/traces-fetch`.
+
+### `AM4605` {#am4605}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2.
+
+**Meaning.** A file given to `traces fetch` is not a run's Cucumber Messages stream: it is missing, has a line that is not JSON, or has no `testRunStarted`. Nothing is fetched or written.
+
+**Emitted by.** `@autometa/traces-fetch` (`readRunStream`, `packages/traces-fetch/src/stream.ts`).
+
+**Message.**
+
+```text
+AM4605: reports/run.ndjson cannot be read as a run's Cucumber Messages stream: there is no such file. Give the file "autometa run --format messages:<file>" wrote.
+```
+
+**Triggered by.**
+
+```bash
+pnpm exec autometa traces fetch --messages reports/missing.ndjson
+```
+
+**Fix.** Write the stream with `autometa run --standalone --format messages:<file>` and name that file.
+
+### `AM4606` {#am4606}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 1.
+
+**Meaning.** The trace source refused the fetch: the built-in one was answered `401` or `403`, or a source of your own threw a `TraceSourceError` marked `fatal`. No stream is changed.
+
+**Emitted by.** `@autometa/traces-fetch` (`fetchTraces`, `packages/traces-fetch/src/fetch.ts`).
+
+**Message.**
+
+```text
+AM4606: The trace source "otlp" refused: the backend answered 401. No stream was changed.
+```
+
+**Triggered by.**
+
+```bash
+pnpm exec autometa traces fetch
+```
+
+**Fix.** Give the source a credential that may read traces, in [`tracing.source.otlp.headers`](./configuration.md#tracing-keys).
+
+### `AM4607` {#am4607}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2.
+
+**Meaning.** The module `tracing.source.use` names cannot be loaded, has no default export that is a function, or what that function returns has no `name` and `fetch`.
+
+**Emitted by.** `@autometa/traces-fetch` (`loadTraceSource`, `packages/traces-fetch/src/source.ts`).
+
+**Message.**
+
+```text
+AM4607: tracing.source.use "./traces/backend.ts" cannot be used: its default export is not a function. It takes a package, or a file of the project, whose default export builds a trace source.
+```
+
+**Triggered by.**
+
+```ts
+export default defineConfig({
+  default: { tracing: { source: { use: "./traces/backend.ts" } } },
+});
+```
+
+**Fix.** Export a function that returns a [trace source](../../how-to/http-and-apis/keep-server-traces.md#5-read-from-another-backend) by default.
+
+### `AM4608` {#am4608}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2.
+
+**Meaning.** An option of `autometa traces fetch` has a value it cannot use.
+
+**Emitted by.** `@autometa/cli` (`tracesFetch`, `packages/cli/src/commands/traces.ts`).
+
+**Message.**
+
+```text
+AM4608: --wait takes a duration such as 500ms, 60s or 2m.
+```
+
+**Triggered by.**
+
+```bash
+pnpm exec autometa traces fetch --wait soon
+```
+
+**Fix.** Give the value the message describes. See [the options](./cli.md#autometa-traces-fetch).
 
 ## AM5xxx: assertions and test quality
 

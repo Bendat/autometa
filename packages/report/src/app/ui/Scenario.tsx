@@ -41,6 +41,8 @@ import {
   Tabbed,
 } from "./Panels.js";
 import { scenarioTraceIds, traceHref } from "../trace.js";
+import { traceViews } from "../spans.js";
+import { ServerSpans } from "./ServerSpans.js";
 import { TraceLink } from "./TraceLink.js";
 
 const copyText = (text: string): void =>
@@ -196,6 +198,26 @@ function StepRow({ step, notRun }: { step: StepRes; notRun: boolean }) {
           : fmtMs(step.durationMs)}
       </span>
     </div>
+  );
+}
+
+/** Server spans of the scenario's traces that no one request can be given. */
+function OtherSpans({ scenario }: { scenario: Scenario }) {
+  const current = run.value;
+  if (!current) {
+    return null;
+  }
+  const others = traceViews(current).others;
+  const lists = scenarioTraceIds(scenario, current.attachments).flatMap((traceId) => {
+    const list = others.get(traceId);
+    return list ? [{ traceId, list }] : [];
+  });
+  return lists.length === 0 ? null : (
+    <Disclosure cls="grp" title="Other server spans" summary={`${lists.reduce((total, { list }) => total + list.rows.length, 0)}`}>
+      {lists.map(({ traceId, list }) => (
+        <ServerSpans key={traceId} list={list} />
+      ))}
+    </Disclosure>
   );
 }
 
@@ -653,6 +675,7 @@ export function ScenarioView({ keyId }: { keyId: string }) {
                   ))}
                 </Group>
               )}
+              <OtherSpans scenario={scenario} />
               {scenario.attachments.length > 0 && (
                 <Disclosure
                   cls="grp"

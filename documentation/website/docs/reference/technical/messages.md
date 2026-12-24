@@ -540,6 +540,8 @@ Autometa's own records are attachments with these media types. Each record is JS
 | `application/vnd.autometa.activity+json` | What a step did: an HTTP call, a database query, a marked block | Reserved |
 | `application/vnd.autometa.assertion+json` | What one assertion checked and whether it held | Yes, by `ensure`, on the step or hook (see [what is recorded](../api/assertions.md#what-is-recorded)) |
 | `application/vnd.autometa.http-exchange+json` | One HTTP exchange: method, status, timing, attempts, the names of what was sent. Owned by `@autometa/http` | Yes, from a client with `ledgerPlugin()` (see [the exchange ledger](../api/http-client.md#the-exchange-ledger)) |
+| `application/vnd.autometa.trace+json` | The server's spans of one trace, on the test case whose requests carried it: allow-listed attributes, masked and capped | By [`autometa traces fetch`](./cli.md#autometa-traces-fetch), after the run |
+| `application/vnd.autometa.trace-summary+json` | How many of the run's traces were found, missed or left out by the cap, on the test run | By `autometa traces fetch` |
 
 ### The run record
 

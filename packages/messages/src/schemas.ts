@@ -4,6 +4,8 @@ import {
   FEATURE_FAILURE_MEDIA_TYPE,
   RUN_MEDIA_TYPE,
   SCENARIO_OUTCOME_MEDIA_TYPE,
+  TRACE_MEDIA_TYPE,
+  TRACE_SUMMARY_MEDIA_TYPE,
 } from "./media-types.js";
 
 /**
@@ -180,6 +182,78 @@ export const RUN_SCHEMA: RecordSchema = {
   },
 };
 
+export const TRACE_SCHEMA: RecordSchema = {
+  $schema: DRAFT,
+  $id: TRACE_MEDIA_TYPE,
+  title: "Autometa trace record, version 1",
+  type: "object",
+  required: ["version", "traceId", "source", "fetchedAt", "status", "spans"],
+  properties: {
+    version: { const: 1 },
+    traceId: { type: "string", pattern: "^[0-9a-f]{32}$" },
+    source: { type: "string" },
+    fetchedAt: { type: "string" },
+    status: { enum: ["found", "partial", "not-found", "not-sampled", "error"] },
+    note: { type: "string" },
+    spans: {
+      type: "array",
+      items: {
+        type: "object",
+        required: ["spanId", "name", "startMs", "durationMs", "status", "attributes"],
+        properties: {
+          spanId: { type: "string" },
+          parentSpanId: { type: "string" },
+          name: { type: "string" },
+          service: { type: "string" },
+          kind: { enum: ["server", "client", "internal", "producer", "consumer"] },
+          startMs: { type: "number" },
+          durationMs: { type: "number", minimum: 0 },
+          status: { enum: ["unset", "ok", "error"] },
+          statusMessage: { type: "string" },
+          attributes: { type: "object" },
+        },
+      },
+    },
+    logs: {
+      type: "array",
+      items: {
+        type: "object",
+        required: ["timeMs", "message"],
+        properties: {
+          timeMs: { type: "number" },
+          severity: { type: "string" },
+          message: { type: "string" },
+          service: { type: "string" },
+          spanId: { type: "string" },
+        },
+      },
+    },
+    omitted: {
+      type: "object",
+      required: ["spans", "logs"],
+      properties: { spans: { type: "integer", minimum: 0 }, logs: { type: "integer", minimum: 0 } },
+    },
+  },
+};
+
+export const TRACE_SUMMARY_SCHEMA: RecordSchema = {
+  $schema: DRAFT,
+  $id: TRACE_SUMMARY_MEDIA_TYPE,
+  title: "Autometa trace summary record, version 1",
+  type: "object",
+  required: ["version", "found", "partial", "notFound", "notSampled", "errors", "capped"],
+  properties: {
+    version: { const: 1 },
+    found: { type: "integer", minimum: 0 },
+    partial: { type: "integer", minimum: 0 },
+    notFound: { type: "integer", minimum: 0 },
+    notSampled: { type: "integer", minimum: 0 },
+    errors: { type: "integer", minimum: 0 },
+    capped: { type: "integer", minimum: 0 },
+    cappedTraceIds: { type: "array", items: { type: "string" } },
+  },
+};
+
 /**
  * The schemas of the records this package owns, keyed by the media type each describes. A record
  * owned by another package (the HTTP exchange) is defined and tested there.
@@ -190,4 +264,6 @@ export const RECORD_SCHEMAS: Readonly<Record<string, RecordSchema>> = {
   [SCENARIO_OUTCOME_MEDIA_TYPE]: SCENARIO_OUTCOME_SCHEMA,
   [FEATURE_FAILURE_MEDIA_TYPE]: FEATURE_FAILURE_SCHEMA,
   [RUN_MEDIA_TYPE]: RUN_SCHEMA,
+  [TRACE_MEDIA_TYPE]: TRACE_SCHEMA,
+  [TRACE_SUMMARY_MEDIA_TYPE]: TRACE_SUMMARY_SCHEMA,
 };

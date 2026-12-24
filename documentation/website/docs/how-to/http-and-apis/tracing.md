@@ -25,7 +25,7 @@ Two settings do it, and you can use either alone:
 To try it on your own machine, run [Jaeger](https://www.jaegertracing.io/docs/latest/getting-started/), which takes traces and shows them in one container:
 
 ```bash
-docker run --rm --name jaeger -p 16686:16686 -p 4318:4318 jaegertracing/jaeger
+docker run --rm --name jaeger -p 16686:16686 -p 4318:4318 jaegertracing/jaeger:2.23.0
 ```
 
 It receives OTLP over HTTP on port 4318, so point your services' exporter there; `export: true` below then needs no address. Open `http://localhost:16686` to see the traces.
@@ -212,5 +212,6 @@ Spans are sent in batches while the run goes on, and each feature waits a few se
 
 ## Related
 
+- [Keep server traces with the report](./keep-server-traces.md), when the backend will not be there to read later
 - [`tracing` keys](../../reference/technical/configuration.md#tracing-keys)
 - [Trace context](../../reference/api/http-client.md#trace-context) on the HTTP client

@@ -27,6 +27,7 @@ export type {
 	ReportingInput,
 	TracingExportInput,
 	TracingInput,
+	TracingSourceInput,
 	OpenApiInput,
 	EnvInput,
 } from "./input-types";

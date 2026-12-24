@@ -9,6 +9,8 @@ export {
   RECORD_VERSION,
   RUN_MEDIA_TYPE,
   SCENARIO_OUTCOME_MEDIA_TYPE,
+  TRACE_MEDIA_TYPE,
+  TRACE_SUMMARY_MEDIA_TYPE,
   activityAttachment,
   assertionAttachment,
   featureFailureAttachment,
@@ -17,6 +19,8 @@ export {
   readLogEntry,
   runAttachment,
   scenarioOutcomeAttachment,
+  traceAttachment,
+  traceSummaryAttachment,
   type ActivityKind,
   type ActivityRecord,
   type ActivityStatus,
@@ -30,6 +34,11 @@ export {
   type RecordAttachment,
   type RunRecord,
   type ScenarioOutcomeRecord,
+  type TraceOutcome,
+  type TraceRecord,
+  type TraceRecordLog,
+  type TraceRecordSpan,
+  type TraceSummaryRecord,
 } from "./media-types.js";
 export {
   ACTIVITY_SCHEMA,
@@ -38,6 +47,8 @@ export {
   RECORD_SCHEMAS,
   RUN_SCHEMA,
   SCENARIO_OUTCOME_SCHEMA,
+  TRACE_SCHEMA,
+  TRACE_SUMMARY_SCHEMA,
   type RecordSchema,
 } from "./schemas.js";
 export {

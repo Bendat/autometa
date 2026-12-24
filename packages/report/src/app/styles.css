@@ -3346,3 +3346,82 @@ code.plain {
     padding: 0 8px;
   }
 }
+
+/* Server spans fetched for a run's traces (`autometa traces fetch`). */
+.srvsum {
+  margin-left: 10px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.srverr {
+  color: var(--pending);
+}
+.srvspans,
+.srvlogs {
+  list-style: none;
+  margin: 4px 0;
+  padding: 0;
+}
+.srvspans summary {
+  list-style: none;
+  cursor: pointer;
+}
+.srvspans summary::-webkit-details-marker {
+  display: none;
+}
+.srvspans details[open] > summary .chev {
+  transform: rotate(90deg);
+}
+.srvrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+}
+.srvrow .chev {
+  display: inline-flex;
+  width: 12px;
+  flex: none;
+  color: var(--muted);
+}
+.srvline {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(48px, 120px) 48px;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+}
+.srvname {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.srvservice {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.srvbar {
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--track);
+  overflow: hidden;
+}
+.srvbar > span {
+  display: block;
+  height: 100%;
+  background: var(--data);
+}
+.srvline.failed .srvbar > span {
+  background: var(--pending);
+}
+.srvline .dur {
+  text-align: right;
+}
+.srvmore {
+  margin: 0 0 6px 18px;
+}
+.srvnote {
+  margin: 4px 0;
+}

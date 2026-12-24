@@ -3,10 +3,14 @@ import type * as cm from "@cucumber/messages";
 import {
   FEATURE_FAILURE_MEDIA_TYPE,
   RUN_MEDIA_TYPE,
+  TRACE_MEDIA_TYPE,
+  TRACE_SUMMARY_MEDIA_TYPE,
   SCENARIO_OUTCOME_MEDIA_TYPE,
   type RunRecord,
   type FeatureFailureRecord,
   type ScenarioOutcomeRecord,
+  type TraceRecord,
+  type TraceSummaryRecord,
 } from "@autometa/messages";
 import { namingRule, type NamedScenario } from "@autometa/project/pure";
 
@@ -275,6 +279,8 @@ export class RunReader {
   private environment: string | undefined;
   private cli: string | undefined;
   private traceLink: string | undefined;
+  private readonly traces: Record<string, TraceRecord> = {};
+  private tracesCapped: string[] = [];
   private id = "";
   private startedAt = 0;
   private finishedAt: number | undefined;
@@ -670,6 +676,19 @@ export class RunReader {
   }
 
   private readAttachment(attachment: cm.Attachment): void {
+    // Fetched server spans are shown under the requests that started them, not as attachments of their own.
+    if (attachment.mediaType === TRACE_MEDIA_TYPE) {
+      const record = parseRecord<TraceRecord>(attachment.body);
+      if (record && typeof record.traceId === "string" && Array.isArray(record.spans)) {
+        this.traces[record.traceId] = record;
+      }
+      return;
+    }
+    if (attachment.mediaType === TRACE_SUMMARY_MEDIA_TYPE) {
+      const record = parseRecord<TraceSummaryRecord>(attachment.body);
+      this.tracesCapped = Array.isArray(record?.cappedTraceIds) ? [...record.cappedTraceIds] : [];
+      return;
+    }
     if (attachment.testRunHookStartedId !== undefined) {
       const hook = this.runHooks.get(attachment.testRunHookStartedId);
       if (attachment.mediaType === FEATURE_FAILURE_MEDIA_TYPE) {
@@ -834,6 +853,8 @@ export class RunReader {
       stepDefs: [...this.stepDefs.values()],
       attachments: this.attachments,
       runAttachments: this.runAttachments,
+      ...(Object.keys(this.traces).length === 0 ? {} : { traces: this.traces }),
+      ...(this.tracesCapped.length === 0 ? {} : { tracesCapped: this.tracesCapped }),
       problems: this.problems,
       totals,
       stepTotals,

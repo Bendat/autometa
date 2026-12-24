@@ -445,6 +445,10 @@ export function combineRuns(input: readonly Shard[]): Run {
     stepDefs: [...stepDefs.values()],
     attachments: Object.assign({}, ...runs.map((run) => run.attachments)),
     runAttachments: runs.flatMap((run) => run.runAttachments),
+    ...(runs.some((run) => run.traces)
+      ? { traces: Object.assign({}, ...runs.map((run) => run.traces)) as NonNullable<Run["traces"]> }
+      : {}),
+    ...(runs.some((run) => run.tracesCapped) ? { tracesCapped: runs.flatMap((run) => run.tracesCapped ?? []) } : {}),
     problems: runs.flatMap((run) => run.problems),
     totals: sum(runs.map((run) => run.totals)),
     stepTotals: sum(runs.map((run) => run.stepTotals)),

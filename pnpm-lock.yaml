@@ -858,6 +858,9 @@ importers:
       '@autometa/openapi':
         specifier: workspace:*
         version: link:../openapi
+      '@autometa/traces-fetch':
+        specifier: workspace:*
+        version: link:../traces-fetch
       '@autometa/runner':
         specifier: workspace:*
         version: link:../runner
@@ -2320,6 +2323,58 @@ importers:
       picocolors:
         specifier: ^1.1.1
         version: 1.1.1
+    devDependencies:
+      '@types/node':
+        specifier: ^18.11.18
+        version: 18.19.24
+      '@typescript-eslint/eslint-plugin':
+        specifier: ^5.54.1
+        version: 5.54.1(@typescript-eslint/parser@5.62.0(eslint@8.37.0)(typescript@5.9.3))(eslint@8.37.0)(typescript@5.9.3)
+      '@typescript-eslint/parser':
+        specifier: ^5.54.1
+        version: 5.62.0(eslint@8.37.0)(typescript@5.9.3)
+      eslint:
+        specifier: ^8.37.0
+        version: 8.37.0
+      eslint-config-custom:
+        specifier: workspace:*
+        version: link:../../configuration/eslint-config-custom
+      eslint-config-prettier:
+        specifier: ^8.3.0
+        version: 8.6.0(eslint@8.37.0)
+      rimraf:
+        specifier: ^4.1.2
+        version: 4.1.2
+      tsconfig:
+        specifier: workspace:*
+        version: link:../../configuration/tsconfig
+      tsup:
+        specifier: ^8.5.1
+        version: 8.5.1(jiti@1.21.7)(postcss@8.5.34)(tsx@4.20.6)(typescript@5.9.3)(yaml@2.9.1)
+      tsup-config:
+        specifier: workspace:*
+        version: link:../../configuration/tsup-config
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: 4.1.12
+        version: 4.1.12(@types/node@18.19.24)(@vitest/coverage-istanbul@4.1.12)(@vitest/coverage-v8@4.1.12)(vite@7.3.8(@types/node@18.19.24)(jiti@1.21.7)(terser@5.51.4)(tsx@4.20.6)(yaml@2.9.1))
+
+  packages/traces-fetch:
+    dependencies:
+      '@autometa/env':
+        specifier: workspace:*
+        version: link:../env
+      '@autometa/errors':
+        specifier: workspace:*
+        version: link:../errors
+      '@autometa/messages':
+        specifier: workspace:*
+        version: link:../messages
+      '@autometa/tracing':
+        specifier: workspace:*
+        version: link:../tracing
     devDependencies:
       '@types/node':
         specifier: ^18.11.18

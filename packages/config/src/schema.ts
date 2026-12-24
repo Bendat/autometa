@@ -205,6 +205,23 @@ const TracingExportSchema = z.object({
   headers: z.record(z.string().min(1), z.string()).optional(),
 });
 
+const TracingSourceSchema = z.union([
+  z
+    .object({
+      otlp: z
+        .object({
+          url: z.string().refine(isTraceLink, {
+            message:
+              'tracing.source.otlp.url takes an http or https URL holding {traceId}, such as "http://localhost:16686/api/v3/traces/{traceId}".',
+          }),
+          headers: z.record(z.string().min(1), z.string()).optional(),
+        })
+        .strict(),
+    })
+    .strict(),
+  z.object({ use: z.string().min(1, "tracing.source.use takes a package or a file of the project"), options: z.unknown() }).strict(),
+]);
+
 export const TracingSchema = z
   .object({
     propagate: z.boolean().optional(),
@@ -221,6 +238,9 @@ export const TracingSchema = z
         message: 'tracing.link takes an http or https URL holding {traceId}, such as "https://traces.example/trace/{traceId}".',
       })
       .optional(),
+    source: TracingSourceSchema.optional(),
+    attributes: z.array(z.string().min(1, "tracing.attributes takes attribute names, not empty strings")).optional(),
+    logs: z.boolean().optional(),
   })
   .optional();
 

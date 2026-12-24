@@ -14,6 +14,9 @@
       "path": "packages/tracing/tsconfig.types.json"
     },
     {
+      "path": "packages/traces-fetch/tsconfig.types.json"
+    },
+    {
       "path": "packages/testrail-cucumber/tsconfig.types.json"
     },
     {

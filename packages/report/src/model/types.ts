@@ -1,3 +1,5 @@
+import type { TraceRecord } from "@autometa/messages";
+
 /**
  * The report's digest model. `ingest.ts` builds it from Cucumber Messages; the app reads it. It is
  * embedded in the report file as JSON, so everything in it is plain data.
@@ -345,6 +347,10 @@ export interface Run {
   attachments: Record<string, Attachment>;
   /** Attachments of the run itself (attached to no scenario). */
   runAttachments: string[];
+  /** The server spans `autometa traces fetch` kept, by trace id. Absent for a run nothing was fetched for. */
+  traces?: Record<string, TraceRecord> | undefined;
+  /** The traces its cap left unfetched. */
+  tracesCapped?: string[] | undefined;
   /** Run-level hooks that did not pass, in the order they ran. */
   problems: RunProblem[];
   totals: StatusCounts;

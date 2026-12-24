@@ -237,6 +237,8 @@ A project lists **`@autometa/autometa`, one host package, and the host**, and th
 
 `@autometa/autometa` carries the `autometa` command and everything your files import, at its root and at subpaths such as `@autometa/autometa/config`. You do not list `@autometa/cli`, `@autometa/http`, the runner or the executors: `@autometa/autometa` and the host package depend on the ones they need. Listing one of them as well does no harm.
 
+One add-on is not carried: to [keep server traces with the report](../../how-to/http-and-apis/keep-server-traces.md), list `@autometa/traces-fetch` too.
+
 One name exists twice. `StatusCode` from the root is the union of the status codes `@autometa/status-codes` names; `@autometa/http` has its own `StatusCode`, any integer from 100 to 599, which the root exports as `HttpStatusCode`.
 
 Two things stay yours to check:

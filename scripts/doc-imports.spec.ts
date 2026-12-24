@@ -34,6 +34,8 @@ const ALLOWED: ReadonlySet<string> = new Set([
   "@autometa/autometa/gherkin",
   "@autometa/autometa/http/steps",
   "@autometa/autometa/http/envelopes",
+  // An optional add-on the umbrella does not re-export: a project that fetches traces installs it itself.
+  "@autometa/traces-fetch",
   "@autometa/vitest-plugins",
   "@autometa/jest-transformer",
   "@autometa/playwright-loader",

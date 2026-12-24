@@ -456,6 +456,60 @@ export interface TracingExportInput {
   headers?: Record<string, string> | undefined;
 }
 
+/** The `tracing.source` block: where `autometa traces fetch` reads your services' traces from. */
+export type TracingSourceInput =
+  | {
+      /**
+       * A backend that answers a `GET` of one trace in OTLP JSON, such as Jaeger. Default: unset; give this or `use`.
+       *
+       * @example
+       * tracing: { source: { otlp: { url: "http://localhost:16686/api/v3/traces/{traceId}" } } }
+       *
+       * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#tracing-keys
+       */
+      otlp: {
+        /**
+         * The address of one trace: an `http` or `https` URL holding `{traceId}`. Required with `otlp`.
+         *
+         * @example
+         * tracing: { source: { otlp: { url: "http://localhost:16686/api/v3/traces/{traceId}" } } }
+         *
+         * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#tracing-keys
+         */
+        url: string;
+        /**
+         * Headers sent with every request. The resolved config is written to the project's cache folder, so give a credential
+         * that can only read. Default: none.
+         *
+         * @example
+         * tracing: { source: { otlp: { url: "https://traces.example/{traceId}", headers: { "x-team": "orders" } } } }
+         *
+         * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#tracing-keys
+         */
+        headers?: Record<string, string> | undefined;
+      };
+    }
+  | {
+      /**
+       * A package, or a file of the project, whose default export builds a trace source. Default: unset; give this or `otlp`.
+       *
+       * @example
+       * tracing: { source: { use: "./traces/backend.ts" } }
+       *
+       * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#tracing-keys
+       */
+      use: string;
+      /**
+       * Passed to that export. Default: none.
+       *
+       * @example
+       * tracing: { source: { use: "./traces/backend.ts", options: { api: "https://traces.example/api" } } }
+       *
+       * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#tracing-keys
+       */
+      options?: unknown;
+    };
+
 /** The `tracing` block. */
 export interface TracingInput {
   /**
@@ -511,6 +565,35 @@ export interface TracingInput {
    * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#tracing-keys
    */
   link?: string | undefined;
+  /**
+   * Where `autometa traces fetch`, of `@autometa/traces-fetch`, reads your services' traces from after a run, to keep
+   * them with its report. A run does not read it. Default: unset.
+   *
+   * @example
+   * tracing: { propagate: true, source: { otlp: { url: "http://localhost:16686/api/v3/traces/{traceId}" } } }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#tracing-keys
+   */
+  source?: TracingSourceInput | undefined;
+  /**
+   * Span attribute names `autometa traces fetch` keeps beside its built-in ones. Default: none.
+   *
+   * @example
+   * tracing: { attributes: ["app.tenant.tier"] }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#tracing-keys
+   */
+  attributes?: string[] | undefined;
+  /**
+   * Whether `autometa traces fetch` also keeps each trace's warning and error log lines, when the source has them.
+   * A log line is free text, masked by your rules only, so it is kept only when asked. Default: `false`.
+   *
+   * @example
+   * tracing: { logs: true }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#tracing-keys
+   */
+  logs?: boolean | undefined;
 }
 
 /** The `reporting.terminal` block. */

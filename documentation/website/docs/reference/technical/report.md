@@ -678,6 +678,8 @@ A panel is given the redacted model: the run is read with secret-shaped values m
 
 **Traces.** An exchange that carried [trace context](../api/http-client.md#trace-context) lists its trace id and span ids, and says when the trace was not sampled. With [`tracing.link`](./configuration.md#tracing-keys) in the config, each exchange and the scenario's heading have an *Open trace* link to your tracing backend. Shards that name different links are combined without one.
 
+**Server spans.** When [`autometa traces fetch`](./cli.md#autometa-traces-fetch) has added your services' spans to the stream, each exchange's line counts them and their time, and opens to them as a tree with a bar each. An exchange with none says why in one line. See [Keep server traces with the report](../../how-to/http-and-apis/keep-server-traces.md).
+
 An attachment with no file name is called by its type (*Log*, *Console* for console output, *Text*, *JSON*, *PNG image*), and hovering the name shows its media type.
 
 **A step's log** is what it wrote with `log(...)` and what was captured from its console. Entries that follow one another are one row, in the order they were written. A single line under 100 characters is shown beside the name, with nothing to open:

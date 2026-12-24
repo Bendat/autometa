@@ -12,7 +12,9 @@ import "react-json-view-lite/dist/index.css";
 import { diffText } from "../failure-text.js";
 import { isLogType, logLabel, plural } from "../format.js";
 import { hopTarget, redirectCount, textOf, type RedirectHop } from "../text.js";
+import { traceViews, type SpanList } from "../spans.js";
 import { traceHref } from "../trace.js";
+import { ServerSpans, ServerSummary } from "./ServerSpans.js";
 
 import {
   HTTP_EXCHANGE_MEDIA_TYPE,
@@ -208,9 +210,12 @@ function Redirects({ hops }: { hops: RedirectHop[] | undefined }) {
 export function HttpExchange({
   record,
   transcript,
+  server,
 }: {
   record: HttpRecord;
   transcript?: Attachment | undefined;
+  /** The fetched server spans of this request. */
+  server?: SpanList | undefined;
 }) {
   const rows: [string, ComponentChildren][] = [];
   if (record.operationId) {
@@ -287,6 +292,7 @@ export function HttpExchange({
         </tbody>
       </table>
       <Redirects hops={record.redirects} />
+      <ServerSpans list={server} title="Server" />
       {transcript && (
         <>
           <div class="h5">Exchange</div>
@@ -338,20 +344,24 @@ export function AttachmentView({
   attachment,
   transcript,
   open,
+  broke = false,
 }: {
   attachment: Attachment;
   transcript?: Attachment | undefined;
   open?: boolean | undefined;
+  /** The step or hook it belongs to went wrong. */
+  broke?: boolean;
 }) {
   const type = attachment.mediaType;
   const json = type.includes("json") ? parse(attachment) : undefined;
   if (type === HTTP_EXCHANGE_MEDIA_TYPE && json && typeof json === "object") {
     const record = json as HttpRecord;
     const path = record.template ?? pathOfTranscript(transcript);
+    const server = run.value ? traceViews(run.value).calls.get(attachment.id) : undefined;
     return (
       <Expander
         mediaType={type}
-        open={open}
+        open={open || (broke && (server?.errors ?? 0) > 0)}
         summary={
           <>
             <span class="method">{record.method}</span>
@@ -360,10 +370,11 @@ export function AttachmentView({
               {record.status ?? "no response"}
             </span>
             <span class="dur">{Math.round(record.durationMs)} ms</span>
+            <ServerSummary list={server} />
           </>
         }
       >
-        <HttpExchange record={record} transcript={transcript} />
+        <HttpExchange record={record} transcript={transcript} server={server} />
         <ExchangeNotes
           id={attachment.id}
           exchange={record as unknown as Readonly<Record<string, unknown>>}
@@ -558,12 +569,13 @@ export function Attachments({
           key={attachment.id}
           attachment={attachment}
           transcript={next}
+          broke={broke}
         />
       );
       at += 1;
     } else {
       shown.push(
-        <AttachmentView key={attachment.id} attachment={attachment} />
+        <AttachmentView key={attachment.id} attachment={attachment} broke={broke} />
       );
     }
   }
