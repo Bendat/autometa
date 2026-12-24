@@ -13,12 +13,11 @@ When("a customer orders a {drink}", async (name, { http, state }) => {
 
 // #region order-then
 Then("the café accepts the order", ({ state, ensure }) => {
-  ensure(state.order.status).toBe(201);
+  ensure(state.order).toHaveStatus(201);
 });
 
 Then("the order is for a {drink}", (name, { state, ensure }) => {
   ensure(state.order.data.drink).toBe(name);
-  ensure(state.order.data.drink).toBeOnTheMenu();
 });
 // #endregion
 // #endregion

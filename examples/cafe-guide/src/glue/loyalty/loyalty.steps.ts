@@ -6,14 +6,15 @@ When("I look up the card of {word}", async (holder: string, { app, state }) => {
 });
 
 Then("the card shows {int} stamps for {word}", (stamps: number, holder: string, { state, ensure }) => {
-  ensure(state.card).toEqual({ holder, stamps });
+  ensure(state.card).toHaveStatus(200);
+  ensure(state.card.data).toEqual({ holder, stamps });
 });
 // #endregion
 
 // #region loyalty-flaky
 // The loyalty service is slow to wake: its first answer about Sam is a 503. The step fails, the run tries the scenario again,
 // and it passes. The scenario is reported as flaky, and the run is green.
-Then("the service answered", ({ ensure }) => {
-  ensure.http.last({ method: "GET" }).toHaveStatus(200);
+Then("the service answered", ({ state, ensure }) => {
+  ensure(state.card).toHaveStatus(200);
 });
 // #endregion
