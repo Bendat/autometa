@@ -37,6 +37,7 @@ export {
 } from "./schema";
 export type { ReportAccent } from "./schema";
 export { PERF_METRICS, perfMetricKind } from "./schema";
+export { readPerfPeriods, type PerfPeriod } from "./perf-periods";
 export { DEFAULT_STOP_DELAY_MS, DEFAULT_STOP_HOLD_MS, keepsWithin, readPerfBound, type PerfBound, type PerfComparison } from "./perf-bounds";
 export type {
   ConfigDefinition,

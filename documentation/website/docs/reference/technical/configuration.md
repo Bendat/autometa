@@ -569,6 +569,10 @@ export default defineConfig({
 | `perf.limits.vus` | The most virtual users. Default 100. |
 | `perf.limits.rate` | The highest arrival rate a second. Default 200. |
 | `perf.limits.duration` | The longest load, warm-up included. Default `"15m"`. A load whose length is known to be longer does not start; a closed model that only counts `iterations` is stopped when it gets there. |
+| `perf.periods` | Named windows on the load's clock, whose figures are kept and judged by themselves and compared in the report; see [Compare periods](../../how-to/running/run-a-load-test.md#compare-periods). Periods may leave gaps and may not overlap ([AM3611](./error-codes.md#am3611)). Unset by default: the load has none, and none is derived. |
+| `perf.periods.<name>.from` | **Required.** When the period opens, from the start of the load, after the untimed smoke run: ms, or a duration in whole seconds (`"0s"`, `"90s"`, `"1m30s"`). An iteration belongs to the period the time it was due falls in. |
+| `perf.periods.<name>.to` | **Required.** When the period closes, later than `from` and no later than the load's planned end when it has one. An iteration due at `to` is not in the period. |
+| `perf.periods.<name>.baseline` | `true` for the period the report compares the others with; one period at most. Unset by default: nothing is compared. |
 | `perf.thresholds` | What the load must meet, grouped by what it bounds, then by metric. A failed threshold fails the run. With none declared, `run.errorRate < 1%` applies. Unset by default. |
 | `perf.thresholds.run` | Bounds on the whole run, by metric: `perf.thresholds.run.<metric>`. Unset by default. |
 | `perf.thresholds.scenarios` | Bounds on scenarios, by name, then by metric. Unset by default. |
@@ -578,6 +582,11 @@ export default defineConfig({
 | `perf.thresholds.scenarios.<scenario>.<metric>` | A bound on a scenario, by its name as the summary shows it: `"Ordering › Order a drink"`. |
 | `perf.thresholds.steps.<expression>.<metric>` | A bound on a step, by its definition's expression (`"I place an order for {string}"`), so it holds wherever the step is used, whatever its arguments. |
 | `perf.thresholds.operations.<operation>.<metric>` | A bound on an HTTP operation, by its key: the `operationId`, else `METHOD template`, else the step and the method. |
+| `perf.thresholds.periods` | Bounds on one period of `perf.periods`, by its name, judged on that period's figures only. A period that is not declared is refused ([AM3606](./error-codes.md#am3606)). Unset by default. |
+| `perf.thresholds.periods.<name>.run` | As `perf.thresholds.run`, on the period's figures: `perf.thresholds.periods.<name>.run.<metric>`. |
+| `perf.thresholds.periods.<name>.scenarios` | As `perf.thresholds.scenarios`: `perf.thresholds.periods.<name>.scenarios.<scenario>.<metric>`. |
+| `perf.thresholds.periods.<name>.steps` | As `perf.thresholds.steps`: `perf.thresholds.periods.<name>.steps.<expression>.<metric>`. |
+| `perf.thresholds.periods.<name>.operations` | As `perf.thresholds.operations`: `perf.thresholds.periods.<name>.operations.<operation>.<metric>`. |
 
 The metrics are `p50`, `p90`, `p95`, `p99`, `p99.9`, `max` and `mean` (latency), and `errorRate` and `errors`; a
 scenario and the run have `rate` too (iterations a second), and the run has `dropped` (arrivals no virtual user was free
@@ -598,6 +607,23 @@ is crossed:
 | `perf.thresholds.run.<metric>.stopOnFail` | Stop the load when the bound keeps failing. It is checked once a second on the figures so far, the ones the verdict at the end uses, once `delay` has passed, and it stops the load (exit code 8) only when the bound has failed on every check for `hold`: one slow second does not stop it, and a check it passes starts the count again. `true` takes a 30s delay and a 10s hold; `{ delay, hold }` sets them. Default `false`. Also `perf.thresholds.scenarios.<scenario>.<metric>.stopOnFail`, `perf.thresholds.steps.<expression>.<metric>.stopOnFail`, `perf.thresholds.operations.<operation>.<metric>.stopOnFail`. |
 | `perf.thresholds.run.<metric>.stopOnFail.delay` | How long into the load before the bound is checked: ms, or a figure with `ms`, `s`, `m` or `h`. Default `"30s"`. Also under every target: `perf.thresholds.scenarios.<scenario>.<metric>.stopOnFail.delay`, `perf.thresholds.steps.<expression>.<metric>.stopOnFail.delay`, `perf.thresholds.operations.<operation>.<metric>.stopOnFail.delay`. |
 | `perf.thresholds.run.<metric>.stopOnFail.hold` | How long the bound must fail on every check before the load stops, in the same units. Default `"10s"`. Also `perf.thresholds.scenarios.<scenario>.<metric>.stopOnFail.hold`, `perf.thresholds.steps.<expression>.<metric>.stopOnFail.hold`, `perf.thresholds.operations.<operation>.<metric>.stopOnFail.hold`. |
+
+A bound in a period takes the same forms, under its period: `perf.thresholds.periods.<name>.run.<metric>.below`,
+`perf.thresholds.periods.<name>.run.<metric>.stopOnFail`, `perf.thresholds.periods.<name>.run.<metric>.stopOnFail.delay`
+and `perf.thresholds.periods.<name>.run.<metric>.stopOnFail.hold`, and likewise
+`perf.thresholds.periods.<name>.scenarios.<scenario>.<metric>.below`,
+`perf.thresholds.periods.<name>.scenarios.<scenario>.<metric>.stopOnFail`,
+`perf.thresholds.periods.<name>.scenarios.<scenario>.<metric>.stopOnFail.delay`,
+`perf.thresholds.periods.<name>.scenarios.<scenario>.<metric>.stopOnFail.hold`,
+`perf.thresholds.periods.<name>.steps.<expression>.<metric>.below`,
+`perf.thresholds.periods.<name>.steps.<expression>.<metric>.stopOnFail`,
+`perf.thresholds.periods.<name>.steps.<expression>.<metric>.stopOnFail.delay`,
+`perf.thresholds.periods.<name>.steps.<expression>.<metric>.stopOnFail.hold`,
+`perf.thresholds.periods.<name>.operations.<operation>.<metric>.below`,
+`perf.thresholds.periods.<name>.operations.<operation>.<metric>.stopOnFail`,
+`perf.thresholds.periods.<name>.operations.<operation>.<metric>.stopOnFail.delay` and
+`perf.thresholds.periods.<name>.operations.<operation>.<metric>.stopOnFail.hold`. A period's `stopOnFail` is checked only
+while its period is open.
 
 ## Multiple runner targets
 

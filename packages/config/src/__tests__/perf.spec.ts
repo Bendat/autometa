@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { defineConfig } from "../config";
+import { readPerfPeriods } from "../perf-periods";
 import { findUnknownConfigKeys } from "../unknown-keys";
 
 const base = {
@@ -202,5 +203,54 @@ describe("an environment's perf.groups (D-220)", () => {
   it("reports a key a group does not have", () => {
     const input = { default: base, environments: { load: { perf: { ...without, groups: { a: { select: "@a", model, weight: 2 } } } } } };
     expect(findUnknownConfigKeys(input as never)).toEqual([expect.objectContaining({ key: "weight", parent: "environments.load.perf.groups.a" })]);
+  });
+});
+
+describe("an environment's perf.periods (D-220)", () => {
+  const periods = {
+    "API alone": { from: "0s", to: "1m", baseline: true as const },
+    "API under the feed": { from: "1m30s", to: "6m" },
+  };
+  const bounds = { run: { errorRate: "< 1%" }, operations: { searchMenu: { p95: "< 500ms" } } };
+
+  it("takes named periods and thresholds nested under a period's name, and none is unknown", () => {
+    const perf = { ...load, periods, thresholds: { periods: { "API under the feed": bounds } } };
+    const input = { default: base, environments: { load: { perf } } };
+    expect(defineConfig(input).resolve({ environment: "load" }).config.perf).toEqual(perf);
+    expect(findUnknownConfigKeys(input)).toEqual([]);
+  });
+
+  it("reads each period's times in ms: one unit, hours, minutes and seconds together, or a number", () => {
+    const written = {
+      first: { from: 0, to: "90s" },
+      second: { from: "1m30s", to: "1h2m3s", baseline: true as const },
+      third: { from: "1h2m3s", to: 4_000_000 },
+    };
+    expect(readPerfPeriods(written)).toEqual([
+      { name: "first", fromMs: 0, toMs: 90_000 },
+      { name: "second", fromMs: 90_000, toMs: 3_723_000, baseline: true },
+      { name: "third", fromMs: 3_723_000, toMs: 4_000_000 },
+    ]);
+    expect(readPerfPeriods(undefined)).toEqual([]);
+  });
+
+  it("refuses a period with no times, a time that is not one, a baseline that is not true, and no name", () => {
+    expect(refusal({ ...load, periods: { a: { from: "0s" } } })).not.toBe("");
+    expect(refusal({ ...load, periods: { a: { from: "soon", to: "1m" } } })).toContain("a period's time is");
+    expect(refusal({ ...load, periods: { a: { from: "0s", to: "30s1m" } } })).toContain("a period's time is");
+    expect(refusal({ ...load, periods: { a: { from: -1, to: "1m" } } })).not.toBe("");
+    expect(refusal({ ...load, periods: { a: { from: "0s", to: "1m", baseline: false } } })).not.toBe("");
+    expect(refusal({ ...load, periods: { "": { from: "0s", to: "1m" } } })).toContain("a period needs a name");
+  });
+
+  it("checks a period's thresholds as the load's are checked, and nests no periods in them", () => {
+    expect(refusal({ ...load, periods, thresholds: { periods: { "API alone": { run: { p95: "< 1%" } } } } })).toContain("p95 is a time");
+    expect(refusal({ ...load, periods, thresholds: { periods: { "API alone": { steps: { x: { rate: "> 1" } } } } } })).toContain(
+      '"rate" is not a metric'
+    );
+    const nested = { default: base, environments: { load: { perf: { ...load, periods, thresholds: { periods: { "API alone": { periods: {} } } } } } } };
+    expect(findUnknownConfigKeys(nested as never)).toEqual([
+      expect.objectContaining({ key: "periods", parent: "environments.load.perf.thresholds.periods.API alone" }),
+    ]);
   });
 });

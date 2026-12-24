@@ -897,11 +897,11 @@ export interface PerfStopInput {
 }
 
 /**
- * The load's thresholds, grouped by what they bound, each by metric: `p50`, `p90`, `p95`, `p99`, `p99.9`, `max` and `mean`
- * (latency), `errorRate` and `errors`; `rate` too for the run and a scenario, and `dropped` for the run. A failed one fails
- * the run (exit code 8); a metric the target does not have is refused.
+ * Bounds grouped by what they bound, each by metric: `p50`, `p90`, `p95`, `p99`, `p99.9`, `max` and `mean` (latency),
+ * `errorRate` and `errors`; `rate` too for the run and a scenario, and `dropped` for the run. A failed one fails the run
+ * (exit code 8); a metric the target does not have is refused. They are the load's, or one period's.
  */
-export interface PerfThresholdsInput {
+export interface PerfPeriodThresholdsInput {
   /**
    * Bounds on the whole run, by metric. Default: `{ errorRate: "< 1%" }` when no threshold is declared at all.
    *
@@ -949,6 +949,23 @@ export interface PerfThresholdsInput {
    * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
    */
   operations?: Record<string, Record<string, PerfBoundInput>> | undefined;
+}
+
+/** The load's thresholds: bounds on the whole load, and under `periods` bounds on one period's figures. */
+export interface PerfThresholdsInput extends PerfPeriodThresholdsInput {
+  /**
+   * Bounds on a period of `perf.periods`, by its name, each with the shape of the load's own (`run`, `scenarios`,
+   * `steps`, `operations`) and judged on that period's figures only. With `stopOnFail`, a bound is checked only while its
+   * period is open. A period in which nothing was measured fails its bounds. Unset by default.
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, duration: "5m" }, periods: { "after the ramp": { from: "1m", to: "5m" } }, thresholds: { periods: { "after the ramp": { operations: { createOrder: { p95: "< 500ms" } } } } } } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  periods?: Record<string, PerfPeriodThresholdsInput> | undefined;
 }
 
 /** Ceilings on what the load may ask for: asking for more is a usage error until the ceiling is raised here. */
@@ -1038,6 +1055,46 @@ export interface PerfGroupInput {
   warmUp?: PerfDurationInput | undefined;
 }
 
+/** A period of a load: a named window on the load's clock, whose figures are kept and judged by themselves. */
+export interface PerfPeriodInput {
+  /**
+   * When the period opens, from the start of the load (after the untimed smoke run): milliseconds or a duration such as
+   * `"0s"` or `"1m30s"`, in whole seconds. Required. An iteration belongs to the period its due time falls in.
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, duration: "5m" }, periods: { quiet: { from: "0s", to: "1m" } } } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  from: PerfDurationInput;
+  /**
+   * When the period closes: later than `from`, and no later than the load's planned end. Required. An iteration due at
+   * `to` itself is not in the period.
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, duration: "5m" }, periods: { busy: { from: "1m30s", to: "5m" } } } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  to: PerfDurationInput;
+  /**
+   * The period the report compares the others with. At most one period of a load. Unset by default: the report shows each
+   * period's figures and compares nothing.
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, duration: "5m" }, periods: { quiet: { from: "0s", to: "1m", baseline: true } } } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  baseline?: true | undefined;
+}
+
 /** An environment's load: where it may send, its shape, and what it must meet. Only `autometa perf` reads it. */
 export interface PerfInput {
   /**
@@ -1123,6 +1180,18 @@ export interface PerfInput {
    * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
    */
   limits?: PerfLimitsInput | undefined;
+  /**
+   * Named windows on the load's clock, whose figures are kept and judged by themselves, and compared in the report. They
+   * may leave gaps and may not overlap (AM3611). Unset by default: the load has none, and none is derived.
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, duration: "5m" }, periods: { quiet: { from: "0s", to: "1m", baseline: true }, busy: { from: "1m30s", to: "5m" } } } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  periods?: Record<string, PerfPeriodInput> | undefined;
   /**
    * What the load must meet, by the run, a scenario, a step or an operation. Default: `run.errorRate < 1%`.
    *

@@ -462,11 +462,30 @@ const perfMetricsSchema = (target: keyof typeof PERF_METRICS) =>
     }
   });
 
-export const PerfThresholdsSchema = z.object({
+/** The bounds of the load, or of one of its periods: by what they bound, each by metric. */
+export const PerfPeriodThresholdsSchema = z.object({
   run: perfMetricsSchema("run").optional(),
   scenarios: z.record(z.string().min(1), perfMetricsSchema("scenarios")).optional(),
   steps: z.record(z.string().min(1), perfMetricsSchema("steps")).optional(),
   operations: z.record(z.string().min(1), perfMetricsSchema("operations")).optional(),
+});
+
+export const PerfThresholdsSchema = PerfPeriodThresholdsSchema.extend({
+  periods: z.record(z.string().min(1), PerfPeriodThresholdsSchema).optional(),
+});
+
+/** A period's time: one number and unit, as other durations, or hours, minutes and seconds together (`"1m30s"`). */
+const PERIOD_TIME = /^\s*(?:\d+(?:\.\d+)?\s*(?:ms|s|m|h)|\d+h(?:\d+m)?(?:\d+s)?|\d+m\d+s)\s*$/;
+const PerfPeriodTimeSchema = z.union([
+  z.number().nonnegative(),
+  z.string().regex(PERIOD_TIME, "a period's time is milliseconds or a string such as '0s', '90s', '1m30s' or '1h'"),
+]);
+
+/** A period (PF53): a named window on the load's clock, whose figures are kept and judged by themselves. */
+export const PerfPeriodSchema = z.object({
+  from: PerfPeriodTimeSchema,
+  to: PerfPeriodTimeSchema,
+  baseline: z.literal(true).optional(),
 });
 
 /** An origin a load may send to: a scheme, a host (a leading `*.` matches one or more labels) and an optional port. */
@@ -509,6 +528,7 @@ const PerfObjectSchema = z.object({
   transport: z.enum(["undici", "fetch"]).optional(),
   workers: z.number().int().positive().optional(),
   limits: PerfLimitsSchema.optional(),
+  periods: z.record(z.string().min(1, "a period needs a name"), PerfPeriodSchema).optional(),
   thresholds: PerfThresholdsSchema.optional(),
 });
 
