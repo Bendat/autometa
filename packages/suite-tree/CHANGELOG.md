@@ -1,5 +1,14 @@
 # @autometa/suite-tree
 
+## 1.0.0-rc.2
+
+### Patch Changes
+
+- 373439e50: `unique` ids carry a nine-character process text instead of five, so a worker number that a host starts again many
+  times in one run can no longer give two of its processes the same ids (five characters collided at 200 restarts).
+- Updated dependencies [201ccf8f0]
+  - @autometa/assertions@1.0.0-rc.9
+
 ## 1.0.0-rc.1
 
 ### Minor Changes

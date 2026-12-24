@@ -1,6 +1,6 @@
 {
   "name": "@autometa/suite-tree",
-  "version": "1.0.0-rc.1",
+  "version": "1.0.0-rc.2",
   "description": "The suite tree: nodes (root, group, module), their declarations and registration functions. Internal: use it through @autometa/autometa.",
   "repository": {
     "type": "git",
