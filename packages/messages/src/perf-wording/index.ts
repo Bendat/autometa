@@ -454,3 +454,15 @@ export function teardownText(failure: LoadTeardownFailure, options: { readonly f
     ...(options.figuresComplete === false ? [] : ["the figures are complete"]),
   ].join(" · ");
 }
+
+// ---- the load's own processes falling behind (PF25) ---------------------------------------------------
+
+type Generator = NonNullable<LoadSummaryRecord["generator"]>;
+
+/** Of the processes that ran iterations: their delay is in the latencies they measured. */
+export const generatorBottleneckText = ({ loopDelayP99Ms, overloadedWindows }: Pick<Generator, "loopDelayP99Ms" | "overloadedWindows">): string =>
+  `The load generator may have been the bottleneck: its event loop was held up by ${duration(loopDelayP99Ms)} (p99) for ${duration(overloadedWindows * 1000)}, so the latencies include its own queueing; fewer virtual users, or more workers, would measure the target more truly.`;
+
+/** Of the main process of a load with workers: it runs no iteration, so no latency holds its delay. */
+export const mainProcessLagText = ({ loopDelayP99Ms }: Pick<NonNullable<Generator["mainProcess"]>, "loopDelayP99Ms">): string =>
+  `The main process fell behind merging the workers' figures (loop delay p99 ${duration(loopDelayP99Ms)}); the live line and the stop checks may lag.`;

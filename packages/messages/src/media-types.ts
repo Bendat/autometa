@@ -617,7 +617,8 @@ export interface LoadSummaryRecord {
   /**
    * The load generator's own health (PF25): its event loop's worst p99 delay over one-second windows, the longest
    * run of windows at 50 ms or more, whether that run reached 5 s (the generator may have been the bottleneck), and
-   * the CPU the load took, in ms.
+   * the CPU the load took, in ms. For a load with workers the delay and its windows are those of the processes that
+   * ran iterations, and the main process's are in `mainProcess`; `cpuMs` is of them all.
    */
   readonly generator?: {
     readonly windows: number;
@@ -625,6 +626,15 @@ export interface LoadSummaryRecord {
     readonly overloadedWindows: number;
     readonly overloaded: boolean;
     readonly cpuMs: number;
+    /**
+     * The same of the main process of a load with workers, which runs no iteration: it merges their figures, so its
+     * delay holds up the live line and the stop checks and no latency measured. Absent without workers.
+     */
+    readonly mainProcess?: {
+      readonly loopDelayP99Ms: number;
+      readonly overloadedWindows: number;
+      readonly overloaded: boolean;
+    };
   };
   /** What stopped the load: a `stopOnFail` threshold, a worker that ended early, or the duration limit. */
   readonly stoppedBy?: LoadStop;

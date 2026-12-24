@@ -477,6 +477,15 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
         overloadedWindows: { type: "integer", minimum: 0 },
         overloaded: { type: "boolean" },
         cpuMs: { type: "number", minimum: 0 },
+        mainProcess: {
+          type: "object",
+          required: ["loopDelayP99Ms", "overloadedWindows", "overloaded"],
+          properties: {
+            loopDelayP99Ms: { type: "number", minimum: 0 },
+            overloadedWindows: { type: "integer", minimum: 0 },
+            overloaded: { type: "boolean" },
+          },
+        },
       },
     },
     stoppedBy: {

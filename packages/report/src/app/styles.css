@@ -3633,6 +3633,9 @@ button.ld-row:hover {
   font-weight: 600;
   overflow-wrap: anywhere;
 }
+.ld-lag {
+  font-size: 12px;
+}
 .ld-details {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));

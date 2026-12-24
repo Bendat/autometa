@@ -4,6 +4,8 @@ import type { LoadHistogram, LoadSummaryGroup, LoadSummaryRecord, LoadThresholdO
 import {
   cutPeriodRows,
   duration,
+  generatorBottleneckText,
+  mainProcessLagText,
   groupRunText,
   groupText,
   modelLength,
@@ -478,6 +480,20 @@ describe("a teardown that failed", () => {
   it("claims no complete figures where they are not", () => {
     expect(teardownText({ ...session, count: 0, smokePass: true }, { figuresComplete: false })).toBe(
       'Teardown failed · fixture "session" (vu) · the smoke pass only'
+    );
+  });
+});
+
+describe("what is said of a load's own processes falling behind", () => {
+  it("says of those that ran iterations that the latencies include their queueing", () => {
+    expect(generatorBottleneckText({ loopDelayP99Ms: 90.4, overloadedWindows: 5 })).toBe(
+      "The load generator may have been the bottleneck: its event loop was held up by 90 ms (p99) for 5 s, so the latencies include its own queueing; fewer virtual users, or more workers, would measure the target more truly."
+    );
+  });
+
+  it("says of the main process what lags, and nothing of the latencies", () => {
+    expect(mainProcessLagText({ loopDelayP99Ms: 84 })).toBe(
+      "The main process fell behind merging the workers' figures (loop delay p99 84 ms); the live line and the stop checks may lag."
     );
   });
 });

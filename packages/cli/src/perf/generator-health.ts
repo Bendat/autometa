@@ -5,6 +5,8 @@
  */
 import { monitorEventLoopDelay } from "node:perf_hooks";
 
+import { generatorBottleneckText, mainProcessLagText } from "@autometa/messages/internal";
+
 /** The p99 loop delay, in ms, above which a window counts as overloaded. */
 export const LOOP_DELAY_LIMIT_MS = 50;
 /** How many overloaded windows in a row make the generator overloaded. */
@@ -34,6 +36,8 @@ export interface GeneratorSummary {
   readonly overloadedWindows: number;
   readonly overloaded: boolean;
   readonly cpuMs: number;
+  /** Of a load with workers, its main process's own delay; the figures above are then the workers', but for the CPU. */
+  readonly mainProcess?: Pick<GeneratorSummary, "loopDelayP99Ms" | "overloadedWindows" | "overloaded">;
 }
 
 export class GeneratorHealth {
@@ -78,10 +82,11 @@ export class GeneratorHealth {
   }
 }
 
-/** Nothing when the generator kept up; one line when it may have been the bottleneck. */
+/** A line for each of what fell behind: the processes that ran iterations, the main process. Nothing when all kept up. */
 export function generatorLines(summary: GeneratorSummary): string[] {
-  if (!summary.overloaded) return [];
+  const { mainProcess } = summary;
   return [
-    `The load generator may be the bottleneck: its event loop was delayed ${LOOP_DELAY_LIMIT_MS} ms or more (p99) for ${summary.overloadedWindows} s, up to ${Math.round(summary.loopDelayP99Ms)} ms. Fewer virtual users, or workers, would measure the target more truly.`,
+    ...(summary.overloaded ? [generatorBottleneckText(summary)] : []),
+    ...(mainProcess?.overloaded ? [mainProcessLagText(mainProcess)] : []),
   ];
 }

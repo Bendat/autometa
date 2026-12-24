@@ -1,7 +1,13 @@
 // The Load panel (PF32): what `autometa perf` measured, drawn from the load-summary record its run carries. The
 // figures, flags and words are worked out in `../load-summary.ts`; this file only draws them. A load with nothing
 // wrong says so in one line and keeps everything else closed.
-import { groupText, PERIOD_ROWS_SHOWN, teardownText } from "@autometa/messages/internal";
+import {
+  generatorBottleneckText,
+  groupText,
+  mainProcessLagText,
+  PERIOD_ROWS_SHOWN,
+  teardownText,
+} from "@autometa/messages/internal";
 import { Fragment } from "preact";
 import { useState } from "preact/hooks";
 
@@ -194,10 +200,7 @@ function LoadVerdict({
         <>
           <p>{verdict.line}</p>
           {record.generator?.overloaded && (
-            <p class="t-pending">
-              The load generator may have been the bottleneck: its event loop was held up by{" "}
-              {fmtMs(record.generator.loopDelayP99Ms)} (p99), so the latencies include its own queueing.
-            </p>
+            <p class="t-pending">{generatorBottleneckText(record.generator)}</p>
           )}
         </>
       }
@@ -1376,6 +1379,10 @@ function Details({ record }: { record: LoadSummaryRecord }) {
             </div>
           ))}
         </dl>
+        {/* The main process measured nothing of the target's: a note here, not the verdict's card. */}
+        {record.generator?.mainProcess?.overloaded && (
+          <p class="ld-lag t-pending">{mainProcessLagText(record.generator.mainProcess)}</p>
+        )}
         {record.thresholds.length > 0 && (
           <Disclosure title="All thresholds" summary={count(record.thresholds.length)}>
             <ThresholdTable record={record} />

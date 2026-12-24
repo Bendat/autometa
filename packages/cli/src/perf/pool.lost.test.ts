@@ -1,10 +1,11 @@
-// What a load still knows of a worker that ended before its share was done.
+// What a load still knows of a worker that ended before its share was done, and what the main process says of itself.
 // The workers here are stand-ins that answer as a worker does; no process starts.
 import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
 
 import { describe, expect, it, vi } from "vitest";
 
+import { GeneratorHealth } from "./generator-health";
 
 import { runPooledLoad } from "./pool";
 import type { LoadMainMessage, LoadWorkerMessage } from "./pool-protocol";
@@ -64,8 +65,9 @@ const finish = (child: StandIn, arrived: number, dropped: number): void => {
 
 const open: LoadModel = { kind: "open", stages: [{ durationMs: 1000, from: 20, to: 20 }], maxVus: 8 };
 
-const run = (then: Parameters<typeof standIns>[0], model = open) =>
+const run = (then: Parameters<typeof standIns>[0], health?: () => GeneratorHealth, model = open) =>
   runPooledLoad({
+    ...(health ? { health } : {}),
     readRunFixture: async () => ({ value: "" }),
     workers: 2,
     init: { cwd: "/", configPath: "/autometa.config.ts", environment: "load", featureFiles: [], mix: [], warmUpMs: 0, beforeRun: [] },
@@ -106,9 +108,40 @@ describe("a worker lost before its share is done", () => {
           }, 10);
         }
       },
+      undefined,
       paced
     );
     expect(outcome.arrivals).toEqual({ arrived: 15, dropped: 3 });
     expect(outcome.paced).toEqual({ arrived: 15, dropped: 3 });
+  });
+});
+
+describe("the main process of a pooled load", () => {
+  it("measures its own event loop, and keeps it apart from the processes that ran iterations", async () => {
+    vi.useFakeTimers();
+    try {
+      const monitor = { enable: vi.fn(), disable: vi.fn(), reset: vi.fn(), percentile: () => 60e6 };
+      const worker = { windows: 6, loopDelayP99Ms: 2, overloadedWindows: 0, overloaded: false, cpuMs: 100 };
+      const running = run(
+        (_, child) => {
+          setTimeout(() => {
+            say(child, { type: "done", done: { figures: nothing, iterations: 1, series: [], groups: [], generator: worker } });
+            say(child, { type: "torn-down", failures: [] });
+            exit(child, 0);
+          }, 5500);
+        },
+        () => new GeneratorHealth({ monitor, cpuUsage: () => ({ user: 7000, system: 0 }) })
+      );
+      await vi.advanceTimersByTimeAsync(6000);
+      const outcome = await running;
+      expect(outcome.generator).toEqual({
+        ...worker,
+        cpuMs: 207,
+        mainProcess: { loopDelayP99Ms: 60, overloadedWindows: 5, overloaded: true },
+      });
+      expect(monitor.disable).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

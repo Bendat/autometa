@@ -14,7 +14,7 @@ import type { RunFixtureAddress } from "@autometa/suite-tree";
 import { resolveWorkerEntry } from "../runtime/workers/entry-path";
 import { reviveError, type FixtureReply } from "../runtime/workers/protocol";
 import type { OpenModelSummary } from "./driver";
-import type { GeneratorSummary } from "./generator-health";
+import { GeneratorHealth, type GeneratorSummary } from "./generator-health";
 import { FiguresAccumulator } from "./merge";
 import {
   PERF_PROTOCOL_VERSION,
@@ -68,6 +68,8 @@ export interface LoadPoolOptions {
    * was measured. Called once, for the first.
    */
   readonly onLost?: (worker: number, error: Error) => void;
+  /** For tests: how this process measures itself. Default: its event loop's delay and its CPU. */
+  readonly health?: () => GeneratorHealth;
   /** For tests: how a worker is started. Default: the package's worker entry, forked. */
   readonly start?: (number: number) => ChildProcess;
 }
@@ -104,7 +106,7 @@ function spanOf(group: PoolGroup, reported: readonly GroupSpan[], lostAt: number
   return { ...named, startMs, endMs: Math.max(startMs, lostAt ?? startMs) };
 }
 
-/** The generator's health over every worker: the worst window of any, and the CPU of all. */
+/** The generator's health over every process that ran iterations: the worst window of any, and the CPU of all. */
 export function combineGenerators(summaries: readonly GeneratorSummary[]): GeneratorSummary | undefined {
   if (summaries.length === 0) return undefined;
   return {
@@ -114,6 +116,17 @@ export function combineGenerators(summaries: readonly GeneratorSummary[]): Gener
     overloaded: summaries.some((each) => each.overloaded),
     cpuMs: summaries.reduce((sum, each) => sum + each.cpuMs, 0),
   };
+}
+
+/**
+ * The load's generator: the workers' health, and beside it the main process's, which runs no iteration (its CPU is
+ * the load's all the same). Nothing when no worker said its own.
+ */
+function generatorOf(workers: readonly GeneratorSummary[], main: GeneratorSummary | undefined): GeneratorSummary | undefined {
+  const ran = combineGenerators(workers);
+  if (!ran || !main) return ran;
+  const { loopDelayP99Ms, overloadedWindows, overloaded } = main;
+  return { ...ran, cpuMs: ran.cpuMs + main.cpuMs, mainProcess: { loopDelayP99Ms, overloadedWindows, overloaded } };
 }
 
 const forkWorker = (number: number): ChildProcess =>
@@ -172,6 +185,28 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
   const onStop = () => send({ type: "stop" });
   options.signal?.addEventListener("abort", onStop, { once: true });
   const timers: ReturnType<typeof setInterval>[] = [];
+  // This process measures itself too (PF25), a window a second as each worker does, from the start until every
+  // worker's figures are in: kept apart from theirs, since it runs no iteration.
+  let health: GeneratorHealth | undefined;
+  let healthTimer: ReturnType<typeof setInterval> | undefined;
+  let own: GeneratorSummary | undefined;
+  const measureSelf = (): void => {
+    const measured = (options.health ?? (() => new GeneratorHealth()))();
+    health = measured;
+    healthTimer = setInterval(() => measured.tick(), 1000);
+  };
+  const stopMeasuringSelf = (): void => {
+    if (!health) return;
+    clearInterval(healthTimer);
+    own = health.summary();
+    health.stop();
+    health = undefined;
+  };
+  const figuresIn = new Set<number>();
+  const settle = (number: number): void => {
+    figuresIn.add(number);
+    if (figuresIn.size === workers) stopMeasuringSelf();
+  };
   try {
     await new Promise<void>((resolve) => {
       let ready = 0;
@@ -201,6 +236,7 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
               if (ready === workers && !options.signal?.aborted) {
                 began = now();
                 send({ type: "start" });
+                measureSelf();
                 if (options.onTick) {
                   const tick = options.onTick;
                   timers.push(setInterval(() => tick(soFar()), 1000));
@@ -234,6 +270,7 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
               totals.add(message.done.figures);
               iterations += message.done.iterations;
               options.series?.add(message.done.series ?? []);
+              settle(number);
               break;
             case "torn-down":
               tornDown = true;
@@ -255,6 +292,7 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
                 break;
               }
               finished = true;
+              settle(number);
               lose(number, reviveError(message.error));
               break;
           }
@@ -271,6 +309,7 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
               lose(number, error);
             }
           }
+          settle(number);
           ended += 1;
           if (ended === workers) resolve();
         });
@@ -283,6 +322,7 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
       }
     });
   } finally {
+    stopMeasuringSelf();
     for (const timer of timers) clearInterval(timer);
     options.signal?.removeEventListener("abort", onStop);
     for (const child of children) if (child.exitCode === null && child.signalCode === null) child.kill();
@@ -293,7 +333,7 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
     (sum, number) => addArrivals(sum, liveArrivals.get(number)),
     done.reduce<OpenModelSummary | undefined>((sum, each) => addArrivals(sum, each.paced), undefined)
   );
-  const generator = combineGenerators(done.flatMap((each) => (each.generator ? [each.generator] : [])));
+  const generator = generatorOf(done.flatMap((each) => (each.generator ? [each.generator] : [])), own);
   const reported = done.flatMap((each) => each.groups ?? []);
   const spans = groups.map((group) => spanOf(group, reported, lost ? elapsed() : undefined));
   const measured = spans.filter((span) => span.endMs > span.startMs);

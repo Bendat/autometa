@@ -63,8 +63,10 @@ describe("the load summary", () => {
     ]);
   });
 
-  it("says when the generator may have been the bottleneck, and nothing when it kept up", () => {
-    const generator = { windows: 10, loopDelayP99Ms: 84, overloadedWindows: 6, overloaded: true, cpuMs: 9000 };
+  it("says which of the load's processes fell behind: the generator, its main process, both or neither", () => {
+    const generator = { windows: 10, loopDelayP99Ms: 90, overloadedWindows: 5, overloaded: true, cpuMs: 9000 };
+    const kept = { ...generator, loopDelayP99Ms: 2, overloadedWindows: 0, overloaded: false };
+    const mainProcess = { loopDelayP99Ms: 84, overloadedWindows: 6, overloaded: true };
     const ran = {
       kind: "ran" as const,
       wallMs: 10_000,
@@ -74,8 +76,15 @@ describe("the load summary", () => {
       groups: [],
       figures: { scenarios: [], steps: [], operations: [], errors: {}, unattributed: 0 },
     };
-    expect(summaryLines({ ...ran, generator }).some((line) => line.startsWith("The load generator may be the bottleneck"))).toBe(true);
-    expect(summaryLines({ ...ran, generator: { ...generator, overloaded: false } }).some((line) => line.startsWith("The load generator"))).toBe(false);
+    const said = (of: Parameters<typeof summaryLines>[0]["generator"]) =>
+      summaryLines({ ...ran, ...(of ? { generator: of } : {}) }).filter((line) => /bottleneck|main process|queueing/u.test(line));
+    const bottleneck =
+      "The load generator may have been the bottleneck: its event loop was held up by 90 ms (p99) for 5 s, so the latencies include its own queueing; fewer virtual users, or more workers, would measure the target more truly.";
+    const lag = "The main process fell behind merging the workers' figures (loop delay p99 84 ms); the live line and the stop checks may lag.";
+    expect(said({ ...kept, mainProcess })).toEqual([lag]);
+    expect(said(generator)).toEqual([bottleneck]);
+    expect(said({ ...generator, mainProcess })).toEqual([bottleneck, lag]);
+    expect(said({ ...kept, mainProcess: { ...mainProcess, overloaded: false } })).toEqual([]);
   });
 });
 

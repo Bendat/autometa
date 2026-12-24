@@ -28,7 +28,7 @@ describe("generator health (PF25)", () => {
     for (let second = 0; second < 7; second += 1) health.tick();
     expect(health.summary()).toMatchObject({ overloaded: true, overloadedWindows: 5, loopDelayP99Ms: 90 });
     expect(generatorLines(health.summary())).toEqual([
-      "The load generator may be the bottleneck: its event loop was delayed 50 ms or more (p99) for 5 s, up to 90 ms. Fewer virtual users, or workers, would measure the target more truly.",
+      "The load generator may have been the bottleneck: its event loop was held up by 90 ms (p99) for 5 s, so the latencies include its own queueing; fewer virtual users, or more workers, would measure the target more truly.",
     ]);
   });
 

@@ -1338,3 +1338,40 @@ describe("the load over time (D-220 PF58)", () => {
     expect(section(without, "Run details")?.textContent).not.toContain("point per");
   });
 });
+
+describe("which of a load's processes fell behind (PF25)", () => {
+  const bottleneck =
+    "The load generator may have been the bottleneck: its event loop was held up by 90 ms (p99) for 5 s, so the latencies include its own queueing; fewer virtual users, or more workers, would measure the target more truly.";
+  const lag =
+    "The main process fell behind merging the workers' figures (loop delay p99 84 ms); the live line and the stop checks may lag.";
+  const behind = { windows: 60, loopDelayP99Ms: 90, overloadedWindows: 5, overloaded: true, cpuMs: 9000 };
+  const kept = { ...behind, loopDelayP99Ms: 2, overloadedWindows: 0, overloaded: false };
+  const mainProcess = { loopDelayP99Ms: 84, overloadedWindows: 6, overloaded: true };
+  const read = async (generator: NonNullable<LoadSummaryRecord["generator"]>) => {
+    const document = await open(cafeLoad({ workers: 2, generator }));
+    const atFirst = text(document);
+    await press(document, "Run details");
+    return { document, atFirst };
+  };
+
+  it("says the main process's lag as an amber note in Run details alone, and nothing of queueing", async () => {
+    const { document, atFirst } = await read({ ...kept, mainProcess });
+    expect(atFirst).not.toContain(lag);
+    const note = all(document, 'section[aria-label="Run details"] p.ld-lag');
+    expect(note.map((each) => [each.textContent, each.classList.contains("t-pending")])).toEqual([[lag, true]]);
+    expect(text(document)).not.toContain("queueing");
+    expect(text(document)).not.toContain("bottleneck");
+  });
+
+  it("says a generator's lag as the bottleneck it may have been, and nothing of the main process", async () => {
+    const { document, atFirst } = await read({ ...behind, mainProcess: { ...mainProcess, overloaded: false } });
+    expect(atFirst).toContain(bottleneck);
+    expect(text(document)).not.toContain("main process");
+  });
+
+  it("says both when both fell behind", async () => {
+    const { document } = await read({ ...behind, mainProcess });
+    expect(text(document)).toContain(bottleneck);
+    expect(text(document)).toContain(lag);
+  });
+});

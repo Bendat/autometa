@@ -297,6 +297,27 @@ describe("record schemas", () => {
     );
   });
 
+  it("accepts how far the main process of a load with workers fell behind, and refuses a part of it or a wrong one", () => {
+    const schema = RECORD_SCHEMAS[LOAD_SUMMARY_MEDIA_TYPE]!;
+    const mainProcess = { loopDelayP99Ms: 84.2, overloadedWindows: 6, overloaded: true };
+    const withMain = (main: unknown) => ({
+      ...LOAD_SUMMARY,
+      workers: 2,
+      generator: { windows: 12, loopDelayP99Ms: 3, overloadedWindows: 0, overloaded: false, cpuMs: 8400, mainProcess: main },
+    });
+    expect(validateRecord(schema, withMain(mainProcess))).toEqual([]);
+    const wrong: readonly unknown[] = [
+      {},
+      { ...mainProcess, loopDelayP99Ms: -1 },
+      { ...mainProcess, overloadedWindows: 1.5 },
+      { ...mainProcess, overloaded: "yes" },
+      { loopDelayP99Ms: 1, overloadedWindows: 0 },
+    ];
+    for (const main of wrong) {
+      expect(validateRecord(schema, withMain(main)), JSON.stringify(main)).not.toEqual([]);
+    }
+  });
+
   it("rejects a load summary whose teardown failures are empty or malformed", () => {
     const schema = RECORD_SCHEMAS[LOAD_SUMMARY_MEDIA_TYPE]!;
     // Absent when every teardown passed: never an empty array.
