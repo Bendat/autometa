@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { captureCallSite } from "../async/callsite";
 
@@ -91,9 +91,29 @@ describe("the call site of an assertion", () => {
     expect(Error.stackTraceLimit).toBe(limit);
   });
 
-  it("still finds the line where the host does not let the formatter be replaced", () => {
+  it("puts back a formatter that is read through an accessor", () => {
     const format = Error.prepareStackTrace;
-    Object.defineProperty(Error, "prepareStackTrace", { configurable: true, get: () => format, set: () => undefined });
+    const get = (): typeof format => format;
+    Object.defineProperty(Error, "prepareStackTrace", { configurable: true, get, set: () => undefined });
     expect(called()).toMatch(/callsite\.test\.ts:\d+$/);
+    expect(Object.getOwnPropertyDescriptor(Error, "prepareStackTrace")?.get).toBe(get);
+  });
+
+  it("still finds the line where the formatter cannot be replaced", () => {
+    const format = Error.prepareStackTrace;
+    const define = Object.defineProperty.bind(Object);
+    const refused = vi.spyOn(Object, "defineProperty").mockImplementation((target, key, attributes) => {
+      if (target === Error) {
+        throw new TypeError("frozen");
+      }
+      return define(target, key, attributes) as typeof target;
+    });
+    delete (Error as { prepareStackTrace?: unknown }).prepareStackTrace;
+    try {
+      expect(called()).toMatch(/callsite\.test\.ts:\d+$/);
+    } finally {
+      refused.mockRestore();
+      Error.prepareStackTrace = format;
+    }
   });
 });

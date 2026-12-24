@@ -52,18 +52,30 @@ const resolved = new Map<string, Frame>();
 /** The formatter {@link resolved} was read with: another one, installed since, may map differently. */
 let resolvedWith: unknown;
 
-function setFormatter(descriptor: PropertyDescriptor | undefined): void {
-  if (descriptor === undefined) {
-    delete (Error as { prepareStackTrace?: unknown }).prepareStackTrace;
-  } else {
-    Object.defineProperty(Error, "prepareStackTrace", descriptor);
-  }
-}
-
 /** What V8 gives for one frame, with the two methods Node 18's types do not list. */
 type Site = NodeJS.CallSite & { getScriptHash?: () => string; getScriptNameOrSourceURL(): string | undefined };
 
 const unformatted = (_error: Error, sites: NodeJS.CallSite[]): NodeJS.CallSite[] => sites;
+
+/** Puts the unformatted formatter in place, and says how to put back what was there. */
+function replaceFormatter(found: PropertyDescriptor | undefined): () => void {
+  // A plain writable property, as `source-map-support` leaves it, is assigned: that is twice as quick as defining it.
+  if (found?.writable === true) {
+    const host = Error as { prepareStackTrace?: unknown };
+    host.prepareStackTrace = unformatted;
+    return () => {
+      host.prepareStackTrace = found.value;
+    };
+  }
+  Object.defineProperty(Error, "prepareStackTrace", { value: unformatted, writable: true, configurable: true });
+  return () => {
+    if (found === undefined) {
+      delete (Error as { prepareStackTrace?: unknown }).prepareStackTrace;
+    } else {
+      Object.defineProperty(Error, "prepareStackTrace", found);
+    }
+  };
+}
 
 /**
  * The compiled place of the first frame above `entry` that is not Node's own, read without formatting or source-mapping
@@ -76,7 +88,7 @@ function placeOf(entry: (...args: never[]) => unknown): string | undefined {
   const holder: { stack?: unknown } = {};
   let sites: unknown;
   try {
-    Object.defineProperty(Error, "prepareStackTrace", { value: unformatted, writable: true, configurable: true });
+    const restore = replaceFormatter(formatter);
     try {
       Error.stackTraceLimit = SHALLOW_LIMIT;
       Error.captureStackTrace(holder, entry);
@@ -84,7 +96,7 @@ function placeOf(entry: (...args: never[]) => unknown): string | undefined {
       sites = holder.stack;
     } finally {
       Error.stackTraceLimit = limit;
-      setFormatter(formatter);
+      restore();
     }
   } catch {
     return undefined;
