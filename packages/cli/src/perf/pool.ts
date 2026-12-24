@@ -9,9 +9,10 @@ import { fork, type ChildProcess } from "node:child_process";
 import { DiagnosticError } from "@autometa/errors";
 import { runIdentity, runIdentityEnv } from "@autometa/env";
 import type { LoadTeardownFailure } from "@autometa/messages";
+import type { RunFixtureAddress } from "@autometa/suite-tree";
 
 import { resolveWorkerEntry } from "../runtime/workers/entry-path";
-import { reviveError } from "../runtime/workers/protocol";
+import { reviveError, type FixtureReply } from "../runtime/workers/protocol";
 import type { OpenModelSummary } from "./driver";
 import type { GeneratorSummary } from "./generator-health";
 import type { LoadFigures } from "./measurements";
@@ -43,6 +44,8 @@ export type PoolGroup = Omit<LoadWorkerGroup, "offsetMs">;
 export interface LoadPoolOptions {
   readonly workers: number;
   readonly init: LoadPoolInit;
+  /** Answers a worker's read of a run fixture, which this process builds (D-221). */
+  readonly readRunFixture: (fixture: RunFixtureAddress) => Promise<FixtureReply>;
   /** The load's one model; a load with `groups` has none. */
   readonly model?: LoadModel;
   /** The load's groups (PF49), instead of `model`: every worker carries a share of each. */
@@ -206,6 +209,13 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
               } else if (ready === workers) {
                 send({ type: "stop" });
               }
+              break;
+            case "fixture-read":
+              void options.readRunFixture(message.fixture).then((reply) => {
+                const answer: LoadMainMessage = { type: "fixture", id: message.id, ...reply };
+                // A worker that has gone is no longer waiting: its end is handled when it is seen.
+                if (child.connected) child.send(answer, () => undefined);
+              });
               break;
             case "window":
               figures = mergeFigures(figures, message.figures);

@@ -345,14 +345,15 @@ export default defineConfig({
     for (const line of teardownLines()) expect(line).not.toContain("complete");
   });
 
-  it.each([1, 2])("names run and feature fixtures as fixtures, once a process, with %i worker(s)", { timeout: 120_000 }, async (workers) => {
+  it.each([1, 2])("names run and feature fixtures as fixtures, with %i worker(s)", { timeout: 120_000 }, async (workers) => {
     cafe.reset({ signOut: 204 });
     project({ fixtures: ["run", "feature"], features: 2 });
     expect((await perf({ workers })).exitCode).toBe(1);
+    // A feature fixture is built by each process; a run fixture once for the whole load (D-221).
     const who = workers === 1 ? "1 worker" : "2 workers · and the smoke pass";
     expect(teardownLines().sort()).toEqual([
       `Teardown failed · fixture "board" (feature) · ${who} · the figures are complete`,
-      `Teardown failed · fixture "oven" (run) · ${who} · the figures are complete`,
+      `Teardown failed · fixture "oven" (run) · the figures are complete`,
     ]);
     expect(record().teardownFailures?.map((failure) => failure.kind)).toEqual(["fixture", "fixture"]);
   });

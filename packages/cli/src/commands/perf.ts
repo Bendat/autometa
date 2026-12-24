@@ -61,6 +61,7 @@ import {
   type StoppingThreshold,
 } from "../perf/thresholds";
 import { quarantinedKey, registerFeatures } from "../runtime/standalone-features";
+import { createRunReader, serializedBeforeRuns } from "../runtime/workers/run-scope";
 import { resolveFeatureFiles } from "../runtime/standalone-run";
 import { buildCatalogue, DEFAULT_MESSAGES_PATH, implementationVersion } from "../utils/messages-output";
 import { reportCommandError } from "../utils/report-command-error";
@@ -389,9 +390,12 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
       },
       ...(workers > 1
         ? {
-            drive: () =>
+            drive: async () =>
               runPooledLoad({
                 workers,
+                // This process is the run (D-221): `load.setUp` has run `BeforeRun` here, a worker's run fixture is built
+                // here, and `load.tearDown`, after every worker, runs `AfterRun` and closes the run's fixtures.
+                readRunFixture: createRunReader(write),
                 init: {
                   cwd,
                   configPath: filePath,
@@ -404,6 +408,7 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
                   mix: mix.map(({ scenario, weight }) => ({ scenario: loadScenarioId(scenario), weight })),
                   warmUpMs,
                   limitMs,
+                  beforeRun: await serializedBeforeRuns(),
                 },
                 ...(groups
                   ? {

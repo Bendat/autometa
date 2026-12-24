@@ -1,7 +1,8 @@
 /**
  * A worker process's part of a load (design performance-mode PF38): it registers the project the main process compiled,
  * finds the same scenarios, and drives its share of the model with its own clock, sending what it measured each second
- * (PF26). The main process ran the smoke gate; each worker runs its own set-up and tear-down. Like the main process, it
+ * (PF26). The main process ran the smoke gate; each worker runs its own set-up and tear-down, and
+ * reaches the run's own (`run` fixtures, `BeforeRun`, `AfterRun`) in the main process (D-221). Like the main process, it
  * sends only to the load's targets (PF35), and with undici unless `perf.transport` says fetch (D-213).
  */
 import { DiagnosticError } from "@autometa/errors";
@@ -15,6 +16,7 @@ import { loadExecutorConfig } from "../loaders/config";
 import { registerFeatures } from "../runtime/standalone-features";
 import { exemplarViewsOf } from "./exemplar-views";
 import { serializeError } from "../runtime/workers/protocol";
+import { createRunLink } from "../runtime/workers/run-link";
 import { ExemplarRecorder } from "./exemplar-recorder";
 import { createLoadRuntime, loadScenarioId, type LoadScenario } from "./load-runtime";
 import { periodPlanOf } from "./periods";
@@ -60,6 +62,8 @@ export function runLoadWorker(channel: LoadWorkerChannel): void {
 
   /** Resolves once the message has left, so the process can end after it. */
   const sent = (message: LoadWorkerMessage): Promise<void> => new Promise((resolve) => channel.send(message, resolve));
+  // The run's fixtures and `BeforeRun` / `AfterRun` are the main process's (D-221), reached as a run's workers reach them.
+  const link = createRunLink((request) => channel.send(request));
 
   const run = async (init: LoadWorkerInit): Promise<void> => {
     registerEnvironmentSecrets();
@@ -91,6 +95,7 @@ export function runLoadWorker(channel: LoadWorkerChannel): void {
       ...(init.modules ? { modules: [...init.modules] } : {}),
       ...(init.bundle ? { bundle: init.bundle } : {}),
       runtime: load.runtime,
+      host: { name: "a load with workers", wholeRun: false, worker: "one worker process", run: link.host(init.beforeRun) },
       retries: 0,
       repeat: 1,
       ignoreQuarantine: true,
@@ -176,6 +181,8 @@ export function runLoadWorker(channel: LoadWorkerChannel): void {
         return;
       }
       run(message.init).then(() => process.exit(0), fail);
+    } else if (message.type === "fixture") {
+      link.answer(message);
     } else if (message.type === "start") {
       start();
     } else if (message.type === "stop") {

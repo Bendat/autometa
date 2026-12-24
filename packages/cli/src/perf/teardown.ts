@@ -24,9 +24,16 @@ export function processTeardownFailures(origins: readonly TeardownOrigin[]): Tea
   return [...new Map(failures.map((failure) => [JSON.stringify(failure), failure])).values()];
 }
 
-/** One failure as the load counts it: what failed in the smoke pass is said, and is not one of the load's own. */
+/**
+ * One failure as the load counts it: what failed in the smoke pass is said, and is not one of the load's own. What the
+ * run does once (its fixtures, `AfterRun`) is the whole load's, and counted once, whichever process ran the smoke pass.
+ */
 export function teardownFailureOf({ virtualUser: _, ...origin }: TeardownOrigin, smokePass: boolean): LoadTeardownFailure {
-  return smokePass ? { ...origin, count: 0, smokePass: true } : { ...origin, count: 1 };
+  if (origin.kind === "hook") {
+    const { run, ...hook } = origin;
+    return smokePass && !run ? { ...hook, count: 0, smokePass: true } : { ...hook, count: 1 };
+  }
+  return smokePass && origin.scope !== "run" ? { ...origin, count: 0, smokePass: true } : { ...origin, count: 1 };
 }
 
 /** A worker that went wrong once its figures were in: a failed tear-down, not a lost worker. */

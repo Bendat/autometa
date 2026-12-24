@@ -70,12 +70,13 @@ const standIns = (
   return { inits, start };
 };
 
-const init = { cwd: "/", configPath: "/autometa.config.ts", environment: "load", featureFiles: [], mix: [], warmUpMs: 0 };
+const readRunFixture = async () => ({ value: "" });
+const init = { cwd: "/", configPath: "/autometa.config.ts", environment: "load", featureFiles: [], mix: [], warmUpMs: 0, beforeRun: [] };
 
 describe("a load with groups over workers (PF49)", () => {
   it("gives every worker its share of each group, one user to each of the first workers of a small closed group", async () => {
     const workers = standIns(() => []);
-    await runPooledLoad({ workers: 2, init, groups, seed: 3, start: workers.start });
+    await runPooledLoad({ readRunFixture, workers: 2, init, groups, seed: 3, start: workers.start });
     expect(workers.inits.map((each) => each.seed)).toEqual([3, 4]);
     expect(workers.inits.map((each) => each.model)).toEqual([undefined, undefined]);
     expect(workers.inits[0]?.loadGroups).toEqual([
@@ -105,7 +106,7 @@ describe("a load with groups over workers (PF49)", () => {
           ]
         : [{ name: "feed", startMs: 650, endMs: 1700 }]
     );
-    const outcome = await runPooledLoad({ workers: 2, init, groups, seed: 1, start: workers.start });
+    const outcome = await runPooledLoad({ readRunFixture, workers: 2, init, groups, seed: 1, start: workers.start });
     expect(outcome.groups).toEqual([
       { name: "feed", scenarios: ["Place an order"], startMs: 610, endMs: 1700 },
       { name: "search", scenarios: ["Search the menu"], startMs: 2, endMs: 1002 },
@@ -116,7 +117,7 @@ describe("a load with groups over workers (PF49)", () => {
 
   it("says a group no worker measured started when it was due and took no time", async () => {
     const workers = standIns(() => [{ name: "feed", startMs: 600, endMs: 600 }]);
-    const outcome = await runPooledLoad({ workers: 1, init, groups, seed: 1, start: workers.start });
+    const outcome = await runPooledLoad({ readRunFixture, workers: 1, init, groups, seed: 1, start: workers.start });
     expect(outcome.groups?.map((group) => [group.startMs, group.endMs])).toEqual([
       [600, 600],
       [0, 0],
@@ -130,7 +131,7 @@ describe("a load with groups over workers (PF49)", () => {
     const ends: (number | undefined)[] = [];
     // A scenario's rate is judged over its group's time: a finished group's must not grow and its rate decay.
     const check = (soFar: { groups?: readonly { endMs: number }[] }) => ends.push(soFar.groups?.[0]?.endMs);
-    await runPooledLoad({ workers: 1, init, groups: [short], seed: 1, start: workers.start, watch: { everyMs: 50, check } });
+    await runPooledLoad({ readRunFixture, workers: 1, init, groups: [short], seed: 1, start: workers.start, watch: { everyMs: 50, check } });
     expect(ends.length).toBeGreaterThan(0);
     expect(ends.at(-1)).toBe(20);
   });
@@ -139,7 +140,7 @@ describe("a load with groups over workers (PF49)", () => {
     const workers = standIns((own) => [{ name: "default", startMs: own.number === 1 ? 1002 : 1010, endMs: own.number === 1 ? 6000 : 6002 }]);
     const model = { kind: "closed" as const, vus: 2, durationMs: 5000 };
     const mix = [{ scenario: "Search the menu", weight: 1 }];
-    const outcome = await runPooledLoad({ workers: 2, init: { ...init, mix, warmUpMs: 1000 }, model, seed: 1, start: workers.start });
+    const outcome = await runPooledLoad({ readRunFixture, workers: 2, init: { ...init, mix, warmUpMs: 1000 }, model, seed: 1, start: workers.start });
     expect(workers.inits.map((each) => each.loadGroups)).toEqual([undefined, undefined]);
     expect(outcome.groups).toEqual([{ name: "default", scenarios: ["Search the menu"], startMs: 1002, endMs: 6002 }]);
     // Not the second the warm-up took: a rate is of what was measured, and the report's "of 5s" holds.
@@ -149,11 +150,11 @@ describe("a load with groups over workers (PF49)", () => {
   it("hands every worker the duration limit, and says when one of them was stopped by it", async () => {
     const workers = standIns(() => [], 0, (own) => own.number === 2);
     const model = { kind: "closed" as const, vus: 2, iterations: 1000 };
-    const outcome = await runPooledLoad({ workers: 2, init: { ...init, limitMs: 1000 }, model, seed: 1, start: workers.start });
+    const outcome = await runPooledLoad({ readRunFixture, workers: 2, init: { ...init, limitMs: 1000 }, model, seed: 1, start: workers.start });
     expect(workers.inits.map((each) => each.limitMs)).toEqual([1000, 1000]);
     expect(outcome.cutAtLimit).toBe(true);
     const whole = standIns(() => []);
-    expect(await runPooledLoad({ workers: 1, init, model, seed: 1, start: whole.start })).not.toHaveProperty("cutAtLimit");
+    expect(await runPooledLoad({ readRunFixture, workers: 1, init, model, seed: 1, start: whole.start })).not.toHaveProperty("cutAtLimit");
   });
 });
 
@@ -176,7 +177,7 @@ describe("a load's periods over workers (PF54)", () => {
         },
       ],
     }));
-    const outcome = await runPooledLoad({ workers: 2, init, groups, seed: 1, start: workers.start });
+    const outcome = await runPooledLoad({ readRunFixture, workers: 2, init, groups, seed: 1, start: workers.start });
     const [quiet] = outcome.figures.periods ?? [];
     expect(quiet?.scenarios).toHaveLength(1);
     expect(quiet?.scenarios[0]).toMatchObject({ errors: 1, latency: { count: 2, min: 100, max: 200 } });
@@ -188,7 +189,7 @@ describe("a load's periods over workers (PF54)", () => {
     const workers = standIns(() => [], 150);
     const seen: (number | undefined)[] = [];
     const check = (soFar: { clockMs?: number }) => seen.push(soFar.clockMs);
-    await runPooledLoad({ workers: 1, init, groups, seed: 1, start: workers.start, watch: { everyMs: 50, check } });
+    await runPooledLoad({ readRunFixture, workers: 1, init, groups, seed: 1, start: workers.start, watch: { everyMs: 50, check } });
     expect(seen.length).toBeGreaterThan(0);
     // From the start, not from when measuring began.
     expect(seen[0]).toBeGreaterThan(20);
@@ -221,7 +222,7 @@ describe("a load's series over workers (PF57)", () => {
           : { window: [second(0, 90, 2, 10)], done: [] }
     );
     const series = new SeriesBuilder(["feed", "search"], { limitMs: 60_000 });
-    const outcome = await runPooledLoad({ workers: 2, init, groups, seed: 1, series, start: workers.start });
+    const outcome = await runPooledLoad({ readRunFixture, workers: 2, init, groups, seed: 1, series, start: workers.start });
     const [first, after] = outcome.series?.points ?? [];
     expect(first?.groups[1]).toEqual({ arrivals: 100, completed: 100, errors: 0, dropped: 0, activeUsers: 5 });
     expect((first?.p95["operation:searchMenu"] as number) / 100).toBeCloseTo(1, 1);

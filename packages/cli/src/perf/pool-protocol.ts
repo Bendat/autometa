@@ -6,7 +6,8 @@
 import type { LoadTeardownFailure } from "@autometa/messages";
 
 import type { RunBundle } from "../runtime/standalone-features";
-import type { SerializedError } from "../runtime/workers/protocol";
+import type { FixtureReply, SerializedBeforeRun, SerializedError } from "../runtime/workers/protocol";
+import type { FixtureReadRequest } from "../runtime/workers/run-link";
 import type { GeneratorSummary } from "./generator-health";
 import type { ExemplarCandidate } from "./exemplars";
 import type { LoadFigures } from "./measurements";
@@ -14,7 +15,7 @@ import type { OpenModelSummary } from "./driver";
 import type { GroupSpan, LoadModel } from "./run-load";
 import type { SeriesSecond } from "./series";
 
-export const PERF_PROTOCOL_VERSION = 6;
+export const PERF_PROTOCOL_VERSION = 7;
 
 /** The environment variable that makes the worker entry a load's worker. */
 export const PERF_WORKER_ENV_VAR = "AUTOMETA_PERF_WORKER";
@@ -57,6 +58,8 @@ export interface LoadWorkerInit {
   readonly limitMs?: number;
   readonly seed: number;
   readonly warmUpMs: number;
+  /** The `BeforeRun` hooks, which ran in the main process before any worker was started (D-221). */
+  readonly beforeRun: readonly SerializedBeforeRun[];
 }
 
 /** What a worker ran, sent when its share is done: its last window's figures, the rest having gone as windows. */
@@ -81,10 +84,14 @@ export type LoadMainMessage =
   /** Every worker is ready: start the share now. */
   | { readonly type: "start" }
   /** Start no more iterations: a stop, a refused target, Ctrl-C. */
-  | { readonly type: "stop" };
+  | { readonly type: "stop" }
+  /** Answers the `fixture-read` with the same `id`, as a run's main process answers its workers. */
+  | ({ readonly type: "fixture"; readonly id: number } & FixtureReply);
 
 export type LoadWorkerMessage =
   | { readonly type: "ready"; readonly version: number }
+  /** Asks for a run fixture's value, which the main process builds (D-221). */
+  | FixtureReadRequest
   /** What the worker measured in the last second (PF26). */
   | {
       readonly type: "window";

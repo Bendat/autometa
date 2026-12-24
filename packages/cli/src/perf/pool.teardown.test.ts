@@ -52,8 +52,9 @@ const load = async (then: Parameters<typeof standIns>[0]) => {
   const workers = standIns(then);
   const onLost = vi.fn();
   const outcome = await runPooledLoad({
+    readRunFixture,
     workers: 2,
-    init: { cwd: "/", configPath: "/autometa.config.ts", environment: "load", featureFiles: [], mix: [], warmUpMs: 0 },
+    init: { cwd: "/", configPath: "/autometa.config.ts", environment: "load", featureFiles: [], mix: [], warmUpMs: 0, beforeRun: [] },
     model: { kind: "closed", vus: 2, iterations: 6 },
     seed: 1,
     start: workers.start,
@@ -66,6 +67,8 @@ const exit = (code: number) => (child: EventEmitter & { exitCode: number | null 
   child.exitCode = code;
   child.emit("exit", code);
 };
+
+const readRunFixture = async () => ({ value: "" });
 
 describe("a worker that goes wrong after its figures are in", () => {
   it.each([
