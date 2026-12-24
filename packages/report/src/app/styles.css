@@ -3697,3 +3697,147 @@ button.ld-row:hover {
     display: none;
   }
 }
+
+/* ---- the design language (D-218): verdict card, gate line, rows ------------------------------------ */
+.verdict-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.vc-head {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+.vc-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+.vc-headline {
+  margin: 0;
+  font-size: 15px;
+}
+.vc-word {
+  font-size: 20px;
+  margin-right: 6px;
+}
+.vc-context p {
+  margin: 0;
+}
+.gate-line {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.gate-head {
+  margin: 0;
+}
+.lg-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.lg-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.row-body {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  gap: 10px;
+  align-items: flex-start;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  padding: 6px 8px;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+}
+button.row-body:hover {
+  background: var(--hover);
+}
+.lg-row.selected .row-body {
+  background: var(--hover);
+  box-shadow: inset 3px 0 0 var(--failed);
+}
+.row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.row-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+/* Names wrap to two lines, then clamp; the whole name is the title, and opening the row shows it (DL6, DL27). */
+.row-name {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.row-figures {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.row-action {
+  padding: 6px 0;
+  white-space: nowrap;
+}
+.lg-more,
+.gate-fold {
+  align-self: flex-start;
+  padding: 2px 8px;
+}
+.lg-chev {
+  display: inline-block;
+  margin-right: 4px;
+  transition: transform 0.15s;
+}
+.lg-chev.open {
+  transform: rotate(90deg);
+}
+.gate-flags {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+@media (max-width: 760px) {
+  .lg-row {
+    flex-wrap: wrap;
+  }
+  .row-body {
+    flex-wrap: wrap;
+  }
+  .row-figures {
+    align-items: flex-start;
+    flex-direction: row;
+    gap: 8px;
+    flex-basis: 100%;
+    padding-left: 24px;
+  }
+  .row-action {
+    padding: 0 0 4px 32px;
+  }
+}

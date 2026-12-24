@@ -4,6 +4,7 @@
 import { useState } from "preact/hooks";
 
 import { fmtMs } from "../format.js";
+import { PAGE_SIZE } from "../language.js";
 import {
   chartBound,
   chartOf,
@@ -16,6 +17,8 @@ import {
   failedWorstFirst,
   figuresOf,
   flaggedScenarios,
+  gateOf,
+  type GateRow,
   iterationBreakdown,
   leadOf,
   loadSummaryOf,
@@ -54,7 +57,7 @@ import { hasGroups, run } from "../state.js";
 import { Disclosure, StepText } from "./bits.js";
 import { Expander } from "./Attachments.js";
 import { FlagMark, Icon, StatusMark } from "./icons.js";
-import { Chips } from "./language.js";
+import { Chips, FoldList, GateLine, Row, VerdictCard } from "./language.js";
 import { Picker } from "./Picker.js";
 import { StepFrame } from "./Scenario.js";
 
@@ -94,45 +97,121 @@ const Outcomes = ({ outcomes }: { outcomes: Readonly<Record<string, number>> }) 
 
 const VERDICT_MARK = { pass: "passed", fail: "failed", stop: "pending", neutral: "unknown" } as const;
 
-function VerdictCard({
+/** What a gate row's action says: where its evidence is. */
+const openLabel = (row: GateRow): string =>
+  row.outcome.target === "scenario" ? "Open the scenario" : "Open the step";
+
+function GateRowView({
+  row,
+  selected,
+  onSelect,
+  jump,
+}: {
+  row: GateRow;
+  selected?: boolean;
+  onSelect?: () => void;
+  jump: (place: Place) => void;
+}) {
+  const { place } = row;
+  return (
+    <Row
+      mark={<StatusMark status={row.outcome.passed ? "unknown" : "failed"} size={14} label={false} />}
+      chips={[row.chip]}
+      name={row.name}
+      mono={row.mono}
+      path={row.path}
+      figures={
+        <>
+          <span class="muted">{row.against}</span>
+          {row.over && <span class="t-failed">{row.over}</span>}
+        </>
+      }
+      {...(selected !== undefined ? { selected } : {})}
+      {...(onSelect ? { onSelect } : {})}
+      action={place ? { label: openLabel(row), onClick: () => jump(place) } : undefined}
+    />
+  );
+}
+
+function LoadVerdict({
   record,
   verdict,
+  selected,
+  onSelect,
   onFlagged,
+  jump,
 }: {
   record: LoadSummaryRecord;
   verdict: Verdict;
+  selected: number;
+  onSelect: (at: number) => void;
   onFlagged: () => void;
+  jump: (place: Place) => void;
 }) {
-  const offers = verdict.tone === "pass" && verdict.flagged > 0;
+  const gate = gateOf(record);
+  const total = record.thresholds.length;
+  const counted =
+    record.iterations === 0
+      ? `${total} declared · nothing measured`
+      : [gate.failed.length > 0 ? `${gate.failed.length} failed` : "", gate.held.length > 0 ? `${gate.held.length} held` : ""]
+          .filter(Boolean)
+          .join(" · ");
   return (
-    <section class="sheet ld-verdict" aria-label="Load verdict">
-      <StatusMark status={VERDICT_MARK[verdict.tone]} size={36} label={false} />
-      <div class="ld-main">
-        <div class="ld-headline">
-          <h2 class={`t-${VERDICT_MARK[verdict.tone]}`}>{verdict.label}</h2>
-          <span>
-            {verdict.headline}
-            {offers ? (
-              <>
-                {" · "}
-                <button class="linkish ld-flagged" onClick={onFlagged}>
-                  {plural(verdict.flagged, "scenario")} flagged
-                </button>
-              </>
-            ) : verdict.tone === "pass" ? (
-              "."
-            ) : null}
-          </span>
-        </div>
-        <p class="note">{verdict.line}</p>
-        {record.generator?.overloaded && (
-          <p class="note t-pending">
-            The load generator may have been the bottleneck: its event loop was held up by{" "}
-            {fmtMs(record.generator.loopDelayP99Ms)} (p99), so the latencies include its own queueing.
-          </p>
-        )}
-      </div>
-    </section>
+    <VerdictCard
+      label="Load verdict"
+      mark={<StatusMark status={VERDICT_MARK[verdict.tone]} size={36} label={false} />}
+      word={verdict.label}
+      tone={`t-${VERDICT_MARK[verdict.tone]}`}
+      sentence={verdict.headline + (verdict.tone === "pass" ? "." : "")}
+      context={
+        <>
+          <p>{verdict.line}</p>
+          {record.generator?.overloaded && (
+            <p class="t-pending">
+              The load generator may have been the bottleneck: its event loop was held up by{" "}
+              {fmtMs(record.generator.loopDelayP99Ms)} (p99), so the latencies include its own queueing.
+            </p>
+          )}
+        </>
+      }
+    >
+      {(total > 0 || gate.flags.length > 0) && (
+        <GateLine
+          title="Thresholds"
+          count={counted}
+          failed={
+            gate.failed.length > 0 && (
+              <FoldList
+                items={gate.failed}
+                more={(hidden) => `${hidden} more failed`}
+                render={(row, at) => (
+                  <GateRowView key={at} row={row} selected={at === selected} onSelect={() => onSelect(at)} jump={jump} />
+                )}
+              />
+            )
+          }
+          held={
+            gate.held.length > 0 && record.iterations > 0
+              ? {
+                  summary: `${gate.held.length} held · ${gate.heldMeasures}`,
+                  rows: (
+                    <FoldList
+                      items={gate.held}
+                      size={PAGE_SIZE}
+                      more={(hidden) => `${hidden} more held`}
+                      render={(row, at) => <GateRowView key={at} row={row} jump={jump} />}
+                    />
+                  ),
+                }
+              : undefined
+          }
+          flags={{
+            facts: gate.flags,
+            action: verdict.flagged > 0 ? { label: "Show in scenarios", onClick: onFlagged } : undefined,
+          }}
+        />
+      )}
+    </VerdictCard>
   );
 }
 
@@ -199,27 +278,24 @@ function EvidenceList({ group, jump }: { group: EvidenceGroup; jump: (place: Pla
 
 function FailCard({
   record,
-  failed,
+  outcome,
   jump,
 }: {
   record: LoadSummaryRecord;
-  failed: readonly Threshold[];
+  outcome: Threshold;
   jump: (place: Place) => void;
 }) {
-  const [picked, setPicked] = useState(0);
-  const [more, setMore] = useState(false);
-  const at = Math.min(picked, failed.length - 1);
-  const outcome = failed[at] as Threshold;
   const lead = leadOf(record, outcome);
-  const others = failed.map((each, index) => ({ each, index })).filter(({ index }) => index !== at);
+  // A failed step's slow iterations against its typical ones (D-216), beside its evidence.
+  const step =
+    outcome.target === "step"
+      ? record.steps.find((each) => !each.setUp && each.definition !== undefined && each.definition === outcome.name)
+      : undefined;
+  const mix = step ? tailVsTypicalOf(step) : undefined;
   return (
     <section class="sheet ld-lead" aria-label="Threshold failed">
       <div>
-        <h2 class="ld-eyebrow t-failed">
-          {failed.length > 1
-            ? `Threshold failed · ${at + 1} of ${failed.length}, largest overshoot first`
-            : "Threshold failed"}
-        </h2>
+        <h2 class="ld-eyebrow t-failed">Threshold failed</h2>
         <p class="note">{lead.context}</p>
         <p>
           <span class={lead.mono ? "mono" : undefined}>{lead.name}</span> {outcome.metric}
@@ -229,42 +305,6 @@ function FailCard({
         </p>
         <p class="note">{lead.note}</p>
       </div>
-      {others.length > 0 && (
-        <div>
-          <button class="linkish ld-more t-failed" aria-expanded={more} onClick={() => setMore(!more)}>
-            <span class={`ld-chev ${more ? "open" : ""}`}>
-              <Icon name="chevron" size={14} />
-            </span>
-            and {others.length} more failed
-          </button>
-          {more && (
-            <ul class="ld-list">
-              {others.map(({ each, index }) => (
-                <li key={index}>
-                  <button
-                    class="ld-row ld-other"
-                    onClick={() => {
-                      setPicked(index);
-                      setMore(false);
-                    }}
-                  >
-                    <span class="note">{each.target}</span>
-                    <span>
-                      <span class={each.target === "operation" ? "mono" : undefined}>
-                        {each.name ?? "Whole run"}
-                      </span>{" "}
-                      {each.metric}
-                    </span>
-                    <strong>{measuredOf(each)}</strong>
-                    <span class="muted">against {each.bound}</span>
-                    <span class="ld-end t-failed">{overText(each)}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
       {lead.bar && (
         <div aria-hidden="true">
           <span class="ld-track">
@@ -283,6 +323,7 @@ function FailCard({
           <EvidenceList key={group.title} group={group} jump={jump} />
         ))}
       </div>
+      {mix && <PartsMix mix={mix} />}
     </section>
   );
 }
@@ -349,82 +390,65 @@ function StoppedCard({ record }: { record: LoadSummaryRecord }) {
 
 // ---- thresholds ---------------------------------------------------------------------------------------
 
-function Thresholds({ record }: { record: LoadSummaryRecord }) {
+/** Every threshold as a table (Q-213): in Run details, for whoever wants the grid. */
+function ThresholdTable({ record }: { record: LoadSummaryRecord }) {
   const failed = failedWorstFirst(record.thresholds);
   const rows = [...failed, ...record.thresholds.filter((outcome) => outcome.passed)];
-  const passed = record.thresholds.length - failed.length;
   return (
-    <section class="sheet ld-sec" aria-label="Thresholds">
-      <Disclosure
-        title="Thresholds"
-        summary={
-          record.iterations === 0 ? (
-            `${record.thresholds.length} declared · nothing measured`
-          ) : failed.length > 0 ? (
-            <span class="t-failed">
-              {failed.length} failed · {passed} passed
-            </span>
-          ) : (
-            `All ${passed} passed`
-          )
-        }
-      >
-        <div class="ld-scroll">
-          <table class="t">
-            <thead>
-              <tr>
-                {["Result", "Target, what it measures", "Name", "Metric", "Bound", "Measured"].map((head) => (
-                  <th key={head} scope="col">
-                    {head}
-                  </th>
-                ))}
+    <div class="ld-scroll">
+      <table class="t">
+        <thead>
+          <tr>
+            {["Result", "Target, what it measures", "Name", "Metric", "Bound", "Measured"].map((head) => (
+              <th key={head} scope="col">
+                {head}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((outcome, at) => {
+            const tone =
+              record.iterations === 0 && outcome.measured === undefined
+                ? ("unknown" as const)
+                : outcome.passed
+                ? ("passed" as const)
+                : ("failed" as const);
+            const over = overText(outcome);
+            return (
+              <tr key={at}>
+                <td class={tone === "failed" ? "t-failed" : undefined}>
+                  {tone === "unknown" ? "Not evaluated" : tone === "passed" ? "Held" : "Failed"}
+                </td>
+                <td>
+                  {outcome.target}
+                  <div class="note">{MEASURES[outcome.target]}</div>
+                </td>
+                <th scope="row">
+                  <span class={outcome.target === "operation" ? "mono" : undefined}>
+                    {outcome.name ?? "whole run"}
+                  </span>
+                  {outcome.stopOnFail && (
+                    <span
+                      class={`ld-flag${stoppedTheLoad(record, outcome) ? " fail" : " info"}`}
+                      title={stoppedTheLoad(record, outcome) ? "This bound stopped the load" : "Stops the load when it keeps failing"}
+                    >
+                      {stoppedTheLoad(record, outcome) ? "stopOnFail: stopped the load" : "stopOnFail"}
+                    </span>
+                  )}
+                </th>
+                <td class="mono">{outcome.metric}</td>
+                <td>{outcome.bound}</td>
+                <td class={tone === "failed" ? "t-failed" : undefined}>
+                  {measuredOf(outcome)}
+                  {over ? ` · ${over}` : ""}
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {rows.map((outcome, at) => {
-                const tone =
-                  record.iterations === 0 && outcome.measured === undefined
-                    ? ("unknown" as const)
-                    : outcome.passed
-                    ? ("passed" as const)
-                    : ("failed" as const);
-                const over = overText(outcome);
-                return (
-                  <tr key={at}>
-                    <td class={`t-${tone}`}>
-                      {tone === "unknown" ? "Not evaluated" : tone === "passed" ? "Passed" : "Failed"}
-                    </td>
-                    <td>
-                      {outcome.target}
-                      <div class="note">{MEASURES[outcome.target]}</div>
-                    </td>
-                    <th scope="row">
-                      <span class={outcome.target === "operation" ? "mono" : undefined}>
-                        {outcome.name ?? "whole run"}
-                      </span>
-                      {outcome.stopOnFail && (
-                        <span
-                          class={`ld-flag${stoppedTheLoad(record, outcome) ? " fail" : " info"}`}
-                          title={stoppedTheLoad(record, outcome) ? "This bound stopped the load" : "Stops the load when it keeps failing"}
-                        >
-                          {stoppedTheLoad(record, outcome) ? "stopOnFail: stopped the load" : "stopOnFail"}
-                        </span>
-                      )}
-                    </th>
-                    <td class="mono">{outcome.metric}</td>
-                    <td>{outcome.bound}</td>
-                    <td class={`t-${tone}`}>
-                      {measuredOf(outcome)}
-                      {over ? ` · ${over}` : ""}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </Disclosure>
-    </section>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -1131,6 +1155,11 @@ function Details({ record }: { record: LoadSummaryRecord }) {
             </div>
           ))}
         </dl>
+        {record.thresholds.length > 0 && (
+          <Disclosure title="All thresholds" summary={count(record.thresholds.length)}>
+            <ThresholdTable record={record} />
+          </Disclosure>
+        )}
         {model.kind === "open" && (
           <table class="t">
             <caption class="note">Arrival stages</caption>
@@ -1169,9 +1198,10 @@ function Panel({ record }: { record: LoadSummaryRecord }) {
   }));
   const change = (next: Partial<Listing>): void => setListing((previous) => ({ ...previous, ...next }));
   const verdict = verdictOf(record);
-  const failed = failedWorstFirst(record.thresholds).filter(
-    (outcome) => !stoppedTheLoad(record, outcome) && record.iterations > 0
-  );
+  // The gate line's failed rows, worst first; pressing one picks the evidence the lead card shows (D-218 L3).
+  const failed = record.iterations > 0 ? failedWorstFirst(record.thresholds) : [];
+  const [selected, setSelected] = useState(0);
+  const lead = failed[Math.min(selected, failed.length - 1)];
   const showFlagged = (): void => {
     change({ open: true, filter: "attention", node: undefined, scenario: undefined, step: undefined, query: "", limit: PAGE });
     scrollTo("ld-mix");
@@ -1182,10 +1212,16 @@ function Panel({ record }: { record: LoadSummaryRecord }) {
   };
   return (
     <div class="ov ld">
-      <VerdictCard record={record} verdict={verdict} onFlagged={showFlagged} />
+      <LoadVerdict
+        record={record}
+        verdict={verdict}
+        selected={selected}
+        onSelect={setSelected}
+        onFlagged={showFlagged}
+        jump={jump}
+      />
       <StoppedCard record={record} />
-      {failed.length > 0 && <FailCard record={record} failed={failed} jump={jump} />}
-      <Thresholds record={record} />
+      {lead && !stoppedTheLoad(record, lead) && <FailCard record={record} outcome={lead} jump={jump} />}
       <Scenarios record={record} listing={listing} change={change} />
       <Errors record={record} />
       <Details record={record} />

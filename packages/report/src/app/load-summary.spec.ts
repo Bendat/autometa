@@ -165,8 +165,8 @@ describe("the Load panel's words and charts", () => {
   it("say the verdict: failed with the worst, held with how many are flagged, stopped, or nothing to judge", () => {
     expect(verdictOf(record)).toMatchObject({
       tone: "fail",
-      headline:
-        "1 of 4 thresholds failed: step “the order is ready within {int} minutes” p95 1.55 s against < 1s.",
+      // Never a name (D-218 L3): the sentence's length is fixed.
+      headline: "1 of 4 thresholds failed: a step's p95.",
     });
     const held = record.thresholds.map((outcome) => ({
       ...outcome,
@@ -185,7 +185,7 @@ describe("the Load panel's words and charts", () => {
       verdictOf(cafeLoad({ stoppedBy: { ...bound, failingMs: 30_000 } }))
         .headline
     ).toBe(
-      "stopOnFail stopped the load at 1m: step “the order is ready within {int} minutes” p95 1.55 s against < 1s."
+      "stopOnFail stopped the load at 1m: a step's p95."
     );
     expect(verdictOf(cafeLoad({ iterations: 0, thresholds: [] })).tone).toBe(
       "neutral"

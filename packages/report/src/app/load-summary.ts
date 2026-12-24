@@ -522,15 +522,9 @@ export interface Verdict {
   readonly line: string;
 }
 
-const whatFailed = (outcome: LoadThresholdOutcome): string => {
-  const who =
-    outcome.target === "run"
-      ? "run"
-      : outcome.target === "step"
-      ? `step “${outcome.name}”`
-      : outcome.name;
-  return `${who} ${againstBound(outcome)}`;
-};
+/** What failed, without its name, so a verdict's length is fixed (D-218 L3): `a step's p95`, `the run's errorRate`. */
+const whoseMetric = (outcome: LoadThresholdOutcome): string =>
+  `${outcome.target === "run" ? "the run" : outcome.target === "operation" ? "a request" : `a ${outcome.target}`}'s ${outcome.metric}`;
 
 export function verdictOf(record: LoadSummaryRecord): Verdict {
   const failed = failedWorstFirst(record.thresholds);
@@ -562,8 +556,7 @@ export function verdictOf(record: LoadSummaryRecord): Verdict {
     const outcome = record.thresholds.find((each) => stoppedTheLoad(record, each));
     const planned = plannedMs(record.model);
     const at = `${duration(record.wallMs)}${planned === undefined ? "" : ` of ${duration(planned)}`}`;
-    const who = by.target === "run" ? "run" : by.name;
-    const what = outcome ? whatFailed(outcome) : `${who} ${by.metric} ${by.bound}`;
+    const what = outcome ? whoseMetric(outcome) : whoseMetric({ ...by, passed: false } as LoadThresholdOutcome);
     return verdict("fail", "Stopped early", `stopOnFail stopped the load at ${at}: ${what}.`);
   }
   const worst = failed[0];
@@ -571,8 +564,8 @@ export function verdictOf(record: LoadSummaryRecord): Verdict {
   if (worst && (record.iterations > 0 || failed.some((outcome) => outcome.measured !== undefined))) {
     const headline =
       failed.length === 1
-        ? `1 of ${total} thresholds failed: ${whatFailed(worst)}.`
-        : `${failed.length} of ${total} thresholds failed. Largest overshoot: ${whatFailed(worst)}.`;
+        ? `1 of ${total} thresholds failed: ${whoseMetric(worst)}.`
+        : `${failed.length} of ${total} thresholds failed; the worst is ${whoseMetric(worst)}.`;
     return verdict("fail", "Failed", record.stopped ? `${headline} The load was stopped early.` : headline);
   }
   if (record.iterations === 0) {
@@ -582,6 +575,112 @@ export function verdictOf(record: LoadSummaryRecord): Verdict {
   return record.stopped
     ? verdict("stop", "Stopped early", `The load was stopped before it ran its course. ${held} on what ran`)
     : verdict("pass", "Passed", held);
+}
+
+// ---- the gate line (D-218 L3) -------------------------------------------------------------------------
+
+/** One threshold as a gate-line row: its chip, its name (on the row, never in the chip), what it measures, its bound. */
+export interface GateRow {
+  readonly outcome: LoadThresholdOutcome;
+  readonly chip: ChipFact;
+  readonly name: string;
+  readonly mono: boolean;
+  /** Where it is and what it measures: `Step in Order a coffee · the step's wall time`. */
+  readonly path: string;
+  /** `against < 1s`. */
+  readonly against: string;
+  /** `0.55 s over (55%)`, for a failed row. */
+  readonly over?: string | undefined;
+  /** The place to open, when the record has one. */
+  readonly place?: Place | undefined;
+}
+
+export interface Gate {
+  /** Worst first, by overshoot. */
+  readonly failed: readonly GateRow[];
+  readonly held: readonly GateRow[];
+  /** `scenario p95, request p95, run rate`: what the held ones measure, each once. */
+  readonly heldMeasures: string;
+  /** Flags across the run, amber: worth a look, not failing. */
+  readonly flags: readonly Flag[];
+}
+
+const LEVEL_WORD: Record<LoadThresholdOutcome["target"], string> = {
+  run: "Run",
+  scenario: "Scenario",
+  step: "Step",
+  operation: "Request",
+};
+
+/** Where a threshold's evidence is: the first step it names or calls, or its scenario. */
+function placeOf(record: LoadSummaryRecord, outcome: LoadThresholdOutcome): Place | undefined {
+  if (outcome.target === "scenario") {
+    const entry = record.scenarios.find((each) => each.scenario === outcome.name);
+    return entry ? { scenario: scenarioIdOf(entry) } : undefined;
+  }
+  const step = record.steps.find((each) =>
+    outcome.target === "step"
+      ? each.definition !== undefined && each.definition === outcome.name
+      : outcome.target === "operation" && each.operations.some((call) => call.key === outcome.name)
+  );
+  return step ? stepPlace(step) : undefined;
+}
+
+function gateRow(record: LoadSummaryRecord, outcome: LoadThresholdOutcome): GateRow {
+  const step =
+    outcome.target === "step"
+      ? record.steps.find((each) => each.definition !== undefined && each.definition === outcome.name)
+      : undefined;
+  return {
+    outcome,
+    chip: outcome.passed
+      ? {
+          tone: "info",
+          kind: "Held",
+          measure: `${LEVEL[outcome.target]} ${outcome.metric}`,
+          figure: outcome.measured === undefined ? "not measured" : formatFigure(outcome.metric, outcome.measured),
+          detail: `${outcome.name ?? "The run"} ${againstBound(outcome)}`,
+        }
+      : failedChip(outcome),
+    name: step ? stepName(step) : outcome.name ?? "Whole run",
+    mono: outcome.target === "operation",
+    path: step
+      ? `${LEVEL_WORD.step} in ${step.scenario} · ${MEASURES.step}`
+      : `${LEVEL_WORD[outcome.target]} · ${MEASURES[outcome.target]}`,
+    against: `against ${outcome.bound}`,
+    ...(outcome.passed ? {} : { over: overText(outcome) }),
+    place: placeOf(record, outcome),
+  };
+}
+
+/** The run's flags, added up: its errors no threshold gates, its late starts, its steps mostly outside requests. */
+export function runFlags(record: LoadSummaryRecord): Flag[] {
+  const ungated = record.scenarios
+    .filter((entry) => !errorsGated(record, "scenario", entry.scenario))
+    .reduce((sum, entry) => sum + entry.errors, 0);
+  const late = record.scenarios.reduce((sum, entry) => sum + entry.late, 0);
+  const outside = record.steps.filter((step) => !step.setUp && breakdownOf(step).outsideShare >= OUTSIDE_REQUESTS_FLAG).length;
+  return [
+    ...(ungated > 0 ? [flagOf({ tone: "warn", kind: "Errors", figure: count(ungated), detail: `${plural(ungated, "iteration")} failed, and no threshold gates them` })] : []),
+    ...(late > 0 ? [flagOf({ tone: "warn", kind: "Late starts", figure: count(late), detail: `${plural(late, "iteration")} started late` })] : []),
+    ...(outside > 0
+      ? [flagOf({ tone: "warn", kind: "Outside requests", figure: plural(outside, "step"), detail: `${plural(outside, "step")} with half or more of their time outside requests` })]
+      : []),
+  ];
+}
+
+/** The gate line: the failed thresholds worst first, the held ones, and the run's flags (D-218 L3, DL19 to DL21). */
+export function gateOf(record: LoadSummaryRecord): Gate {
+  const measured = record.iterations > 0;
+  const failed = measured ? failedWorstFirst(record.thresholds) : [];
+  const held = record.thresholds.filter((outcome) => outcome.passed);
+  const measures = [...new Set(held.map((outcome) => `${LEVEL[outcome.target]} ${outcome.metric}`))];
+  return {
+    failed: failed.map((outcome) => gateRow(record, outcome)),
+    held: held.map((outcome) => gateRow(record, outcome)),
+    heldMeasures: measures.length > 4 ? `${measures.slice(0, 4).join(", ")}, …` : measures.join(", "),
+    flags: runFlags(record),
+  };
 }
 
 // ---- where the time goes, in figures that add up ------------------------------------------------------

@@ -173,12 +173,18 @@ describe("a failed load", () => {
     expect(lead).not.toContain("more failed");
   });
 
-  it("keeps one card when three failed, and swaps the picked one into it", async () => {
+  it("lists the failed thresholds in the verdict's gate line, and shows the pressed one's evidence (D-218 L3)", async () => {
     const document = await open(threeFailed());
     expect(all(document, ".ld-lead")).toHaveLength(1);
-    expect(text(document)).toContain("and 2 more failed");
-    await press(document, "and 2 more failed");
-    await press(document, /^run.*errorRate/);
+    const gate = must(all(document, ".gate-line")[0]);
+    const rows = [...gate.querySelectorAll(".lg-rows > .lg-row")] as unknown as HTMLElement[];
+    expect(rows).toHaveLength(3);
+    // Each row: one chip without a name, the name on the row.
+    expect(rows.map((row) => row.querySelector(".chip")?.textContent ?? "")).toContain("Failed · run errorRate 1.0%");
+    expect(gate.textContent).toContain("3 held · run errorRate, scenario p95, request p95");
+    expect(text(document)).not.toContain("more failed");
+    must(rows.find((row) => row.textContent?.includes("run errorRate"))?.querySelector<HTMLElement>(".row-body")).click();
+    await tick();
     expect(all(document, ".ld-lead")).toHaveLength(1);
     expect(
       section(document, "Threshold failed")?.querySelector(".ld-figure")
@@ -207,10 +213,14 @@ describe("a passing load with flags", () => {
       scenarios: [...record.scenarios, quiet],
     });
     const verdict = section(document, "Load verdict")?.textContent ?? "";
-    expect(verdict).toContain("All 4 thresholds held · 2 scenarios flagged");
+    expect(verdict).toContain("All 4 thresholds held.");
+    // The flag line: amber chips, worth a look, not failing (DL21).
+    expect(verdict).toContain("Worth a look, not failing:");
+    expect(verdict).toContain("Errors · 2");
+    expect(verdict).toContain("4 held");
     expect(section(document, "Threshold failed")).toBeUndefined();
     expect(scenarioRows(document)).toEqual([]);
-    await press(document, "2 scenarios flagged");
+    await press(document, "Show in scenarios");
     // Worst first (D-217): failed iterations come before steps with their time outside requests.
     expect(scenarioRows(document)).toEqual(["Read the menu", "Order a coffee"]);
     await press(document, "All · 3");
@@ -301,8 +311,9 @@ describe("what slow iterations spend their time on (D-216)", () => {
       ),
     };
   };
+  /** The mix under the failed step in the scenario list (the lead card has one too). */
   const mix = (document: ReportDocument): HTMLElement | undefined =>
-    all(document, ".ld-parts")[0];
+    all(document, ".ld-scenarios .ld-parts")[0];
 
   it("shows the slow iterations' parts against the typical ones under a step that failed its bound", async () => {
     const document = await open(withParts(cafeLoad()));
@@ -311,7 +322,8 @@ describe("what slow iterations spend their time on (D-216)", () => {
     expect(figure.textContent).toContain(
       "What the iterations over the bound spend their time on, against typical iterations"
     );
-    const bars = all(document, ".ld-parts-track").map(
+    expect(section(document, "Threshold failed")?.querySelector(".ld-parts")).toBeTruthy();
+    const bars = [...figure.querySelectorAll(".ld-parts-track")].map(
       (bar) => bar.getAttribute("aria-label") ?? ""
     );
     expect(bars).toHaveLength(2);
@@ -550,7 +562,9 @@ describe("a large mix, and a stopped load", () => {
         stoppedBy: { ...bound, failingMs: 30_000 },
       })
     );
-    await press(document, "Thresholds");
+    // The table is in Run details now (Q-213).
+    await press(document, "Run details");
+    await press(document, "All thresholds");
     const flags = all(document, ".ld-flag")
       .map((flag) => flag.textContent ?? "")
       .filter((words) => words.startsWith("stopOnFail"));
