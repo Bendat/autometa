@@ -24,6 +24,7 @@ import {
   type LoadWorkerInit,
   type LoadWorkerMessage,
 } from "./pool-protocol";
+import { lengthOf } from "./model";
 import type { GroupSpan, LoadModel, RanLoad } from "./run-load";
 import { splitGroup, splitModel } from "./split";
 
@@ -139,7 +140,8 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
             name: group.name,
             scenarios: group.mix.map(({ scenario }) => scenario),
             startMs: dueFrom(group),
-            endMs: Math.max(dueFrom(group), elapsed()),
+            // Until its schedule is over: a finished group's rate is not of the time the others go on for.
+            endMs: Math.min(Math.max(dueFrom(group), elapsed()), dueFrom(group) + (lengthOf(group.model) ?? Infinity)),
           })),
         }
       : {}),

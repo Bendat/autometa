@@ -26,7 +26,7 @@ const groups: readonly PoolGroup[] = [
 ];
 
 /** A worker that says it is ready, and on "start" reports the spans `spansOf` gives it and ends. */
-const standIns = (spansOf: (init: LoadWorkerInit) => readonly { name: string; startMs: number; endMs: number }[]) => {
+const standIns = (spansOf: (init: LoadWorkerInit) => readonly { name: string; startMs: number; endMs: number }[], runsForMs = 0) => {
   const inits: LoadWorkerInit[] = [];
   const start = (): ChildProcess => {
     let own: LoadWorkerInit | undefined;
@@ -41,13 +41,13 @@ const standIns = (spansOf: (init: LoadWorkerInit) => readonly { name: string; st
           inits.push(message.init);
           queueMicrotask(() => child.emit("message", { type: "ready", version: message.version }));
         } else if (message.type === "start") {
-          queueMicrotask(() => {
+          setTimeout(() => {
             const figures = { scenarios: [], steps: [], operations: [], errors: {}, unattributed: 0 };
             const spans = spansOf(own as LoadWorkerInit).map((span) => ({ ...span, scenarios: [] }));
             child.emit("message", { type: "done", done: { figures, iterations: 1, groups: spans } });
             child.exitCode = 0;
             child.emit("exit", 0);
-          });
+          }, runsForMs);
         }
       },
     });
@@ -108,5 +108,16 @@ describe("a load with groups over workers (PF49)", () => {
       [0, 0],
     ]);
     expect(outcome.wallMs).toBe(0);
+  });
+
+  it("ends a group's time so far where its schedule does, while other groups go on", async () => {
+    const workers = standIns(() => [], 150);
+    const short = { name: "search", startAtMs: 0, warmUpMs: 0, mix: [{ scenario: "Search the menu", weight: 1 }], model: { kind: "closed" as const, vus: 1, durationMs: 20 } };
+    const ends: (number | undefined)[] = [];
+    // A scenario's rate is judged over its group's time: a finished group's must not grow and its rate decay.
+    const check = (soFar: { groups?: readonly { endMs: number }[] }) => ends.push(soFar.groups?.[0]?.endMs);
+    await runPooledLoad({ workers: 1, init, groups: [short], seed: 1, start: workers.start, watch: { everyMs: 50, check } });
+    expect(ends.length).toBeGreaterThan(0);
+    expect(ends.at(-1)).toBe(20);
   });
 });
