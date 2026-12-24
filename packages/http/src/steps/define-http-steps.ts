@@ -55,6 +55,7 @@ import {
   type StatusInput,
 } from "./status";
 import { recordBody, recordHeader } from "./check-record";
+import { entrySites } from "./entry-sites";
 import { recordStatus } from "./status-record";
 import {
   applyTableToBody,
@@ -737,7 +738,17 @@ function buildHttpStepsPack(
 
   const preparedActions: PreparedAction[] = [];
 
+  const sites = entrySites(source);
+  const siteOf = (expression: string): { readonly source: SourceRef | undefined; readonly callSite: string | undefined } => {
+    const at = sites(expression);
+    return {
+      source: at,
+      callSite: at?.file === undefined ? callSite : at.line === undefined ? at.file : `${at.file}:${at.line}`,
+    };
+  };
+
   for (const [expression, def] of actionEntries) {
+    const { callSite } = siteOf(expression);
     const locOpt = callSite ? { location: callSite } : undefined;
     if (!isRecord(def)) {
       throw httpStepsError("AM4501", `defineHttpSteps("${name}"): action "${expression}" must be an object.`, locOpt);
@@ -900,6 +911,7 @@ function buildHttpStepsPack(
   const preparedChecks: PreparedCheck[] = [];
 
   for (const [expression, def] of checkEntries) {
+    const { callSite } = siteOf(expression);
     const locOpt = callSite ? { location: callSite } : undefined;
     if (!isRecord(def)) {
       throw httpStepsError("AM4501", `defineHttpSteps("${name}"): check "${expression}" must be an object.`, locOpt);
@@ -1074,6 +1086,7 @@ function buildHttpStepsPack(
     };
 
     for (const action of preparedActions) {
+      const { callSite, source: entrySource } = siteOf(action.expression);
       const actionHandler = async (...rawArgs: unknown[]) => {
         const world = (rawArgs[rawArgs.length - 1] ?? {}) as Record<string, unknown>;
         const stepArgs = rawArgs.slice(0, rawArgs.length - 1);
@@ -1356,12 +1369,15 @@ function buildHttpStepsPack(
         Object.defineProperty(actionHandler, WRAPS_SYMBOL, { value: wrappedFns });
       }
 
-      for (const keyword of action.keywords) {
-        stepsApi[keyword](action.expression, CUSTOM_STEP_DATA, actionHandler);
-      }
+      withStepSource(entrySource, () => {
+        for (const keyword of action.keywords) {
+          stepsApi[keyword](action.expression, CUSTOM_STEP_DATA, actionHandler);
+        }
+      });
     }
 
     for (const check of preparedChecks) {
+      const { callSite, source: entrySource } = siteOf(check.expression);
       const checkHandler = async (...rawArgs: unknown[]) => {
         const world = (rawArgs[rawArgs.length - 1] ?? {}) as Record<string, unknown>;
         const stepArgs = rawArgs.slice(0, rawArgs.length - 1);
@@ -1559,12 +1575,12 @@ function buildHttpStepsPack(
         Object.defineProperty(checkHandler, WRAPS_SYMBOL, { value: wrappedCheckFns });
       }
 
-      stepsApi.Then(check.expression, CUSTOM_STEP_DATA, checkHandler);
+      withStepSource(entrySource, () => stepsApi.Then(check.expression, CUSTOM_STEP_DATA, checkHandler));
     }
   };
 
-  // The tree registers the steps here, on the project's behalf: each is located where the project called `defineHttpSteps`,
-  // not at the line of this package that registers it.
+  // The tree registers the steps here, on the project's behalf: each is located where the project wrote its entry (or else
+  // called `defineHttpSteps`), not at the line of this package that registers it.
   const innerPack = withStepSource(source, () =>
     anchorNode
       ? defineStepPack(anchorNode, name, { state: stateDecl }, registerSteps as never)

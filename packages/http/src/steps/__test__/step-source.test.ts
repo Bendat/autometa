@@ -62,6 +62,46 @@ describe("where a mapped step is", () => {
     }
   });
 
+  describe("when the entries are written in the call", () => {
+    const INLINE = [
+      "exports.define = (defineHttpSteps) => {",
+      '  return defineHttpSteps("cafe-inline", {',
+      '    responses: { order: "Place Order" },',
+      "    actions: {",
+      '      // "I place an order" is mentioned in a comment first',
+      '      "I place an order": { request: "POST /orders", storeAs: "order" },',
+      '      "I cancel the {word}": { request: "DELETE /orders/{word}", args: ["word"], storeAs: "order" },',
+      "    },",
+      "    checks: {",
+      "      'the order was placed': { response: 'order', status: 201 },",
+      "    },",
+      "  });",
+      "};",
+      "",
+    ].join("\n");
+    const lines = { "I place an order": 6, "I cancel the {word}": 7, "the order was placed": 10 };
+
+    it("is each entry's own line", () => {
+      const project = projectWithMapping(INLINE);
+      const steps = readPack(project.define(defineHttpSteps))?.steps ?? [];
+      expect(Object.fromEntries(steps.map((step) => [step.expression, step.source?.line]))).toEqual(lines);
+      for (const step of steps) {
+        expect(step.source?.file).toBe(project.file);
+      }
+    });
+
+    it("is the entry's line in a refusal of that entry", () => {
+      const project = projectWithMapping(INLINE.replace('request: "DELETE /orders/{word}", args: ["word"], storeAs: "order"', 'request: "DELETE /orders/{word}", args: ["word"], storeAs: "oder"'));
+      let error: unknown;
+      try {
+        project.define(defineHttpSteps);
+      } catch (caught) {
+        error = caught;
+      }
+      expect((error as HttpStepsError).location).toBe(`${project.file.replace(/\\/g, "/")}:7`);
+    });
+  });
+
   it("is the mapping file for the `with(...)` copy of a mapped pack as well", () => {
     const project = projectWithMapping(GOOD);
     const pack = project.define(defineHttpSteps, { ...config, clients: ["backOffice"] }) as { with(options: { http: string }): unknown };
