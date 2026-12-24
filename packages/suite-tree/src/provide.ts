@@ -389,6 +389,8 @@ export const providerOf = (value: unknown): Provider | undefined => {
 
 const OPTION_KEYS: readonly string[] = ["deps", "scope"];
 const SCOPES: readonly string[] = ["run", "worker", "feature", "scenario"];
+/** What the runtime takes: the public scopes and `vu`, which only a load's own tests declare until `autometa perf` ships. */
+const RUNTIME_SCOPES: readonly string[] = [...SCOPES, "vu"];
 
 function optionsOf(call: string, options: unknown): { deps?: unknown; scope?: unknown } {
   if (options === undefined) {
@@ -417,7 +419,7 @@ function scopeOf(call: string, scope: unknown): Scope {
   if (scope === undefined) {
     return "scenario";
   }
-  if (typeof scope !== "string" || !SCOPES.includes(scope)) {
+  if (typeof scope !== "string" || !RUNTIME_SCOPES.includes(scope)) {
     throw invalid(`${call}: scope is one of ${SCOPES.join(", ")}, not ${JSON.stringify(scope)}.`);
   }
   return scope as Scope;

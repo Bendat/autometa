@@ -119,8 +119,15 @@ const withScopes = (plan: any, feature: any): any => {
  * Runs `text` against the tree the way a host does: the executor builds the environment of the feature, the runner's
  * coordinator registers its suites and tests, and a runtime runs them in order. The feature's scenarios run their steps.
  * `thrown` is given each error the host would be handed, as it is, for a spec that looks further than its message.
+ * `keepWorker` leaves the process's scopes open after the feature, as a host with a worker of its own does (a load).
  */
-export const runFeature = async (root: unknown, text: string, node: unknown = root, thrown?: unknown[]): Promise<string[]> => {
+export const runFeature = async (
+  root: unknown,
+  text: string,
+  node: unknown = root,
+  thrown?: unknown[],
+  { keepWorker = false }: { readonly keepWorker?: boolean } = {}
+): Promise<string[]> => {
   const meta = readNode(node) as NodeMeta;
   const feature = parseGherkin(text);
   const registrations = getRegistry().registrations;
@@ -133,6 +140,7 @@ export const runFeature = async (root: unknown, text: string, node: unknown = ro
     hooks: rankedByDepth(registrations.filter((entry) => entry.kind === "hook" && chainOf(meta).includes(entry.owner)) as HookRegistration[]),
   });
   const { runtime, run } = fakeRuntime(thrown);
+  if (keepWorker) runtime.afterWorker = () => undefined;
   const environment = built.environment as any;
   environment.coordinateFeature({ feature, plan: withScopes(environment.getPlan(), feature), config: { runner: "vitest", roots: { features: ["features"], steps: ["steps"] } }, runtime }).register(runtime);
   return run();

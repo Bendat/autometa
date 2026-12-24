@@ -181,8 +181,11 @@ export function scopeViolation(reader: string, readerScope: string, fixture: str
   return new SuiteTreeError(
     "AM2513",
     `${reader} is ${readerScope}-scoped, and it read the fixture "${fixture}", which is ${fixtureScope}-scoped (declared on "${owner}"). ` +
-      `A ${readerScope}-scoped fixture or hook can read only fixtures of its own scope or a wider one. ` +
-      `Make "${fixture}" ${readerScope}-scoped or wider, or read it from something ${fixtureScope}-scoped.`
+      (readerScope === "feature" && fixtureScope === "vu"
+        ? `A feature-scoped fixture or hook is shared by every virtual user, so it cannot read one user's. ` +
+          `Read "${fixture}" from a step, or make it worker-scoped if one value serves every user.`
+        : `A ${readerScope}-scoped fixture or hook can read only fixtures of its own scope or a wider one. ` +
+          `Make "${fixture}" ${readerScope}-scoped or wider, or read it from something ${fixtureScope}-scoped.`)
   );
 }
 

@@ -20,11 +20,12 @@ const state = (version: number, owner: string, lifetime?: "process"): SharedStat
  */
 const STATES: ReadonlyMap<string, SharedStateEntry> = new Map([
   ["@autometa/suite-tree/registry", state(2, "@autometa/suite-tree")],
-  ["@autometa/suite-tree/epoch", state(1, "@autometa/suite-tree")],
+  ["@autometa/suite-tree/epoch", state(2, "@autometa/suite-tree")],
   ["@autometa/suite-tree/internal-maps", state(1, "@autometa/suite-tree")],
   ["@autometa/suite-tree/class-composition", state(1, "@autometa/suite-tree")],
   // Outlives a sandbox: a Jest worker's second test file counts on from the first (U1).
   ["@autometa/suite-tree/unique-values", state(1, "@autometa/suite-tree", "process")],
+  ["@autometa/suite-tree/virtual-user", state(1, "@autometa/suite-tree")],
   ["@autometa/executor/host-end", state(1, "@autometa/executor")],
   ["@autometa/executor/host-fixtures", state(1, "@autometa/executor")],
   ["@autometa/executor/step-scope", state(2, "@autometa/executor")],
@@ -102,13 +103,14 @@ describe("the seams (D-114)", () => {
     expect(problems.map((problem) => `${problem.where} [${problem.rule}] ${problem.message}`)).toEqual([]);
   }, 30_000);
 
-  it("have the 28 states of the record", () => {
-    expect(STATES.size).toBe(28);
+  it("have the 29 states of the record", () => {
+    expect(STATES.size).toBe(29);
     // A state that never changed shape is at 1; the ones that did are listed with the version they were raised to.
     const raised = new Map([
       ["@autometa/executor/attachment-context", 2],
       ["@autometa/executor/step-scope", 2],
       ["@autometa/project/root", 2],
+      ["@autometa/suite-tree/epoch", 2],
       ["@autometa/suite-tree/registry", 2],
     ]);
     for (const [name, entry] of STATES) {

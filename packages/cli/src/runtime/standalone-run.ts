@@ -179,6 +179,76 @@ export function rememberDefinitionLocations(
  * @throws Error when no feature file matches.
  * @throws StepLoadError (AM1109) and ProjectError as `registerFeatures` does.
  */
+/** What finding a run's feature files reads. */
+export interface ResolveFeatureFilesOptions {
+  readonly cwd: string;
+  readonly projectRoot: string;
+  readonly executorConfig: ExecutorConfig;
+  readonly patterns?: readonly string[] | undefined;
+  readonly selectedFeatureUris?: readonly string[] | undefined;
+  readonly groups?: readonly string[] | undefined;
+  readonly modules?: readonly string[] | undefined;
+}
+
+/**
+ * The feature files a run covers, absolute: the paths typed on the command line, else the config's feature roots
+ * (narrowed to the selected groups' roots under `-g`/`-m`), else the features the CLI already resolved. Throws when
+ * none is found. `autometa run` and `autometa perf` both find their files here.
+ */
+export async function resolveFeatureFiles(options: ResolveFeatureFilesOptions): Promise<string[]> {
+  const { cwd, projectRoot, executorConfig, groups, modules } = options;
+  const hasModuleSelection = (groups?.length ?? 0) > 0 || (modules?.length ?? 0) > 0;
+  const hasExplicitPatterns = (options.patterns?.length ?? 0) > 0;
+  const patternSource = (() => {
+    if (hasExplicitPatterns) {
+      return [...(options.patterns ?? [])];
+    }
+
+    const roots = [...executorConfig.roots.features];
+
+    // When the user opts into module selection (-g/-m), the expectation is typically
+    // "run the selected modules" rather than "run everything including hoisted/root features".
+    // So we narrow default feature discovery to module group roots.
+    if (hasModuleSelection && executorConfig.modules?.groups) {
+      const allowedGroups = (groups?.length ?? 0) > 0
+        ? new Set(groups)
+        : new Set(Object.keys(executorConfig.modules.groups));
+
+      const allowedRoots = Object.entries(executorConfig.modules.groups)
+        .filter(([group]) => allowedGroups.has(group))
+        .map(([, groupConfig]) => groupConfig.root);
+
+      const filtered = roots.filter((pattern) =>
+        allowedRoots.some((root) => patternIsUnderRoot(pattern, root))
+      );
+
+      // If we couldn't confidently filter (e.g. unusual config), fall back to current behavior.
+      if (filtered.length > 0) {
+        return filtered;
+      }
+    }
+
+    return roots;
+  })();
+
+  const featurePatterns = toGlobPatterns(patternSource, FEATURE_FALLBACK_GLOB);
+  // Patterns typed on the command line are relative to the working folder; patterns from the
+  // config are relative to the project root.
+  const featureFiles =
+    options.selectedFeatureUris !== undefined
+      ? options.selectedFeatureUris.map((uri) => resolvePath(projectRoot, uri))
+      : (
+          await expandFilePatterns(featurePatterns, hasExplicitPatterns ? cwd : projectRoot)
+        ).filter((file) => file.toLowerCase().endsWith(".feature"));
+
+  if (featureFiles.length === 0) {
+    throw new Error(
+      `No feature files found for patterns: ${patternSource.map((pattern) => `"${pattern}"`).join(", ")}`
+    );
+  }
+  return featureFiles;
+}
+
 export async function planStandaloneRun(options: PlanStandaloneRunOptions): Promise<StandalonePlan> {
   const { cwd, projectRoot, executorConfig, groups, modules } = options;
   const hasModuleSelection = (groups?.length ?? 0) > 0 || (modules?.length ?? 0) > 0;
@@ -244,53 +314,15 @@ export async function planStandaloneRun(options: PlanStandaloneRunOptions): Prom
     }
   }
 
-  const patternSource = (() => {
-    if (hasExplicitPatterns) {
-      return [...(options.patterns ?? [])];
-    }
-
-    const roots = [...executorConfig.roots.features];
-
-    // When the user opts into module selection (-g/-m), the expectation is typically
-    // "run the selected modules" rather than "run everything including hoisted/root features".
-    // So we narrow default feature discovery to module group roots.
-    if (hasModuleSelection && executorConfig.modules?.groups) {
-      const allowedGroups = (groups?.length ?? 0) > 0
-        ? new Set(groups)
-        : new Set(Object.keys(executorConfig.modules.groups));
-
-      const allowedRoots = Object.entries(executorConfig.modules.groups)
-        .filter(([group]) => allowedGroups.has(group))
-        .map(([, groupConfig]) => groupConfig.root);
-
-      const filtered = roots.filter((pattern) =>
-        allowedRoots.some((root) => patternIsUnderRoot(pattern, root))
-      );
-
-      // If we couldn't confidently filter (e.g. unusual config), fall back to current behavior.
-      if (filtered.length > 0) {
-        return filtered;
-      }
-    }
-
-    return roots;
-  })();
-
-  const featurePatterns = toGlobPatterns(patternSource, FEATURE_FALLBACK_GLOB);
-  // Patterns typed on the command line are relative to the working folder; patterns from the
-  // config are relative to the project root.
-  const featureFiles =
-    options.selectedFeatureUris !== undefined
-      ? options.selectedFeatureUris.map((uri) => resolvePath(projectRoot, uri))
-      : (
-          await expandFilePatterns(featurePatterns, hasExplicitPatterns ? cwd : projectRoot)
-        ).filter((file) => file.toLowerCase().endsWith(".feature"));
-
-  if (featureFiles.length === 0) {
-    throw new Error(
-      `No feature files found for patterns: ${patternSource.map((pattern) => `"${pattern}"`).join(", ")}`
-    );
-  }
+  const featureFiles = await resolveFeatureFiles({
+    cwd,
+    projectRoot,
+    executorConfig,
+    patterns: options.patterns,
+    selectedFeatureUris: options.selectedFeatureUris,
+    groups,
+    modules,
+  });
 
   // The files `test.serial` takes out of the parallel phase (D-146): the tag is read from each file as it is registered.
   const { files: serialFiles } = matchSerialEntries(executorConfig.test?.serial ?? [], projectRoot, featureFiles);

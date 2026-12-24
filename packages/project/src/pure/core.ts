@@ -49,6 +49,7 @@ export {
   AM2312,
   AM2402,
   AM2504,
+  AM3604,
   AM2506,
   AM2519,
   AM2523,
@@ -160,3 +161,13 @@ export {
   toPosix,
 } from "./paths";
 export { sha1, shortHash } from "./hash";
+export {
+  PERF_GRAMMAR_TEXT,
+  PERF_TAG,
+  PERF_TAG_PREFIX,
+  PERF_WEIGHT_PREFIX,
+  isPerfTag,
+  perfValueAdvice,
+  readPerfTag,
+  type PerfTagReading,
+} from "./perf-tags";

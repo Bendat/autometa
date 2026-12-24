@@ -38,6 +38,12 @@ export type Flat<T> = { [K in keyof T]: T[K] } & {};
 
 /** Widest first. D-69: a plain factory is per-scenario; `fixture(f, { scope })` sets a wider one. */
 export type Scope = 'run' | 'worker' | 'feature' | 'scenario';
+/**
+ * The scopes the runtime keeps a store for: the public ones and `vu`, one virtual user of a load (PF15), the worker on
+ * every other run. A user outlives a feature file, and a feature file is shared by every user, so neither `vu` nor
+ * `feature` is wider than the other. Internal until `autometa perf` ships: a suite cannot declare a `vu` fixture yet.
+ */
+export type RuntimeScope = Scope | 'vu';
 /** The scopes a fixture of scope S may depend on: the same or a wider one. */
 export type AtLeastAsWide = {
   run: 'run';
@@ -793,7 +799,7 @@ export interface HostWorld {}
 export type PlaywrightFixtureName = 'page' | 'context';
 /** On the world of `BeforeRule` and `AfterRule` only: scenario and step worlds do not carry the rule they belong to. */
 export type RuleMembers = { readonly rule: RuleInfo };
-/** On every world of worker scope or narrower: a worker's, a feature's, a rule's, a scenario's, a step's. Not the run's. */
+/** On every world of worker scope or narrower: a worker's, a virtual user's, a feature's, a rule's, a scenario's, a step's. Not the run's. */
 export type UniqueMembers = {
   /** Integers and ids that no other worker of the run makes, and that a name holds for as long as the world's scope lasts. */
   readonly unique: Unique;

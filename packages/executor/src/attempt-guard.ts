@@ -19,18 +19,23 @@ const snapshots = new WeakMap<object, ScenarioExecution<unknown>["result"]>();
  */
 export function createAttemptExecution<World>(execution: ScenarioExecution<World>): ScenarioExecution<World> {
   const view: ScenarioExecution<World> = Object.create(execution) as ScenarioExecution<World>;
+  // The attempt's own result. Two runs of one scenario can be open at once in one process (a load's virtual users, VU
+  // check L1), and each writes through to the one execution, so the execution's result is whichever run wrote last. The
+  // attempt reads what it wrote itself: each write is read back at once, before the other run can write.
+  let own = execution.result;
   const guarded =
     <Args extends unknown[]>(write: (...args: Args) => void) =>
     (...args: Args): void => {
       if (!ended.has(view)) {
         write(...args);
+        own = execution.result;
       }
     };
   controllers.set(view, new AbortController());
-  // The result is the execution's, which is the next attempt's once this one has ended. From then on the attempt reads
-  // the result it ended with (a timeout, for one that was abandoned), so what its After hooks are told is its own.
+  // Once the attempt has ended it reads the result it ended with (a timeout, for one that was abandoned), so what its
+  // After hooks are told is its own.
   Object.defineProperty(view, "result", {
-    get: () => snapshots.get(view) ?? execution.result,
+    get: () => snapshots.get(view) ?? own,
   });
   Object.defineProperties(view, {
     reset: { value: guarded(() => execution.reset()) },

@@ -1,5 +1,6 @@
 /**
- * NOT PUBLIC API. `@autometa/suite-tree/internal` exists only so `@autometa/http` can reach the step seam. Nothing
+ * NOT PUBLIC API. `@autometa/suite-tree/internal` exists only so `@autometa/http` can reach the step seam, and
+ * `@autometa/cli` what its commands read of the tree. Nothing
  * exported here carries a semver promise: it may change or disappear in any release, a patch included. Do not
  * import it from your own code.
  */
@@ -139,6 +140,9 @@ export function readStepSourceInEffect(): SourceRef | undefined {
 
 export type { SourceRef };
 
+export { currentVirtualUser, runAsVirtualUser } from "./virtual-user";
+export { teardownFailuresOf } from "./teardown-failure";
+export type { TeardownOrigin } from "./teardown-failure";
 export { envOutcome } from "./env-runtime";
 export type { EnvOutcome, EnvOutcomeInput } from "./env-runtime";
 

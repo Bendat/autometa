@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ScopeStore, fixtureSurface, namedFixtures, prepare, readFixture, wordsIn } from "../fixture-scopes";
 import type { FixtureContext, Reader, Teardown } from "../fixture-scopes";
 import { SuiteTreeError, defineSuite, readNode, resetRegistry } from "../index";
-import type { AnyNode, FixtureRecord, Scope } from "../index";
+import type { AnyNode, FixtureRecord } from "../index";
+import type { RuntimeScope } from "../types";
 
 beforeEach(() => resetRegistry());
 afterEach(() => clearSecrets());
@@ -16,10 +17,11 @@ const child = (parent: AnyNode, name: string, fixtures: (kit: any) => unknown): 
   (parent as unknown as { group(name: string, def: never): AnyNode }).group(name, { fixtures } as never);
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
-type Stores = Record<Scope, ScopeStore>;
-const storesOf = (names: Partial<Record<Scope, string>> = {}): Stores => ({
+type Stores = Record<RuntimeScope, ScopeStore>;
+const storesOf = (names: Partial<Record<RuntimeScope, string>> = {}): Stores => ({
   run: new ScopeStore("run", names.run ?? "the run"),
   worker: new ScopeStore("worker", names.worker ?? "the worker"),
+  vu: new ScopeStore("vu", names.vu ?? "the virtual user"),
   feature: new ScopeStore("feature", names.feature ?? "the feature"),
   scenario: new ScopeStore("scenario", names.scenario ?? "the scenario"),
 });
