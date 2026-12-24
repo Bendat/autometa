@@ -311,6 +311,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM3607`](#am3607) | error | `@autometa/cli` | emitted |
 | [`AM3608`](#am3608) | error | `@autometa/cli` | emitted |
 | [`AM3609`](#am3609) | error | `@autometa/cli` | emitted |
+| [`AM3610`](#am3610) | error | `@autometa/cli` | emitted |
 | [`AM4101`](#am4101) | error | `@autometa/http` | emitted |
 | [`AM4102`](#am4102) | error | `@autometa/http` | emitted |
 | [`AM4103`](#am4103) | error | `@autometa/http` | retired |
@@ -4662,6 +4663,26 @@ AM3609: perf.thresholds.scenarios names "Order a coffee", which two features hav
 **Triggered by.** Two features that each have a scenario of one name, such as a counter and a kiosk that both order a coffee, with a threshold on that name.
 
 **Fix.** Copy the qualified form for the one you mean from the message: `scenarios: { "features/kiosk.feature: Order a coffee": { p95: "< 1s" } }`. To bound both, write both.
+### `AM3610` {#am3610}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2.
+
+**Meaning.** The groups of `perf.groups` do not share out the load's scenarios: a scenario is selected by two groups or by none, or a group selects no scenario. The load does not start. A scenario has one set of figures, so it cannot run under two models, and one that no group takes would drop out of the load without a word.
+
+**Emitted by.** `@autometa/cli` (`packages/cli/src/perf/groups.ts`).
+
+**Message.**
+
+```text
+AM3610: "Menu updates › Change a price" (features/menu-updates.feature) is selected by two groups, "feed" and "search". A scenario runs in one group: change a select, or the scenario's tags, so that only one takes it.
+AM3610: No group selects "Ordering › Read the menu" (features/ordering.feature), a scenario of the load. Every scenario of the load runs in a group: give it a tag a group's select takes, or narrow the load with --tags.
+AM3610: The "feed" group selects no scenario of the load (select: "@feed"). Give a scenario of the load a tag it selects, or remove the group.
+```
+
+**Triggered by.** Two `select` expressions that overlap, a scenario tagged `@perf` without a tag any group selects, a tag renamed in the features and not in the config, or `-t`, `-g`, `-m` or a path that takes every scenario of a group out of the load.
+
+**Fix.** Change the `select` expressions or the tags so that each scenario of the load has one group. To run part of the load, leave out the whole group in a `perf` of another environment. See [Give groups of scenarios a model each](../../how-to/running/run-a-load-test.md#give-groups-of-scenarios-a-model-each).
+
 ### `AM4101` {#am4101}
 
 **Status:** emitted. **Severity:** error.

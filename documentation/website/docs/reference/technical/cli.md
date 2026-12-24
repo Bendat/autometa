@@ -1493,8 +1493,8 @@ autometa perf -e <environment> [paths...] [options]
 
 `perf` runs in this process on the standalone runtime, whatever `runner` the config names. It loads the config, the step files and the features as `autometa run --standalone` does, then:
 
-1. Checks that the environment declares `perf` ([AM3603](./error-codes.md#am3603)), that the model keeps within its limits ([AM3602](./error-codes.md#am3602)), that at least one scenario is tagged for the load ([AM3605](./error-codes.md#am3605)), and that every threshold names a scenario or step the load has ([AM3606](./error-codes.md#am3606)).
-2. Prints the environment, its targets, the model, the limits and the mix.
+1. Checks that the environment declares `perf` ([AM3603](./error-codes.md#am3603)), that the model keeps within its limits ([AM3602](./error-codes.md#am3602)), that at least one scenario is tagged for the load ([AM3605](./error-codes.md#am3605)), that with `perf.groups` each of those is selected by one group ([AM3610](./error-codes.md#am3610)), and that every threshold names a scenario or step the load has ([AM3606](./error-codes.md#am3606)).
+2. Prints the environment, its targets, the model or [each group](../../how-to/running/run-a-load-test.md#give-groups-of-scenarios-a-model-each), the limits and the mix.
 3. Runs each suite's `BeforeAll` hooks, then each scenario once, untimed. If one fails, the load does not start. Then, with `perf.warmUp`, the model runs that long unmeasured.
 4. Runs the load, refusing any request to an origin `perf.targets` does not list ([AM3601](./error-codes.md#am3601)).
 5. Runs the `AfterAll` hooks, prints the figures, and judges the thresholds (exit code `8` when one fails).
@@ -1520,7 +1520,7 @@ A scenario is in the load when it or its feature carries `@perf` or any `@perf:`
 | `--format json:<path>` | Writes the [load-summary record](./messages.md#autometa-media-types) to the path, relative to the project: the model as run, a latency histogram per scenario, step and HTTP operation, the error groups and each threshold's outcome, redacted. Written when the load ran, whether it passed or not; not when it did not start. Repeatable. Any other format is refused before the load starts. |
 | `--dry-run` | Print the environment, model, limits and mix, and send nothing. |
 
-An override that does not fit the model is a usage error with exit code 2: `--rate` on a closed model, `--iterations` on an open one, or `--duration` alone on an open model with `stages`. `test.retries` and `test.repeat` do not apply: each iteration runs once, and the command says so when the config sets them.
+An override that does not fit the model is a usage error with exit code 2: `--rate` on a closed model, `--iterations` on an open one, or `--duration` alone on an open model with `stages`. With `perf.groups`, all four of `--vus`, `--rate`, `--duration` and `--iterations` are: each group's model is its own. `test.retries` and `test.repeat` do not apply: each iteration runs once, and the command says so when the config sets them.
 
 ### Exit codes
 
@@ -1528,7 +1528,7 @@ An override that does not fit the model is a usage error with exit code 2: `--ra
 | --- | --- |
 | `0` | The load ran its course. |
 | `1` | A scenario failed its untimed run, a feature could not be loaded, or a worker ended before its share was done while every threshold held ([AM3608](./error-codes.md#am3608)). |
-| `2` | A usage error, or AM3601 to AM3607. |
+| `2` | A usage error, AM3601 to AM3607, or AM3610. |
 | `8` | A threshold failed: the load ran, and a bound on it was not met. With none declared, the run's error rate must stay below 1%. |
 | `130` | Stopped with Ctrl-C: no iteration starts after it, those running end, and the figures so far are printed. |
 

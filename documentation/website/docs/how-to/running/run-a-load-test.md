@@ -69,6 +69,8 @@ A stage moves the rate from the target before it (0 for the first) to its own, s
 
 The load must keep within its `limits`: 100 virtual users, 200 arrivals a second and 15 minutes unless the environment raises them. A load above a limit does not start ([AM3602](../../reference/technical/error-codes.md#am3602)).
 
+To run several models side by side, each on its own scenarios, declare [groups](#give-groups-of-scenarios-a-model-each) in place of `model`.
+
 All the keys are in the [configuration reference](../../reference/technical/configuration.md#perf).
 
 ## Tag the scenarios to load
@@ -302,6 +304,93 @@ thresholds: {
 
 From a minute in, the bound is checked once a second on the figures so far, the same figures the verdict at the end uses. The load stops only when the bound has failed on every check for 15 seconds, so one slow second (a pause, a p99 over a handful of calls) does not stop it, and a check it passes starts the count again. When it stops, no new iteration starts, the figures so far are printed with a line that names the bound and how long it had been failing, and the command exits with `8`. `stopOnFail: true` takes a 30 second delay and a 10 second hold. A scenario or step that the load does not have is refused before the load starts ([AM3606](../../reference/technical/error-codes.md#am3606)). The metrics and their units are in the [configuration reference](../../reference/technical/configuration.md#perf).
 
+## Give groups of scenarios a model each
+
+Some questions need two kinds of load at once: how does the menu search hold up while prices arrive in a steady stream? One model cannot say that, since it picks every iteration from one mix. In place of `model`, declare `groups`. Each group has a tag expression that selects its scenarios, a model of its own, and, when you want it to join later, a `startAt` and a `warmUp`:
+
+```ts title="autometa.config.ts"
+import { defineConfig } from "@autometa/autometa/config";
+
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["src/features"], steps: ["src/steps"] },
+  },
+  environments: {
+    load: {
+      perf: {
+        targets: ["http://127.0.0.1:4000"],
+        groups: {
+          feed: {
+            select: "@feed",
+            startAt: "45s",
+            warmUp: "15s",
+            model: { kind: "open", rate: 200, duration: "5m", maxVus: 50 },
+          },
+          search: { select: "@search", model: { kind: "closed", vus: 20, duration: "6m" } },
+        },
+      },
+    },
+  },
+});
+```
+
+The scenarios are tagged `@perf` as before, and with whatever their group selects:
+
+```gherkin title="src/features/ordering.feature"
+@perf @search
+Feature: Ordering
+
+  Scenario: Read the menu
+    When I read the menu
+
+  Scenario: Search the menu
+    When I search the menu for "espresso"
+```
+
+```gherkin title="src/features/menu-updates.feature"
+@perf @feed
+Feature: Menu updates
+
+  Scenario: Change a price
+    When the price of an espresso changes
+```
+
+`model` and `groups` are one or the other. A config with `model` behaves as a single group of every tagged scenario, and prints and records what it always has.
+
+A dry run says what each group will do:
+
+```text
+Load: the "load" environment, against http://127.0.0.1:4000
+Groups: feed · open, 200 a second from 1:00 (warmed 15s) for 5m (up to 50 users) · 1 scenario
+        search · closed, 20 users from 0:00 for 6m · 2 scenarios
+Limits: 70 of 100 users at the peak (0:45), 200 of 200 a second, 6m of 15m
+Transport: undici (a client given its own transport keeps it)
+Workers: 1 · repeat with --seed 1 --workers 1
+Mix (seed 1):
+  feed
+    100.0%  Menu updates › Change a price
+  search
+     50.0%  Ordering › Read the menu
+     50.0%  Ordering › Search the menu
+Dry run: nothing was sent.
+```
+
+- **Each scenario of the load is in one group.** A scenario that two groups select, one that no group selects, and a group that selects none are refused before anything is sent ([AM3610](../../reference/technical/error-codes.md#am3610)). Narrowing the load with `-t` or a path can leave a group with nothing to run, which is refused too.
+- **A weight is a share of its group.** `@perf:weight=3` makes a scenario three times as likely as another of its group. It moves nothing between groups.
+- **The clock is the load's.** It starts after the untimed smoke run. A group waits until its `startAt`, runs its `warmUp` (or `perf.warmUp`) of its model unmeasured, then starts its measured schedule: the feed above puts load on the target from 0:45 and is measured from 1:00. The load ends when its last group ends.
+- **The limits are of all of them at once.** The users and arrivals of the groups running at the same moment are added, warm-ups included, and a load whose peak is above a limit names the moment it would get there. Duration is up to the end of the last group.
+- **The mix of a group does not move with the others.** Each picks its own sequence from the seed and its name, so changing one group leaves another's sequence as it was.
+- **`--vus`, `--rate`, `--duration` and `--iterations` are refused**, since they set one model. Change the group's model in the config.
+
+While it runs, the live line has a part for each group, the arrivals a second of an open one, and the users and p95 of a closed one:
+
+```text
+feed 198/s · search 20 users p95 212 ms · errors 0.1% · 2:14 of 6:00
+```
+
+The record lists the groups, each with its model, when it was measured (`startMs` and `endMs`, on the load's clock), its scenarios and its iterations, and each scenario says its `group`, with its `share` of that group. A threshold on a scenario is judged over its group's measured time, so a `rate` bound on the feed is of the feed's five minutes, not the load's six. In the report, **Scenarios** has a switch, `All · feed · search`, that narrows the list to a group, and a threshold on a scenario says which group it is in: `Scenario in search · from when the iteration was due`.
+
 ## Carry more users with workers
 
 One process carries many virtual users, since a user spends most of its time waiting on the network. When the summary says the load generator may be the bottleneck, spread the load over more processes with `workers` in the environment's `perf`, or `--workers` for one run (it overrides the config):
@@ -349,7 +438,9 @@ What changes, and what does not:
 - **The mix is picked per worker.** Worker k picks with the seed plus k − 1, so `--workers 1` picks exactly the sequence a load without workers does. The weights hold over the whole load; the order of scenarios depends on the seed and the worker count, which is why the header prints both as the flags that pick it again.
 - **Each worker keeps to the targets.** A request a worker sends to an origin `perf.targets` does not list stops every worker, as it would stop a load without them.
 
-A load cannot have more workers than virtual users ([AM3607](../../reference/technical/error-codes.md#am3607)). A worker that ends before its share is done stops the load: the others are stopped, the figures so far are printed with a line that names the worker and what it said, the record's `stoppedBy` is `{ worker, error }`, and the command exits with `1`, or `8` when a threshold failed as well ([AM3608](../../reference/technical/error-codes.md#am3608)).
+With [groups](#give-groups-of-scenarios-a-model-each), each worker carries a share of every group. A group with fewer users than there are workers gives one to each of the first workers.
+
+A load cannot have more workers than virtual users, those of every group together ([AM3607](../../reference/technical/error-codes.md#am3607)). A worker that ends before its share is done stops the load: the others are stopped, the figures so far are printed with a line that names the worker and what it said, the record's `stoppedBy` is `{ worker, error }`, and the command exits with `1`, or `8` when a threshold failed as well ([AM3608](../../reference/technical/error-codes.md#am3608)).
 
 ## Exit codes
 
@@ -357,7 +448,7 @@ A load cannot have more workers than virtual users ([AM3607](../../reference/tec
 | --- | --- |
 | 0 | The load ran its course and met its thresholds. |
 | 1 | A scenario failed its untimed run, or a feature could not be loaded: the load did not start. |
-| 2 | The command could not run as asked: no `perf` in the environment ([AM3603](../../reference/technical/error-codes.md#am3603)), nothing tagged ([AM3605](../../reference/technical/error-codes.md#am3605)), a limit ([AM3602](../../reference/technical/error-codes.md#am3602)), a threshold on something the load has not ([AM3606](../../reference/technical/error-codes.md#am3606)), or a request outside the targets ([AM3601](../../reference/technical/error-codes.md#am3601)). |
+| 2 | The command could not run as asked: no `perf` in the environment ([AM3603](../../reference/technical/error-codes.md#am3603)), nothing tagged ([AM3605](../../reference/technical/error-codes.md#am3605)), a limit ([AM3602](../../reference/technical/error-codes.md#am3602)), a threshold on something the load has not ([AM3606](../../reference/technical/error-codes.md#am3606)), a scenario no group or two groups select ([AM3610](../../reference/technical/error-codes.md#am3610)), or a request outside the targets ([AM3601](../../reference/technical/error-codes.md#am3601)). |
 | 8 | A threshold failed. |
 | 130 | Stopped with Ctrl-C. The figures so far are printed. |
 
