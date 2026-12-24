@@ -4,7 +4,7 @@ import { captureCallSite } from "../async/callsite";
 import { EnsureAggregateError } from "../soft/failures";
 import type { AssertionEntry } from "./entry";
 import { recordMode, unrecorded } from "./modes";
-import { Fold, folding, isRecording, record, wantsPass } from "./recorder";
+import { Fold, folding, isFolding, isRecording, record, wantsPass } from "./recorder";
 import { comparedValue, diffSides, expectedText, messageText, redactText, tableCompared, watchingMasks } from "./render";
 
 /** The matchers whose passing record may say what they compared: the ones that compare values (`assertionChecks`). */
@@ -112,9 +112,13 @@ function marking(build: () => AssertionEntry): AssertionEntry {
 }
 
 export function recordPass(call: MatcherCall, source: string | undefined, extra: Partial<AssertionEntry> = {}): void {
-  if (!wantsPass()) {
-    return;
+  if (wantsPass()) {
+    writePass(call, source, extra);
   }
+}
+
+/** The row of a pass that is to be listed. */
+function writePass(call: MatcherCall, source: string | undefined, extra: Partial<AssertionEntry> = {}): void {
   record(
     marking(() => {
       const values = recordMode().withheld ? undefined : { expected: expectedOf(call), compared: comparedOf(call) };
@@ -225,18 +229,22 @@ export function recorded<R>(call: MatcherCall, entry: (...args: never[]) => unkn
   if (!isRecording()) {
     return run();
   }
-  const source = callSite(entry);
   let result: R;
   try {
     result = unrecorded(run);
   } catch (error) {
-    recordFailure(call, source, error);
+    recordFailureHere(call, entry, error);
     throw error;
   }
+  // The call site is read only for a row that will be written, while the caller is still on the stack.
   if (typeof (result as { then?: unknown } | null | undefined)?.then !== "function") {
-    recordPass(call, source);
+    if (wantsPass()) {
+      writePass(call, callSite(entry));
+    }
     return result;
   }
+  // A verdict still to come is recorded after the caller has gone, so its place is read now.
+  const source = callSite(entry);
   return Promise.resolve(result as PromiseLike<unknown>).then(
     (value) => {
       recordPass(call, source);
@@ -247,6 +255,14 @@ export function recorded<R>(call: MatcherCall, entry: (...args: never[]) => unkn
       throw error;
     }
   ) as R;
+}
+
+/** {@link recordFailure} for a call that is still on the stack. */
+function recordFailureHere(call: MatcherCall, entry: (...args: never[]) => unknown, error: unknown): void {
+  if (isAssertionFailure(error)) {
+    // A fold keeps no place for the failures it lists.
+    recordFailure(call, isFolding() ? undefined : callSite(entry), error);
+  }
 }
 
 /** The same for a matcher that awaits its subject: `resolves` and `rejects`. */
@@ -272,11 +288,10 @@ export function recordedGuard<R>(call: MatcherCall, entry: (...args: never[]) =>
   if (!isRecording()) {
     return run();
   }
-  const source = callSite(entry);
   try {
     return run();
   } catch (error) {
-    recordFailure(call, source, error);
+    recordFailureHere(call, entry, error);
     throw error;
   }
 }
@@ -293,7 +308,6 @@ export function recordedEach<R>(
   if (!isRecording()) {
     return run((_index, check) => check());
   }
-  const source = callSite(entry);
   const fold = new Fold();
   const element = (index: number, check: () => void): void => {
     fold.element(index);
@@ -309,6 +323,7 @@ export function recordedEach<R>(
   };
   const row = (): void => {
     const folded = fold.result(total);
+    const source = isFolding() ? undefined : callSite(entry);
     record(
       marking(() => ({
         ...headOf(call, source),
@@ -327,7 +342,7 @@ export function recordedEach<R>(
   } catch (error) {
     if (fold.checked === 0) {
       // Nothing was checked: the subject was not an array.
-      recordFailure(call, source, error);
+      recordFailureHere(call, entry, error);
     } else {
       row();
     }

@@ -120,6 +120,9 @@ export class Fold {
 /** The folds that are collecting now, innermost last. A fold is synchronous, so a stack is all it takes. */
 const folds: Fold[] = [];
 
+/** Whether a row written now would be folded into another. */
+export const isFolding = (): boolean => folds.length > 0;
+
 export function folding<R>(fold: Fold, run: () => R): R {
   folds.push(fold);
   try {
