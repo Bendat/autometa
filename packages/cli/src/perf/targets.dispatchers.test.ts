@@ -6,6 +6,7 @@
 import { createServer, type Server } from "node:http";
 import { connect, type AddressInfo } from "node:net";
 
+import { getEventDispatcher, type TestEvent } from "@autometa/events";
 import {
   Agent,
   Client,
@@ -231,4 +232,25 @@ describe("a redirect interceptor composed onto the global dispatcher", () => {
       await own.close();
     }
   });
+});
+
+describe("a global dispatcher set while the load runs", () => {
+  it.each(["scenario.started", "hook.started", "hook.completed", "step.started", "step.completed"])(
+    "is guarded from the next %s",
+    async (type) => {
+      const before = getGlobalDispatcher();
+      const guard = guardListed();
+      const own = new Agent();
+      try {
+        setGlobalDispatcher(own);
+        await getEventDispatcher().dispatch({ type } as unknown as TestEvent);
+        await refused(request(`${unlisted}/menu`));
+        expect(hits).toBe(0);
+      } finally {
+        guard.uninstall();
+        setGlobalDispatcher(before);
+        await own.close();
+      }
+    }
+  );
 });

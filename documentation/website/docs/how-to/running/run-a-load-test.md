@@ -48,7 +48,9 @@ The check covers requests through `fetch` and Autometa's HTTP clients, redirects
 - `node:http`, `node:https` or other clients that open sockets themselves;
 - redirects followed inside a client: a client given a transport of your own that follows them itself (an axios one, say) is checked before it sends, not at each hop.
 
-During a load the global dispatcher is a guard around yours, which changes what your code can do with it:
+During a load the global dispatcher is a guard around yours. A dispatcher you set during a load, with `setGlobalDispatcher`, is put behind the guard when the next scenario, hook or step starts or ends. Code that sets one and sends with it in the same hook or step, through undici's `request()` say, is **not** checked: set it in a `BeforeAll`, or in an earlier step. A `fetch` call is checked either way.
+
+The guard changes what your code can do with the global dispatcher:
 
 - `getGlobalDispatcher()` returns the guard. It passes on `dispatch`, `close` and `destroy` only, so the helpers of the dispatcher behind it, such as a `MockAgent`'s `get()`, are not reachable. Set mocks up outside `autometa perf`.
 - A `Request`'s own dispatcher (`new Request(url, { dispatcher })`) is not used. Give it to `fetch`'s second argument.

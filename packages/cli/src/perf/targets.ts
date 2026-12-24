@@ -10,11 +10,13 @@
  *
  * The allow-list guards HTTP made through `fetch` and Autometa's clients. Not covered: an undici call given a
  * dispatcher of its own, a `Client` or `Pool` set as the global dispatcher (it sends to its own origin whatever the
- * dispatch names), and `node:http`, `node:https` and other clients that open sockets themselves.
+ * dispatch names), what a hook or step sends through a global dispatcher it has just set (see below), and `node:http`,
+ * `node:https` and other clients that open sockets themselves.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import { DiagnosticError } from "@autometa/errors";
+import { registerTestListener } from "@autometa/events";
 import { installRequestGuard } from "@autometa/http/internal";
 import { Dispatcher, getGlobalDispatcher, setGlobalDispatcher } from "undici";
 
@@ -201,6 +203,14 @@ export function installTargetGuard(options: TargetGuardOptions): TargetGuard {
     check(urlOf(origin), method, started.getStore());
   });
   dispatchers.install();
+  // A global dispatcher the suite sets is guarded from the next scenario, hook or step that starts or ends, so
+  // `request` and whatever else sends with it are checked too. Code that sets one and sends with it at once is not seen
+  // in between. Each look is one global read and a set lookup.
+  const look = (): void => dispatchers.install();
+  const stopWatching = registerTestListener(
+    { onScenarioStarted: look, onHookStarted: look, onHookCompleted: look, onStepStarted: look, onStepCompleted: look },
+    { name: "autometa performance mode targets" }
+  );
   const original = globalThis.fetch;
   const guardedFetch: typeof fetch = (input, init) => {
     // A dispatcher set since the load began, by a `BeforeAll`, say, is guarded as the first was.
@@ -231,6 +241,7 @@ export function installTargetGuard(options: TargetGuardOptions): TargetGuard {
   return {
     uninstall: () => {
       uninstallGuard();
+      stopWatching();
       dispatchers.uninstall();
       if (globalThis.fetch === guardedFetch) {
         globalThis.fetch = original;
