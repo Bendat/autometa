@@ -359,6 +359,8 @@ function mergeMeta(metas: readonly RunMeta[]): RunMeta {
     environment: same((meta) => meta.environment),
     implementation: all((meta) => meta.implementation),
     cli: all((meta) => meta.cli),
+    // Shards that name different backends get no link rather than a wrong one.
+    traceLink: same((meta) => meta.traceLink),
     runtime: all((meta) => meta.runtime),
     os: all((meta) => meta.os),
     cpu: all((meta) => meta.cpu),

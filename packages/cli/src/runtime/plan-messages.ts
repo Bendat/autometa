@@ -39,6 +39,7 @@ export function startPlanMessages(plan: StandalonePlan, options: PlanMessagesOpt
         // The stream names the run as a suite reads it in `run.id`.
         testRunId: runIdentity().id,
         environment: options.environment,
+        ...(plan.traceLink !== undefined ? { traceLink: plan.traceLink } : {}),
       })
     : undefined;
 }

@@ -125,6 +125,8 @@ export interface StartOptions {
   readonly catalogue?: DefinitionCatalogue;
   /** The environment (profile) the run uses, written as the run record. A host with no such thing leaves it out. */
   readonly environment?: string;
+  /** The config's `tracing.link`, written in the run record. */
+  readonly traceLink?: string;
   /** The CLI's version, written in the run record when `meta` names the release instead. */
   readonly cli?: string;
   /**
@@ -403,6 +405,7 @@ export class MessagesMapper {
             version: RECORD_VERSION,
             environment: this.redact(options.environment),
             ...(options.cli !== undefined ? { cli: options.cli } : {}),
+            ...(options.traceLink !== undefined ? { traceLink: this.redact(options.traceLink) } : {}),
           }),
           contentEncoding: AttachmentContentEncoding.IDENTITY,
           testRunStartedId: this.testRunStartedId,

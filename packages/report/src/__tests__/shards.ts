@@ -71,7 +71,11 @@ export function shardOf(
  * The stream as a standalone run in this environment writes it: the run record on `testRunStarted`. Without a name the
  * stream is left as it was, as a stream written before the record was.
  */
-export function inEnvironment(envelopes: readonly Envelope[], environment: string | undefined): Envelope[] {
+export function inEnvironment(
+  envelopes: readonly Envelope[],
+  environment: string | undefined,
+  traceLink?: string
+): Envelope[] {
   if (environment === undefined) {
     return [...envelopes];
   }
@@ -81,7 +85,7 @@ export function inEnvironment(envelopes: readonly Envelope[], environment: strin
           envelope,
           {
             attachment: {
-              ...runAttachment({ version: 1, environment }),
+              ...runAttachment({ version: 1, environment, ...(traceLink === undefined ? {} : { traceLink }) }),
               contentEncoding: AttachmentContentEncoding.IDENTITY,
               testRunStartedId: envelope.testRunStarted.id ?? "",
             },

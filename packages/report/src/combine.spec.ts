@@ -262,6 +262,19 @@ describe("streams of several environments", () => {
     );
   });
 
+  it.each([
+    ["the trace link every shard names", "https://a.example/{traceId}", "https://a.example/{traceId}"],
+    ["no trace link when the shards name different ones", "https://b.example/{traceId}", undefined],
+  ])("combine, and keep %s", async (_, other, kept) => {
+    const run = await readReport({
+      messages: [
+        await stream("link-1.ndjson", inEnvironment(first, "ci", "https://a.example/{traceId}")),
+        await stream("link-2.ndjson", inEnvironment(second, "ci", other)),
+      ],
+    });
+    expect(run.meta.traceLink).toBe(kept);
+  });
+
   it("combine when neither names one, as streams written before the record do", async () => {
     const run = await readReport({
       messages: [await stream("old-1.ndjson", first), await stream("old-2.ndjson", second)],

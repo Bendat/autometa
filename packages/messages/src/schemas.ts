@@ -176,6 +176,7 @@ export const RUN_SCHEMA: RecordSchema = {
     version: { const: 1 },
     environment: { type: "string" },
     cli: { type: "string" },
+    traceLink: { type: "string" },
   },
 };
 

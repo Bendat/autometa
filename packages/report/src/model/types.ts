@@ -294,6 +294,8 @@ export interface RunMeta {
   implementation?: string | undefined;
   /** The CLI's version, from the run record, when `implementation` names the release instead. */
   cli?: string | undefined;
+  /** The config's `tracing.link` from the run record: where a tracing backend shows a trace, holding `{traceId}`. */
+  traceLink?: string | undefined;
   runtime?: string | undefined;
   os?: string | undefined;
   cpu?: string | undefined;

@@ -15,7 +15,7 @@ describe("the run record", () => {
   beforeEach(() => resetEventBus());
   afterEach(() => resetEventBus());
 
-  const written = (environment?: string, cli?: string): readonly Envelope[] => {
+  const written = (environment?: string, cli?: string, traceLink?: string): readonly Envelope[] => {
     const sink = new MemorySink();
     const formatter = startMessagesFormatter({
       sink,
@@ -26,6 +26,7 @@ describe("the run record", () => {
       testRunId: "k3f9a1b7c2d0e",
       ...(environment !== undefined ? { environment } : {}),
       ...(cli !== undefined ? { cli } : {}),
+      ...(traceLink !== undefined ? { traceLink } : {}),
     });
     formatter.finish({ success: true });
     return sink.envelopes;
@@ -57,6 +58,14 @@ describe("the run record", () => {
     const [record] = records(written("component", "1.0.0-rc.4"));
     const body = JSON.parse(record?.body ?? "") as unknown;
     expect(body).toEqual({ version: 1, environment: "component", cli: "1.0.0-rc.4" });
+    expect(validateRecord(RECORD_SCHEMAS[RUN_MEDIA_TYPE]!, body)).toEqual([]);
+  });
+
+  it("names the config's trace link when there is one", () => {
+    const traceLink = "https://traces.example/trace/{traceId}";
+    const [record] = records(written("component", undefined, traceLink));
+    const body = JSON.parse(record?.body ?? "") as unknown;
+    expect(body).toEqual({ version: 1, environment: "component", traceLink });
     expect(validateRecord(RECORD_SCHEMAS[RUN_MEDIA_TYPE]!, body)).toEqual([]);
   });
 

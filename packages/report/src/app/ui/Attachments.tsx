@@ -12,6 +12,7 @@ import "react-json-view-lite/dist/index.css";
 import { diffText } from "../failure-text.js";
 import { logLabel } from "../format.js";
 import { hopTarget, redirectCount, textOf, type RedirectHop } from "../text.js";
+import { traceHref } from "../trace.js";
 
 import {
   HTTP_EXCHANGE_MEDIA_TYPE,
@@ -19,10 +20,11 @@ import {
 } from "../media-types.js";
 import { isSecret } from "../../model/redact.js";
 import type { Attachment } from "../../model/types.js";
-import { theme } from "../state.js";
+import { run, theme } from "../state.js";
 import type { AssertionRow } from "../assertions.js";
 import { AssertionCount, AssertionLine } from "./Assertions.js";
 import { Icon } from "./icons.js";
+import { TraceLink } from "./TraceLink.js";
 import { ExchangeNotes } from "./Panels.js";
 
 const MASKED = "•••• redacted";
@@ -152,6 +154,7 @@ interface HttpRecord {
   fieldsTruncated?: number;
   redirects?: RedirectHop[];
   revealed?: { headers?: string[]; query?: string[]; fields?: string[] };
+  trace?: { traceId?: string; spanIds?: string[]; sampled?: boolean };
 }
 
 const statusClass = (status: number | undefined): string =>
@@ -222,6 +225,21 @@ export function HttpExchange({
   }
   if (record.error) {
     rows.push(["Error", <code>{record.error.type}</code>]);
+  }
+  const traceId = record.trace?.traceId;
+  if (traceId) {
+    const href = traceHref(run.value?.meta.traceLink, traceId);
+    rows.push([
+      "Trace",
+      <>
+        <code>{traceId}</code>
+        {record.trace?.sampled === false && (
+          <span class="muted"> not sampled</span>
+        )}{" "}
+        {href && <TraceLink href={href} />}
+      </>,
+    ]);
+    rows.push(["Span", list(record.trace?.spanIds)]);
   }
   rows.push(
     ["Query parameters", list(record.params?.query)],

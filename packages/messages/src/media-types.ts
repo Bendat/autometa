@@ -265,6 +265,11 @@ export interface RunRecord {
    * differ. Absent when the project does not install the release, and `meta` then names the CLI's.
    */
   readonly cli?: string;
+  /**
+   * The config's `tracing.link`: where a tracing backend shows a trace, holding `{traceId}`. A report links the trace ids
+   * of the run's HTTP exchanges to it. Absent when the config sets none.
+   */
+  readonly traceLink?: string;
 }
 
 /** The body and media type of an attachment that carries one of Autometa's records. */

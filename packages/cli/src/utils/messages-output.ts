@@ -179,6 +179,8 @@ export interface MessagesOutputOptions {
   readonly testRunId?: string;
   /** The environment the run uses, as resolved: written as the run record. */
   readonly environment?: string;
+  /** The config's `tracing.link`, written in the run record. */
+  readonly traceLink?: string;
 }
 
 export interface MessagesOutput {
@@ -213,6 +215,7 @@ export function startMessagesOutput(options: MessagesOutputOptions): MessagesOut
       ...(options.featureFailures ? { featureFailures: options.featureFailures } : {}),
       ...(options.testRunId !== undefined ? { testRunId: options.testRunId } : {}),
       ...(options.environment !== undefined ? { environment: options.environment } : {}),
+      ...(options.traceLink !== undefined ? { traceLink: options.traceLink } : {}),
       readSource: (uri) => {
         try {
           return readFileSync(resolvePath(options.projectRoot, uri), "utf8");

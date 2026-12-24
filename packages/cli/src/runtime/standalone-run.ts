@@ -98,6 +98,8 @@ export interface PlannedFeature {
 export interface StandalonePlan {
   /** The feature files the run covers, absolute, in the order a serial run uses. */
   readonly featureFiles: readonly string[];
+  /** The config's `tracing.link`, which the Messages stream records for reports. */
+  readonly traceLink?: string | undefined;
   /** The project model the run resolved. */
   readonly model: ProjectModel;
   /** The compiled bundle, or `undefined` when the project lists no event, support or step file. */
@@ -322,6 +324,7 @@ export async function planStandaloneRun(options: PlanStandaloneRunOptions): Prom
 
   return {
     featureFiles,
+    ...(executorConfig.tracing?.link !== undefined ? { traceLink: executorConfig.tracing.link } : {}),
     model: registered.model,
     ...(registered.bundle ? { bundle: registered.bundle } : {}),
     catalogue: buildCatalogue(registered.plans, (file) => toRelative(projectRoot, file)),

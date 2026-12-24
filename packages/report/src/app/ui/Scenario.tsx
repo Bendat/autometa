@@ -40,6 +40,8 @@ import {
   scenarioContext,
   Tabbed,
 } from "./Panels.js";
+import { scenarioTraceIds, traceHref } from "../trace.js";
+import { TraceLink } from "./TraceLink.js";
 
 const copyText = (text: string): void =>
   void navigator.clipboard?.writeText(text);
@@ -586,6 +588,12 @@ export function ScenarioView({ keyId }: { keyId: string }) {
           ) : (
             <span key={link.kind + link.id}>{link.id}</span>
           );
+        })}
+        {scenarioTraceIds(scenario, current.attachments).map((traceId) => {
+          const href = traceHref(current.meta.traceLink, traceId);
+          return href ? (
+            <TraceLink key={traceId} href={href} title={`Trace ${traceId}`} />
+          ) : null;
         })}
       </p>
       {!isProblem(scenario) && <HistoryLine scenario={scenario} />}
