@@ -76,27 +76,16 @@
       },
       "default": "./dist/envelopes/index.js"
     },
-    "./request-guard": {
+    "./internal": {
       "import": {
-        "types": "./dist/request-guard/index.d.ts",
-        "default": "./dist/request-guard/index.js"
+        "types": "./dist/internal.d.ts",
+        "default": "./dist/internal.js"
       },
       "require": {
-        "types": "./dist/request-guard/index.d.cts",
-        "default": "./dist/request-guard/index.cjs"
+        "types": "./dist/internal.d.cts",
+        "default": "./dist/internal.cjs"
       },
-      "default": "./dist/request-guard/index.js"
-    },
-    "./default-transport": {
-      "import": {
-        "types": "./dist/default-transport/index.d.ts",
-        "default": "./dist/default-transport/index.js"
-      },
-      "require": {
-        "types": "./dist/default-transport/index.d.cts",
-        "default": "./dist/default-transport/index.cjs"
-      },
-      "default": "./dist/default-transport/index.js"
+      "default": "./dist/internal.js"
     },
     "./undici": {
       "import": {
@@ -172,11 +161,8 @@
       "envelopes": [
         "dist/envelopes/index.d.ts"
       ],
-      "request-guard": [
-        "dist/request-guard/index.d.ts"
-      ],
-      "default-transport": [
-        "dist/default-transport/index.d.ts"
+      "internal": [
+        "dist/internal.d.ts"
       ],
       "*": [
         "dist/index.d.ts"

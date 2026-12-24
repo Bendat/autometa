@@ -5,7 +5,7 @@
  * sends only to the load's targets (PF35), and with undici unless `perf.transport` says fetch (D-213).
  */
 import { DiagnosticError } from "@autometa/errors";
-import { installDefaultTransport } from "@autometa/http/default-transport";
+import { installDefaultTransport } from "@autometa/http/internal";
 import { createUndiciTransport } from "@autometa/http/undici";
 import { resolveProjectCacheDir, resolveProjectRoot } from "@autometa/project";
 import { Agent } from "undici";

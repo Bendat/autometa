@@ -53,7 +53,8 @@ const PINNED_SUBPATHS: Readonly<Record<string, readonly string[]>> = {
   "@autometa/events": ["."],
   "@autometa/executor": [".", "./internal"],
   "@autometa/gherkin": ["."],
-  "@autometa/http": [".", "./runner", "./steps", "./envelopes", "./request-guard", "./default-transport", "./undici"],
+  // `./internal`: the default transport (D-213) and the request guard (PF35); shared by cli and http, not for projects.
+  "@autometa/http": [".", "./runner", "./steps", "./envelopes", "./internal", "./undici"],
   "@autometa/injection": ["."],
   "@autometa/jest-executor": ["."],
   "@autometa/jest-transformer": ["."],

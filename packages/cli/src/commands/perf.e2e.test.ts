@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { LOAD_SUMMARY_MEDIA_TYPE, LOAD_SUMMARY_SCHEMA, RUN_MEDIA_TYPE, type LoadSummaryRecord } from "@autometa/messages";
-import { installedTransport } from "@autometa/http/default-transport";
+import { installedTransport } from "@autometa/http/internal";
 import { validateRecord } from "@autometa/messages/testing";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 

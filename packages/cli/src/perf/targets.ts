@@ -6,7 +6,7 @@
  * the allow-list guards HTTP.
  */
 import { DiagnosticError } from "@autometa/errors";
-import { installRequestGuard } from "@autometa/http/request-guard";
+import { installRequestGuard } from "@autometa/http/internal";
 
 /** A request went to an origin `perf.targets` does not list. Exit code 2: the config, not the target, is what to change. */
 export const AM3601 = "AM3601";

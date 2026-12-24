@@ -14,7 +14,7 @@ import { DiagnosticError } from "@autometa/errors";
 import { redact, registerEnvironmentSecrets } from "@autometa/env";
 import { loadSummaryAttachment } from "@autometa/messages";
 import { NOT_A_DURATION_CODE, notADuration, parsePerfDuration } from "@autometa/config";
-import { installDefaultTransport } from "@autometa/http/default-transport";
+import { installDefaultTransport } from "@autometa/http/internal";
 import { createUndiciTransport } from "@autometa/http/undici";
 import { Agent } from "undici";
 import { resolveProjectCacheDir, resolveProjectRoot, toRelative } from "@autometa/project";
