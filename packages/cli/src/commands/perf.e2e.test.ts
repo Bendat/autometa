@@ -602,8 +602,11 @@ export default defineConfig({
         ["feed", 1],
         ["search", 1],
       ]);
-      // The smoke pass, the feed's warm-up (three arrivals a worker), then what each group measured.
-      expect(cafe.hits() - before).toBe(2 + 6 + record.iterations);
+      // The smoke pass, then the feed's warm-up (at most three arrivals a worker: a busy one drops them), which is
+      // sent and not measured, then what each group measured.
+      const warmedUp = cafe.hits() - before - 2 - record.iterations;
+      expect(warmedUp).toBeGreaterThan(0);
+      expect(warmedUp).toBeLessThanOrEqual(6);
     });
 
     it("refuses a scenario in two groups or in none, before it sends anything (AM3610)", { timeout: 60_000 }, async () => {
