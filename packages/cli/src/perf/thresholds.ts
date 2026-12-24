@@ -383,7 +383,7 @@ export interface StoppingThreshold {
  * The `stopOnFail` rule (D-207, PF28), as a function to call once a second with the figures so far: each bound is
  * checked once its `delay` has passed, and the load stops when one has failed on every check for its `hold`. A check
  * it passes, or one with nothing measured yet, starts its count again, so one slow second never stops a load. A period's
- * bound is checked only while its period is open (PF55).
+ * bound is checked only while its period is open (PF55), and its `delay` is counted from the period's start.
  */
 export function createStopCheck(
   thresholds: Thresholds | undefined,
@@ -395,9 +395,13 @@ export function createStopCheck(
     let stop: StoppingThreshold | undefined;
     const at = soFar.clockMs;
     const open = (name: string): boolean => at !== undefined && periodAt(periods, at) === name;
+    /** How long the bound has been checked for: the load's measured time, or a period's since it opened. */
+    const checkedFor = (period: string | undefined): number =>
+      period === undefined ? soFar.wallMs : (at as number) - (periods.find((each) => each.name === period) as LoadPeriod).fromMs;
     evaluateThresholds(thresholds, soFar, periods).forEach((result, index) => {
-      if (!result.bound.stopOnFail || soFar.wallMs < result.bound.delayMs) return;
+      if (!result.bound.stopOnFail) return;
       if (result.period !== undefined && !open(result.period)) return;
+      if (checkedFor(result.period) < result.bound.delayMs) return;
       if (result.measured === undefined || result.passed) {
         failingSince.delete(index);
         return;

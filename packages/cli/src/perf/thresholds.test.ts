@@ -352,6 +352,15 @@ describe("a period's thresholds (PF55)", () => {
     expect(stopping(2000, [500, 1200, 2000, 3000])).toEqual([undefined, undefined, undefined, undefined]);
   });
 
+  it("count a stopOnFail delay from the period's start", () => {
+    const thresholds = { periods: { busy: { run: { errorRate: { below: "5%", stopOnFail: { delay: "30s", hold: "0s" } } } } } };
+    const watch = createStopCheck(thresholds, [{ name: "busy", fromMs: 60_000, toMs: 180_000 }]);
+    const at = (ms: number): typeof outcome => ({ ...overPeriods, wallMs: ms, clockMs: ms });
+    expect(watch(at(65_000))).toBeUndefined();
+    expect(watch(at(89_000))).toBeUndefined();
+    expect(watch(at(90_000))?.result.period).toBe("busy");
+  });
+
   it("refuse a period that is not declared, and a name the load does not have in one that is (AM3606)", () => {
     const names = { scenarios: [{ fullName: ORDER }], steps: ["I order an {string}"], periods: ["quiet", "busy"] };
     expect(() => checkThresholdNames({ periods: { busy: { scenarios: { [ORDER]: { p95: "< 1s" } } } } }, names)).not.toThrow();
