@@ -5,7 +5,7 @@ import { collectingChain, deadChain } from "../soft/collecting-chain";
 import { HARD_SINK, type FailureSink } from "../soft/scope";
 import { toMilliseconds, pollUntil, type Duration, type PollBudget } from "../poll";
 import { callSite, recordFailure, recordPass, type MatcherCall } from "../record/assertion";
-import { unrecorded } from "../record/modes";
+import { recordMode, unrecorded } from "../record/modes";
 import { messageText, VALUE_LIMIT } from "../record/render";
 import { NOT_ASYNC_MATCHERS } from "./resolves";
 import { trackAsync } from "./tracking";
@@ -105,7 +105,8 @@ const VALUE_FREE_SENTENCE = new Set([
 /**
  * What a poll that passed says of the last attempt that did not: a passing record holds no value an attempt received. So
  * it is the sentence of a matcher that is known to put none in it (the paragraph before the values), and otherwise only
- * which matcher failed, or the kind of error the producer threw.
+ * which matcher failed, or the kind of error the producer threw. Where values are withheld, only the matcher is named:
+ * a sentence can quote an argument, such as a property's path.
  */
 function lastFailureOf(
   name: string,
@@ -113,6 +114,10 @@ function lastFailureOf(
   custom: boolean,
   last: Exclude<LastAttempt, { readonly kind: "none" }>
 ): string {
+  const unnamed = `${negated ? "not." : ""}${name} did not pass`;
+  if (recordMode().withheld) {
+    return unnamed;
+  }
   if (last.kind === "error") {
     const kind = last.error instanceof Error ? last.error.constructor.name : typeof last.error;
     return messageText(`the producer threw ${kind}`, VALUE_LIMIT);
@@ -120,7 +125,7 @@ function lastFailureOf(
   if (!custom && last.failure && VALUE_FREE_SENTENCE.has(name)) {
     return messageText(last.failure.message.split("\n\n", 1)[0] as string, VALUE_LIMIT);
   }
-  return `${negated ? "not." : ""}${name} did not pass`;
+  return unnamed;
 }
 
 /** `850ms`, `29.9s`, `30s`, `1m 5s`. */

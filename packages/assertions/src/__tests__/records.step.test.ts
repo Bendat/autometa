@@ -439,3 +439,18 @@ describe("rendering a recorded value", () => {
     expect(asked.get("k100")).toBe((asked.get("k0") as number) / 2);
   });
 });
+
+describe("a poll whose values are withheld", () => {
+  it("says only which matcher did not pass, not what it was asked for", async () => {
+    let asked = 0;
+    const { rows } = await step(() =>
+      withoutValues(() =>
+        ensure
+          .eventually((): object => (++asked === 1 ? {} : { "bob-secret-token": 1 }), { attempts: 3, interval: 0 })
+          .toHaveProperty("bob-secret-token")
+      )
+    );
+    expect(rows[0]).toMatchObject({ passed: true, attempts: 2, withheld: true, lastFailure: "toHaveProperty did not pass" });
+    expect(JSON.stringify(rows)).not.toContain("bob-secret-token");
+  });
+});
