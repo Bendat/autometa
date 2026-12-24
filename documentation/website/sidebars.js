@@ -154,6 +154,7 @@ const sidebars = {
       label: "CI and reporting",
       items: [
         "how-to/ci-and-reporting/github-actions",
+        "how-to/ci-and-reporting/fold-passed-scenarios",
         "how-to/ci-and-reporting/build-a-report",
         "how-to/ci-and-reporting/keep-report-history-on-github-pages",
         "how-to/ci-and-reporting/messages-stream",

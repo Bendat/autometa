@@ -51,6 +51,7 @@ export function watchChildArgv(options: RunCommandOptions): string[] {
   if (options.workers !== undefined) push("--workers", options.workers);
   for (const format of options.formats ?? []) push("--format", format);
   if (options.verbose === true) push("--verbose");
+  if (options.ciGroups !== undefined) push("--ci-groups", options.ciGroups);
   if (options.strict === true) push("--strict");
   if (options.preflight === false) push("--no-preflight");
   if (options.configPath) push("--config", options.configPath);

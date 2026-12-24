@@ -61,3 +61,4 @@ export type {
   OpenApiConfig,
   OpenApiSpecConfig,
 } from "./types";
+export type { CiGroupsInput } from "./input-types";

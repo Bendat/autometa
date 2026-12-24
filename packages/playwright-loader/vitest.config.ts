@@ -8,6 +8,9 @@ const coverageRun = process.argv.includes("--coverage");
 
 export default defineConfig({
   test: {
+    // The specs compare what a host prints with what `autometa run --standalone` prints, and the standalone run writes CI
+    // log groups where the environment names a CI (`reporting.ciGroups: "auto"`), as this repository's own CI does.
+    env: { GITHUB_ACTIONS: "", GITLAB_CI: "", TF_BUILD: "" },
     coverage: {
       include: ["src/**/*.{ts,tsx}"],
       exclude: ["src/**/__test*__/**"],
