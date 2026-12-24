@@ -3841,3 +3841,20 @@ button.row-body:hover {
     padding: 0 0 4px 32px;
   }
 }
+
+/* A scenario row's name: two lines, then clamped; the whole name is its title (D-218 L5, DL27). */
+.ld-clamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.ld-p95 {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.ld-p95 .note {
+  white-space: nowrap;
+}

@@ -1013,6 +1013,8 @@ function Scenarios({
             const figures = figuresOf(entry.latency, record.histogram);
             // Two scenarios of one name, in two features: each says its file.
             const twin = (named.get(entry.scenario) ?? 0) > 1 && entry.uri !== undefined;
+            // Its own time bound, when one is declared: under its p95, whether it held (D-218 L5).
+            const bound = chartBound(record, "scenario", entry.scenario);
             return (
               <li key={id}>
                 <button
@@ -1024,14 +1026,23 @@ function Scenarios({
                     <Icon name="chevron" size={14} />
                   </span>
                   <span class="ld-name">
-                    <span>{entry.scenario}</span>
+                    <span class="ld-clamp" title={entry.scenario}>
+                      {entry.scenario}
+                    </span>
                     {twin && <span class="note mono ld-uri">{entry.uri}</span>}
                     <Flags flags={scenarioFlagList(record, id)} />
                     {match && <span class="note ld-hint">{match}</span>}
                   </span>
                   <span class="ld-cols num">
                     <span class="muted">{entry.share === undefined ? "" : `${(entry.share * 100).toFixed(entry.share < 0.1 ? 1 : 0)}%`}</span>
-                    <span>{figures.p95 === undefined ? "" : fmtMs(figures.p95)}</span>
+                    <span class="ld-p95">
+                      {figures.p95 === undefined ? "" : fmtMs(figures.p95)}
+                      {bound && (
+                        <span class={`note ${bound.passed ? "" : "t-failed"}`}>
+                          {bound.passed ? "held" : "over"} {bound.bound}
+                        </span>
+                      )}
+                    </span>
                     <span class="muted">{count(figures.count)}</span>
                   </span>
                 </button>

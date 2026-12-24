@@ -681,3 +681,25 @@ describe("two scenarios of one name, and the group or module picker (D-217)", ()
     expect(rows(document)).toHaveLength(3);
   });
 });
+
+describe("scenario rows (D-218 L5)", () => {
+  it("say under p95 whether the scenario's own bound held, and carry chips without names", async () => {
+    const document = await open();
+    await press(document, /^Scenarios/);
+    const coffee = must(all(document, ".ld-scenario").find((row) => row.textContent?.includes("Order a coffee")));
+    expect(coffee.querySelector(".ld-p95")?.textContent).toBe("2.02 sheld < 2.5s");
+    expect(coffee.querySelector(".ld-clamp")?.getAttribute("title")).toBe("Order a coffee");
+    const chips = [...coffee.querySelectorAll(".chip")].map((chip) => chip.textContent);
+    expect(chips).toEqual(["Failed · step p95 1.55 s", "Outside requests · 1 step"]);
+    const over = cafeLoad({
+      thresholds: cafeLoad().thresholds.map((outcome) =>
+        outcome.target === "scenario" ? { ...outcome, passed: false, measured: 2600 } : outcome
+      ),
+    });
+    const failing = await open(over);
+    await press(failing, /^Scenarios/);
+    const row = must(all(failing, ".ld-scenario").find((each) => each.textContent?.includes("Order a coffee")));
+    expect(row.querySelector(".ld-p95 .t-failed")?.textContent).toBe("over < 2.5s");
+    expect(row.querySelectorAll(".chip:not(.more)").length).toBeLessThanOrEqual(3);
+  });
+});
