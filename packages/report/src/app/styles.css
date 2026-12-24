@@ -4035,6 +4035,24 @@ button.row-body:hover {
 .ld-exwrap {
   contain: inline-size;
 }
+/* On a phone too, an example's latency and Open stay on its first line, beside why it was kept. */
+@media (max-width: 760px) {
+  .ld-examples .row-body {
+    flex-basis: 0;
+    flex-wrap: nowrap;
+  }
+  .ld-examples .row-figures {
+    flex-basis: auto;
+    flex-direction: column;
+    align-items: flex-end;
+    padding-left: 0;
+  }
+  .ld-examples .row-action {
+    flex-basis: auto;
+    padding: 6px 0;
+    text-align: right;
+  }
+}
 /* The unit a stacked row's count needs, with no column heading over it. */
 .ld-unit {
   display: none;

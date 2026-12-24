@@ -100,7 +100,8 @@ export function Examples({
               key={at}
               chips={chipsOf(record, exemplar)}
               name={errorLine(exemplar) ?? "Passed"}
-              path={`Started ${fmtMs(exemplar.startMs)} in · worker ${exemplar.worker}, VU ${exemplar.vu}`}
+              // A number stays with its word where the line wraps, as it does on a phone.
+              path={`Started ${fmtMs(exemplar.startMs)} in · worker\u00a0${exemplar.worker}, VU\u00a0${exemplar.vu}`}
               figures={<span id={anchors ? `ld-ex-${at}` : undefined}>{fmtMs(exemplar.latencyMs)}</span>}
               action={{ label: shown ? "Close" : "Open", expanded: shown, onClick: () => onOpen(shown ? undefined : at) }}
             >

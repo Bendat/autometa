@@ -134,7 +134,7 @@ describe("a scenario's examples", () => {
     expect(rows).toHaveLength(2);
     expect(text(rows[0])).toContain("Slowest");
     expect(text(rows[0])).toContain("2.41 s");
-    expect(text(rows[0])).toContain("Started 1.24 s in · worker 2, VU 3");
+    expect(text(rows[0])).toContain("Started 1.24 s in · worker\u00a02, VU\u00a03");
     expect(opened(document)).toEqual([]);
 
     await press(document, /^Open$/, "#ld-mix");
