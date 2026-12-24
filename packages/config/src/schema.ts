@@ -491,6 +491,7 @@ export const PerfSchema = z.object({
     .min(1, "perf.targets must list at least one origin: a load sends nothing anywhere else"),
   model: PerfModelSchema,
   warmUp: PerfDurationSchema.optional(),
+  transport: z.enum(["undici", "fetch"]).optional(),
   limits: PerfLimitsSchema.optional(),
   thresholds: PerfThresholdsSchema.optional(),
 });

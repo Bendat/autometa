@@ -196,6 +196,8 @@ VUs 50 · 31.2 it/s · p95 212 ms · errors 0.4% · 4:12 of 10:00
 
 It is cleared before the summary, and left out when the output is not a terminal, such as in CI.
 
+During the load, an HTTP client your suite creates without a transport sends with the [undici transport](../../reference/api/http-client.md#transports), which takes about a third of the CPU a request that `fetch` does, so the generator can carry more virtual users before it is the bottleneck. A client given its own transport keeps it, and the header names which is used. To load with `fetch`, as functional runs send, set `transport: "fetch"` in the environment's `perf`.
+
 The generator measures itself too. If its event loop was held up for 50 ms or more (p99) for five seconds in a row, the latencies it measured include its own queueing, and the summary says so in one line: the load generator may be the bottleneck. Run fewer virtual users, and check before reading the figures as the target's.
 
 ## Set thresholds

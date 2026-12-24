@@ -53,7 +53,7 @@ const PINNED_SUBPATHS: Readonly<Record<string, readonly string[]>> = {
   "@autometa/events": ["."],
   "@autometa/executor": [".", "./internal"],
   "@autometa/gherkin": ["."],
-  "@autometa/http": [".", "./runner", "./steps", "./envelopes", "./request-guard", "./undici"],
+  "@autometa/http": [".", "./runner", "./steps", "./envelopes", "./request-guard", "./default-transport", "./undici"],
   "@autometa/injection": ["."],
   "@autometa/jest-executor": ["."],
   "@autometa/jest-transformer": ["."],

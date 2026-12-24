@@ -12,6 +12,7 @@ import {
 } from "./errors";
 import type { Envelope, Message } from "./envelopes/types";
 import { isRawBody } from "./envelopes/payload";
+import { installedTransport } from "./default-transport";
 import { createFetchTransport } from "./fetch-transport";
 import { clientMaskLayers, needsOperation, requestMaskLayers, type MaskOption } from "./masking";
 import { matchOperation } from "./operation";
@@ -318,7 +319,7 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   static create(options: HTTPCreateOptions = {}) {
     const { transport, plugins, ...config } = options;
     const client = new HTTP(
-      transport ?? createFetchTransport(),
+      transport ?? installedTransport() ?? createFetchTransport(),
       HTTPRequestBuilder.create(),
       new MetaConfigBuilder(),
       [...HTTP.sharedPlugins, ...(plugins ?? [])],

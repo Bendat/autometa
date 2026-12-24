@@ -51,19 +51,20 @@
   "dependencies": {
     "@autometa/config": "workspace:*",
     "@autometa/env": "workspace:*",
+    "@autometa/errors": "workspace:*",
     "@autometa/executor": "workspace:*",
     "@autometa/gherkin": "workspace:*",
     "@autometa/http": "workspace:*",
     "@autometa/messages": "workspace:*",
     "@autometa/project": "workspace:*",
     "@autometa/suite-tree": "workspace:*",
-    "@autometa/errors": "workspace:*",
     "commander": "^11.1.0",
     "esbuild": "^0.28.2",
     "fast-glob": "^3.3.2",
     "picocolors": "^1.1.1",
     "picomatch": "^4.0.7",
-    "source-map-support": "^0.5.21"
+    "source-map-support": "^0.5.21",
+    "undici": "^7.30.5"
   },
   "devDependencies": {
     "@autometa/events": "workspace:*",

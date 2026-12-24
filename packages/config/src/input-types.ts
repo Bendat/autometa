@@ -1026,6 +1026,18 @@ export interface PerfInput {
    */
   warmUp?: PerfDurationInput | undefined;
   /**
+   * What a client created without a transport sends with during the load: `"undici"`, about a third of the CPU a
+   * request, or `"fetch"`, as functional runs send. A client given its own transport keeps it. Default: `"undici"`.
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, iterations: 20 }, transport: "fetch" } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  transport?: "undici" | "fetch" | undefined;
+  /**
    * Ceilings on the virtual users, the rate and the length. Default: 100 users, 200 arrivals a second, 15 minutes.
    *
    * @example

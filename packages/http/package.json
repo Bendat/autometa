@@ -87,6 +87,17 @@
       },
       "default": "./dist/request-guard/index.js"
     },
+    "./default-transport": {
+      "import": {
+        "types": "./dist/default-transport/index.d.ts",
+        "default": "./dist/default-transport/index.js"
+      },
+      "require": {
+        "types": "./dist/default-transport/index.d.cts",
+        "default": "./dist/default-transport/index.cjs"
+      },
+      "default": "./dist/default-transport/index.js"
+    },
     "./undici": {
       "import": {
         "types": "./dist/undici/index.d.ts",
@@ -163,6 +174,9 @@
       ],
       "request-guard": [
         "dist/request-guard/index.d.ts"
+      ],
+      "default-transport": [
+        "dist/default-transport/index.d.ts"
       ],
       "*": [
         "dist/index.d.ts"

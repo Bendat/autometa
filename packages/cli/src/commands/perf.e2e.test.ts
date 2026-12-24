@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { LOAD_SUMMARY_MEDIA_TYPE, LOAD_SUMMARY_SCHEMA, RUN_MEDIA_TYPE, type LoadSummaryRecord } from "@autometa/messages";
+import { installedTransport } from "@autometa/http/default-transport";
 import { validateRecord } from "@autometa/messages/testing";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -20,15 +21,18 @@ const packageDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const workRoot = join(packageDir, ".conformance", "perf-command");
 
 /** Counts what reaches it: the café on one loopback port, "elsewhere" on another. */
-const startServer = async (): Promise<{ server: Server; url: string; hits: () => number }> => {
+const startServer = async (): Promise<{ server: Server; url: string; hits: () => number; agents: () => Set<string> }> => {
   let hits = 0;
-  const server = createServer((_request, response) => {
+  // Node's fetch sends "user-agent: node"; undici's request() sends none: what each request came by.
+  const agents = new Set<string>();
+  const server = createServer((request, response) => {
     hits += 1;
+    agents.add(request.headers["user-agent"] ?? "(none)");
     response.writeHead(200, { "content-type": "application/json" });
     response.end(JSON.stringify({ items: ["espresso"] }));
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  return { server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, hits: () => hits };
+  return { server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, hits: () => hits, agents: () => agents };
 };
 
 const suite = `import { defineSuite, httpClient } from "@autometa/autometa";
@@ -136,10 +140,11 @@ export default defineConfig({
     const before = cafe.hits();
     const { exitCode } = await perf();
     expect(exitCode).toBe(0);
-    expect(lines.slice(0, 5)).toEqual([
+    expect(lines.slice(0, 6)).toEqual([
       `Load: the "load" environment, against ${cafe.url}`,
       "Model: closed: 2 virtual users, 5 iterations each",
       "Limits: 100 virtual users, 200 a second, 15m",
+      "Transport: undici (a client given its own transport keeps it)",
       "Mix (seed 1):",
       "  100.0%  The café under load › Read the menu",
     ]);
@@ -201,6 +206,43 @@ export default defineConfig({
     expect(envelopes.at(-1)?.testRunFinished?.success).toBe(false);
   });
 
+  it("sends with undici for the load and restores fetch after, or keeps fetch with perf.transport (D-213)", { timeout: 60_000 }, async () => {
+    const feature = `Feature: The café under load
+
+  @perf
+  Scenario: Read the menu
+    When I read the menu
+`;
+    project(feature);
+    cafe.agents().clear();
+    expect((await perf()).exitCode).toBe(0);
+    expect([...cafe.agents()]).toEqual(["(none)"]);
+    expect(installedTransport()).toBeUndefined();
+    project(feature, `{ targets: [process.env.PERF_TEST_CAFE as string], model: { kind: "closed", vus: 1, iterations: 2 }, transport: "fetch" }`);
+    lines = [];
+    cafe.agents().clear();
+    expect((await perf()).exitCode).toBe(0);
+    expect(lines).toContain("Transport: fetch (a client given its own transport keeps it)");
+    expect([...cafe.agents()]).toContain("node");
+  });
+
+  it("restores the default transport when the load is interrupted", { timeout: 60_000 }, async () => {
+    project(
+      `Feature: The café under load
+
+  @perf
+  Scenario: Read the menu
+    When I read the menu
+`,
+      `{ targets: [process.env.PERF_TEST_CAFE as string], model: { kind: "closed", vus: 1, duration: "20s", pacing: "10ms" } }`
+    );
+    const interrupt = new AbortController();
+    setTimeout(() => interrupt.abort(), 1500);
+    const { exitCode } = await perf({ interrupt: interrupt.signal });
+    expect(exitCode).toBe(130);
+    expect(installedTransport()).toBeUndefined();
+  });
+
   it("refuses a format it does not write, before it sends anything", { timeout: 60_000 }, async () => {
     project(`Feature: The café under load
 
@@ -245,6 +287,7 @@ export default defineConfig({
     expect((await perf()).exitCode).toBe(8);
     expect(Date.now() - started).toBeLessThan(10_000);
     expect(lines.some((line) => /^A threshold stopped the load: run errorRate < 5% {2}\(.+\), failing for [\d.]+s\.$/u.test(line))).toBe(true);
+    expect(installedTransport()).toBeUndefined();
     // The live line ran once a second while it did.
     expect(liveLines.length).toBeGreaterThan(0);
     expect(liveLines[0]).toMatch(/^VUs 1 · .*errors \d+\.\d% · 0:0\d of 0:20$/u);

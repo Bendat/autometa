@@ -43,6 +43,7 @@ const STATES: ReadonlyMap<string, SharedStateEntry> = new Map([
   ["@autometa/http/secret-values", state(1, "@autometa/http")],
   // The guard a load installs, which every client asks before it sends (performance-mode PF35).
   ["@autometa/http/request-guard", state(1, "@autometa/http")],
+  ["@autometa/http/default-transport", state(1, "@autometa/http")],
   ["@autometa/project/introspection", state(1, "@autometa/project")],
   ["@autometa/project/root", state(2, "@autometa/project")],
   ["@autometa/project/rewritten-maps", state(1, "@autometa/project")],
@@ -102,8 +103,8 @@ describe("the seams (D-114)", () => {
     expect(problems.map((problem) => `${problem.where} [${problem.rule}] ${problem.message}`)).toEqual([]);
   }, 30_000);
 
-  it("have the 27 states of the record", () => {
-    expect(STATES.size).toBe(27);
+  it("have the 28 states of the record", () => {
+    expect(STATES.size).toBe(28);
     // A state that never changed shape is at 1; the ones that did are listed with the version they were raised to.
     const raised = new Map([
       ["@autometa/executor/attachment-context", 2],
