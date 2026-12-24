@@ -7,8 +7,8 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/autometa/img/favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/autometa/img/favicon-16.png">
 <link rel="apple-touch-icon" href="/autometa/img/apple-touch-icon.png"><link rel="stylesheet" href="/autometa/assets/css/styles.c5de7443.css">
-<script src="/autometa/assets/js/runtime~main.6a61e88e.js" defer="defer"></script>
-<script src="/autometa/assets/js/main.b4564860.js" defer="defer"></script>
+<script src="/autometa/assets/js/runtime~main.a8b0c564.js" defer="defer"></script>
+<script src="/autometa/assets/js/main.e2cb57bd.js" defer="defer"></script>
 </head>
 <body>
 <svg style="display: none;"><defs>
@@ -32,7 +32,7 @@
 <p>For a pull request, leave <code>--append</code> out. The report then compares the run with the history and leaves the file as it was.</p>
 <h2 class="anchor anchorTargetStickyNavbar_iKv_" id="check-it-worked">Check it worked<a href="#check-it-worked" class="hash-link" aria-label="Direct link to Check it worked" title="Direct link to Check it worked" translate="no">​</a></h2>
 <p>The command prints where the report is, its size and its totals, then what it did with the history. The path is printed in full; here the project&#x27;s folder is written as <code>.</code>:</p>
-<div class="language-text codeBlockContainer_zean theme-code-block" style="--prism-color:#1d2127;--prism-background-color:#f5f6f8"><div class="codeBlockTitle_pMea">output</div><div class="codeBlockContent_tkeR"><pre tabindex="0" class="prism-code language-text codeBlock_YqLT thin-scrollbar" style="color:#1d2127;background-color:#f5f6f8"><code class="codeBlockLines_dxxx"><div class="token-line" style="color:#1d2127"><span class="token plain">Wrote ./reports/run.html (301 KB): 25 scenarios, 23 passed, 0 failed, 1 held.</span><br></div><div class="token-line" style="color:#1d2127"><span class="token plain">History: wrote reports/history.jsonl, 1 run.</span><br></div></code></pre></div></div>
+<div class="language-text codeBlockContainer_zean theme-code-block" style="--prism-color:#1d2127;--prism-background-color:#f5f6f8"><div class="codeBlockTitle_pMea">output</div><div class="codeBlockContent_tkeR"><pre tabindex="0" class="prism-code language-text codeBlock_YqLT thin-scrollbar" style="color:#1d2127;background-color:#f5f6f8"><code class="codeBlockLines_dxxx"><div class="token-line" style="color:#1d2127"><span class="token plain">Wrote ./reports/run.html (301 KB): 26 scenarios, 24 passed, 0 failed, 1 held.</span><br></div><div class="token-line" style="color:#1d2127"><span class="token plain">History: wrote reports/history.jsonl, 1 run.</span><br></div></code></pre></div></div>
 <p>Open <code>reports/run.html</code>. The café&#x27;s run passes, and the report says so. The voucher scenario, which <a class="" href="/autometa/docs/how-to/running/quarantine-a-scenario"><code>autometa.quarantine.json</code></a> holds, is counted as <a class="" href="/autometa/docs/reference/technical/report#quarantined-scenarios">held</a>, not as failed: it failed, and the run did not fail for it.</p>
 <h2 class="anchor anchorTargetStickyNavbar_iKv_" id="related">Related<a href="#related" class="hash-link" aria-label="Direct link to Related" title="Direct link to Related" translate="no">​</a></h2>
 <ul>
