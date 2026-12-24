@@ -196,6 +196,7 @@ function StepRow({ step, notRun }: { step: StepRes; notRun: boolean }) {
             <Attachments
               ids={step.attachments}
               attachments={current.attachments}
+              broke={wrong}
             />
           </div>
         )}
@@ -244,6 +245,7 @@ function HookRow({ hook }: { hook: HookRes }) {
             <Attachments
               ids={hook.attachments}
               attachments={current.attachments}
+              broke={wrong}
             />
           </div>
         )}
