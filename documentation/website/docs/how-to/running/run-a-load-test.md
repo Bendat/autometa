@@ -338,7 +338,16 @@ ensure(received).toBe(expected)
 Started 1:12 in · worker 2, VU 3
 ```
 
-The card of a failed threshold has **Open an example**: the scenario's slowest one for a bound on a time, and the first failure for a bound on errors. The card of a load that stopped early has a link to a failure too.
+The card of a failed threshold has **Open an example**:
+
+| The bound | What it opens |
+| --- | --- |
+| A time, on a scenario | The scenario's slowest example. |
+| A time, on a step or an operation | The slowest example that ran the step, or made the call. |
+| A time, on the whole run | The slowest example of all. |
+| Errors or error rate | The first example that failed there: of the scenario, at the step, having made the call, or of the run. An operation that failed no iteration opens the slowest that called it. |
+
+A bound on the rate or on dropped arrivals is about no one iteration, and has no link. The card of a load that stopped early has a link to a failure too.
 
 **Open** shows the iteration as the report shows any scenario: its steps and hooks with their status and duration, the error on the step that failed, what was logged, and the [HTTP exchanges](../../reference/api/http-client.md#the-exchange-ledger). A line above the steps says when it was due and when it started, its latency and service time, and the worker and virtual user that ran it:
 

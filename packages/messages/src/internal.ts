@@ -5,4 +5,5 @@
  * release, including a patch. Do not import it from your own code; read the load-summary record, which is the contract.
  */
 export * from "./perf-wording/index";
+export * from "./perf-wording/examples";
 export { createScenarioViewsWithBodies } from "./view/reducer";

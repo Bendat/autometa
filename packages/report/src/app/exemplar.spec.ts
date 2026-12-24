@@ -129,8 +129,9 @@ describe("which exemplars the Load tab lists and links", () => {
     expect(linkedExemplar(load, outcome({ metric: "errorRate" }))?.at).toBe(2);
     const { name: _name, ...run } = outcome({ target: "run", metric: "errorRate" });
     expect(linkedExemplar(load, run)?.at).toBe(2);
-    // A time bound on the whole run names no scenario to show.
-    expect(linkedExemplar(load, { ...run, metric: "p95" })).toBeUndefined();
+    // A time bound on the whole run shows the slowest of all.
+    expect(linkedExemplar(load, { ...run, metric: "p95" })?.at).toBe(3);
+    expect(linkedExemplar(load, { ...run, metric: "rate" })).toBeUndefined();
     expect(linkedExemplar(record([]), outcome({}))).toBeUndefined();
   });
 });

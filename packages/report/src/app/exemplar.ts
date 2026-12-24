@@ -1,10 +1,11 @@
 // A load's exemplars (performance-mode PF22): which of them a scenario, an error group or a failed threshold shows, and
 // an exemplar's scenario view (D-132) as the report's own scenario view draws one, steps and attachments and all.
 import type { LoadExemplar, LoadSummaryRecord, LoadThresholdOutcome } from "@autometa/messages";
+import { exampleFor, firstFailedExample } from "@autometa/messages/internal";
 import type { ViewAttachment, ViewError, ViewItem, ViewLogEntry } from "@autometa/messages/view";
 
 import type { Attachment, ErrorInfo, HookRes, Status, StepDef, StepRes } from "../model/types.js";
-import { metricKind, namesIt, scenarioIdOf } from "./load-summary.js";
+import { scenarioIdOf } from "./load-summary.js";
 
 /** An exemplar and its place in the record, which names it. */
 export interface Example {
@@ -27,37 +28,15 @@ export const groupExemplars = (record: LoadSummaryRecord, group: { where: string
   return all(record).filter(({ exemplar }) => exemplar.errorGroup === key);
 };
 
-const failed = ({ exemplar }: Example): boolean => exemplar.errorGroup !== undefined;
-const earliest = (examples: readonly Example[]): Example | undefined =>
-  [...examples].sort((a, b) => a.exemplar.startMs - b.exemplar.startMs)[0];
-const slowest = (examples: readonly Example[]): Example | undefined =>
-  [...examples].sort((a, b) => b.exemplar.latencyMs - a.exemplar.latencyMs)[0];
+const placeOf = (record: LoadSummaryRecord, at: number | undefined): Example | undefined =>
+  at === undefined ? undefined : { at, exemplar: (record.exemplars as readonly LoadExemplar[])[at] as LoadExemplar };
 
 /** The first failure of the load, for a stop that names no scenario. */
-export const firstFailure = (record: LoadSummaryRecord): Example | undefined => earliest(all(record).filter(failed));
+export const firstFailure = (record: LoadSummaryRecord): Example | undefined => placeOf(record, firstFailedExample(record));
 
-/**
- * The example a failed bound opens: of a scenario's bound on a time, its slowest; of a bound on errors (a scenario's,
- * a step's or the run's), the first that failed. Other bounds, and a bound nothing was kept for, open none.
- */
-export function linkedExemplar(record: LoadSummaryRecord, outcome: LoadThresholdOutcome): Example | undefined {
-  const errors = metricKind(outcome.metric) !== "time";
-  const period = record.periods?.find((each) => each.name === outcome.period);
-  const inPeriod = all(record).filter(
-    ({ exemplar }) => !period || (exemplar.intendedMs >= period.fromMs && exemplar.intendedMs < period.toMs)
-  );
-  if (outcome.target === "scenario") {
-    const mine = inPeriod.filter(({ exemplar }) => namesIt(outcome, exemplar.scenario, exemplar.uri));
-    return errors ? earliest(mine.filter(failed)) : slowest(mine);
-  }
-  if (!errors) return undefined;
-  if (outcome.target === "run") return earliest(inPeriod.filter(failed));
-  if (outcome.target !== "step") return undefined;
-  const places = record.steps
-    .filter((step) => step.definition !== undefined && step.definition === outcome.name)
-    .map((step) => `${step.scenario} › ${step.keyword} ${step.text}: `);
-  return earliest(inPeriod.filter(({ exemplar }) => places.some((place) => exemplar.errorGroup?.startsWith(place))));
-}
+/** The example a failed bound opens: the choice the terminal makes too (`exampleFor`). */
+export const linkedExemplar = (record: LoadSummaryRecord, outcome: LoadThresholdOutcome): Example | undefined =>
+  placeOf(record, exampleFor(record, outcome));
 
 /** A recorded view as the report's scenario view draws it. */
 export interface ExemplarScenario {

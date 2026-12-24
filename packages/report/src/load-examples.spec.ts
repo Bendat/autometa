@@ -103,8 +103,14 @@ const all = (document: ReportDocument, selector: string): HTMLElement[] =>
   [...document.querySelectorAll(selector)] as unknown as HTMLElement[];
 const section = (document: ReportDocument, name: string): HTMLElement | undefined =>
   all(document, `section[aria-label="${name}"]`)[0];
+/** Waits for what a click draws, which a loaded machine can take longer than one tick to do. */
+const until = async (ready: () => boolean): Promise<void> => {
+  for (let waited = 0; waited < 50 && !ready(); waited += 1) await tick();
+};
 const press = async (document: ReportDocument, words: RegExp, within = "#app"): Promise<void> => {
-  const found = all(document, `${within} button`).find((button) => words.test(button.textContent ?? ""));
+  const find = () => all(document, `${within} button`).find((button) => words.test(button.textContent ?? ""));
+  await until(() => find() !== undefined);
+  const found = find();
   expect(found, `button ${String(words)}`).toBeDefined();
   found?.click();
   await tick();
@@ -189,6 +195,7 @@ describe("links to an example from a card", () => {
   const follow = async (record: LoadSummaryRecord, card: string, words: RegExp) => {
     const document = await open(record);
     await press(document, words, `section[aria-label="${card}"]`);
+    await until(() => opened(document).length > 0);
     const [view] = opened(document);
     return { document, view };
   };
@@ -221,6 +228,39 @@ describe("links to an example from a card", () => {
     expect(text(view)).toContain("the menu is missing");
     const below = await follow(load({ stopped: true, stoppedBy }), "Threshold failed", /^Open an example$/);
     expect(text(below.view)).toContain("latency 2.41 s");
+  });
+});
+
+describe("the lead card of a time bound on a step, a call or the run", () => {
+  /** The same view with its step renamed, and its exchange left out when the iteration made no call. */
+  const ran = (step: string, calls = true): LoadExemplar["view"] => {
+    const view = viewOf("Order a coffee", false);
+    return {
+      ...view,
+      attempts: view.attempts.map((attempt) => ({
+        ...attempt,
+        items: attempt.items.map((item) => ({ ...item, text: step, attachments: calls ? item.attachments : [] })),
+      })),
+    };
+  };
+  const each = [
+    exemplar("Order a coffee", "slowest", 2410, { view: ran("I wait for a table", false) }),
+    exemplar("Order a coffee", "slowest", 700, { view: ran("I order an espresso", false) }),
+    exemplar("Order a coffee", "slowest", 500, { view: ran("I order an espresso", false) }),
+    exemplar("Read the menu", "slowest", 2000),
+  ];
+
+  it.each([
+    ["a step", bound({ target: "step", name: "I order an espresso", metric: "p95" }), "latency 700 ms"],
+    ["an operation", bound({ target: "operation", name: "GET /menu", metric: "p95" }), "latency 2.00 s"],
+    ["the run", { ...bound({ target: "run", metric: "p99" }), name: undefined }, "latency 2.41 s"],
+  ])("of %s opens the slowest example that it bounds", async (_target, outcome, latency) => {
+    const { name, ...rest } = outcome;
+    const document = await open(load({ exemplars: each, thresholds: [name === undefined ? rest : outcome as LoadThresholdOutcome] }));
+    await press(document, /^Open an example$/, 'section[aria-label="Threshold failed"]');
+    await until(() => opened(document).length > 0);
+    expect(opened(document)).toHaveLength(1);
+    expect(text(opened(document)[0])).toContain(latency);
   });
 });
 

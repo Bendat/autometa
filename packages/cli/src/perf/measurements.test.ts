@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 import type { CompletedIteration } from "./driver";
 import { createLoadRuntime, type IterationResult, type LoadScenario } from "./load-runtime";
 import { bucketOf } from "./histogram";
-import { errorSignature, LoadMeasurements, operationKey, type StepDefinitionInfo } from "./measurements";
+import { operationKey } from "@autometa/messages/internal";
+import { errorSignature, LoadMeasurements, type StepDefinitionInfo } from "./measurements";
 
 /** A step event as the executor sends it: `definition` is the id of the definition that matched. */
 const stepEvent = (

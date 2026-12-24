@@ -10,6 +10,8 @@
  */
 import { registerTestListener, type EventDispatcher } from "@autometa/events";
 
+import { operationKey } from "@autometa/messages/internal";
+
 import type { CompletedIteration } from "./driver";
 import type { SeriesRecorder } from "./series";
 import { bucketOf, LatencyHistogram, type LatencyHistogramJSON } from "./histogram";
@@ -526,10 +528,3 @@ const bucketPartsOf = (parts: StepEntry["parts"]): Record<string, BucketParts> =
         return [String(bucket), { operations: Object.fromEntries(operations), outsideMs, stepMs }];
       })
   );
-
-/** `operationId`, else `METHOD template`, else the step and the method: without a spec the record has no path. */
-export const operationKey = (record: Pick<ExchangeRecord, "method" | "template" | "operationId" | "step">): string => {
-  if (record.operationId !== undefined) return record.operationId;
-  if (record.template !== undefined) return `${record.method} ${record.template}`;
-  return record.step ? `${record.step.keyword} ${record.step.text} › ${record.method}` : `${record.method} (outside a step)`;
-};
