@@ -10,12 +10,14 @@
 import { Readable } from "node:stream";
 import { ReadableStream } from "node:stream/web";
 import { STATUS_CODES } from "node:http";
+import { arrayBuffer } from "node:stream/consumers";
 
 // undici ships CommonJS only: a default import, destructured, is what every ES module loader can read.
 import undici, { type Dispatcher } from "undici";
 
 import { createFetchTransport, type FetchLike, type FetchRequestOptions, type FetchResponseLike } from "../fetch-transport";
 import type { HTTPTransport } from "../transport";
+import { codingsOf, decoded } from "./decode";
 
 export interface UndiciTransportOptions {
   /** Connections kept open to each origin. Default: undici's (no limit). */
@@ -36,11 +38,15 @@ export function undiciFetch(dispatcher: Dispatcher): FetchLike {
     const method = (init.method ?? "GET").toUpperCase();
     let response: Dispatcher.ResponseData;
     try {
-      const body = await bodyOf(init.body);
+      const { body, type } = await bodyOf(init.body);
+      const headers = headersOf(init.headers);
+      if (type !== undefined && !Object.keys(headers).some((name) => name.toLowerCase() === "content-type")) {
+        headers["content-type"] = type;
+      }
       response = await dispatcher.request({
         ...splitUrl(input),
         method: method as Dispatcher.HttpMethod,
-        headers: headersOf(init.headers),
+        headers,
         ...(body !== undefined ? { body } : {}),
         ...(signal ? { signal } : {}),
       });
@@ -54,7 +60,16 @@ export function undiciFetch(dispatcher: Dispatcher): FetchLike {
       response.body.destroy();
       throw fetchFailed(new Error("unexpected redirect"));
     }
-    return responseOf(response);
+    // As fetch: a response that can have no body is not decoded, whatever its headers say.
+    const hasBody = method !== "HEAD" && method !== "CONNECT" && ![204, 205, 304].includes(response.statusCode);
+    let codings: readonly string[];
+    try {
+      codings = hasBody ? codingsOf(response.headers["content-encoding"]) : [];
+    } catch (error) {
+      response.body.on("error", () => undefined).destroy();
+      throw fetchFailed(error);
+    }
+    return responseOf(response, codings, signal);
   };
 }
 
@@ -72,12 +87,15 @@ export function createUndiciTransport(options: UndiciTransportOptions = {}): Und
 }
 
 /**
- * The error fetch rejects with when a request fails, `TypeError: fetch failed` with the reason as its cause, so the
- * client reads a failure here as it reads one from fetch.
+ * The error fetch rejects with, `TypeError: fetch failed` for a request and `TypeError: terminated` for a body, with
+ * the reason as its cause, so the client reads a failure here as it reads one from fetch.
  */
 class FetchFailedError extends TypeError {
-  constructor(readonly cause: unknown) {
-    super("fetch failed");
+  constructor(
+    readonly cause: unknown,
+    message = "fetch failed"
+  ) {
+    super(message);
   }
 }
 
@@ -96,24 +114,51 @@ const headersOf = (headers: FetchRequestOptions["headers"]): Record<string, stri
   return out;
 };
 
-/** What `request()` takes, from what fetch would: text and bytes as they are, the rest as fetch encodes them. */
-async function bodyOf(body: unknown): Promise<string | Uint8Array | Readable | undefined> {
-  if (body === undefined || body === null) return undefined;
-  if (typeof body === "string" || body instanceof Uint8Array) return body;
-  if (body instanceof ArrayBuffer) return new Uint8Array(body);
-  if (ArrayBuffer.isView(body)) return new Uint8Array(body.buffer, body.byteOffset, body.byteLength);
-  if (body instanceof URLSearchParams) return body.toString();
-  if (typeof ReadableStream !== "undefined" && body instanceof ReadableStream) {
-    return Readable.fromWeb(body);
-  }
-  // Blob, FormData and the rest: let the platform's Response encode it, as fetch would.
-  const encoded = new Response(body as ConstructorParameters<typeof Response>[0]);
-  return new Uint8Array(await encoded.arrayBuffer());
+interface EncodedBody {
+  readonly body?: string | Uint8Array | Readable;
+  /** The content type fetch would give this body, when it gives one. */
+  readonly type?: string | undefined;
 }
 
-function responseOf(response: Dispatcher.ResponseData): FetchResponseLike {
+/** What `request()` takes, from what fetch would: text and bytes as they are, the rest as fetch encodes them. */
+async function bodyOf(body: unknown): Promise<EncodedBody> {
+  if (body === undefined || body === null) return {};
+  if (typeof body === "string") return { body, type: "text/plain;charset=UTF-8" };
+  if (body instanceof Uint8Array) return { body };
+  if (body instanceof ArrayBuffer) return { body: new Uint8Array(body) };
+  if (ArrayBuffer.isView(body)) return { body: new Uint8Array(body.buffer, body.byteOffset, body.byteLength) };
+  if (body instanceof URLSearchParams) return { body: body.toString(), type: "application/x-www-form-urlencoded;charset=UTF-8" };
+  if (typeof ReadableStream !== "undefined" && body instanceof ReadableStream) {
+    return { body: Readable.fromWeb(body) };
+  }
+  // Blob, FormData and the rest: let the platform's Response encode it, as fetch would. A FormData's boundary is only
+  // in the type the Response generates.
+  const encoded = new Response(body as ConstructorParameters<typeof Response>[0]);
+  return {
+    body: new Uint8Array(await encoded.arrayBuffer()),
+    type: encoded.headers.get("content-type") ?? undefined,
+  };
+}
+
+function responseOf(
+  response: Dispatcher.ResponseData,
+  codings: readonly string[],
+  signal: AbortSignal | undefined
+): FetchResponseLike {
+  // The content-encoding and content-length headers stay as the server sent them, as fetch leaves them.
   const { headers } = response;
+  let stream: Readable | undefined;
+  const source = (): Readable => (stream ??= decoded(response.body, codings));
   let web: ReadableStream<Uint8Array> | undefined;
+  const read = async (): Promise<ArrayBuffer> => {
+    if (codings.length === 0) return response.body.arrayBuffer();
+    try {
+      return await arrayBuffer(source());
+    } catch (error) {
+      if (signal?.aborted) throw signal.reason;
+      throw new FetchFailedError(error, "terminated");
+    }
+  };
   return {
     status: response.statusCode,
     statusText: STATUS_CODES[response.statusCode] ?? "",
@@ -125,11 +170,11 @@ function responseOf(response: Dispatcher.ResponseData): FetchResponseLike {
         }
       },
     },
-    arrayBuffer: () => response.body.arrayBuffer(),
-    text: () => response.body.text(),
+    arrayBuffer: read,
+    text: async () => (codings.length === 0 ? response.body.text() : new TextDecoder().decode(await read())),
     // A web stream, as fetch gives: what a streamed response hands on, and what a redirect's body is cancelled by.
     get body() {
-      web ??= Readable.toWeb(response.body) as unknown as ReadableStream<Uint8Array>;
+      web ??= Readable.toWeb(source()) as unknown as ReadableStream<Uint8Array>;
       return web;
     },
   };

@@ -1,9 +1,10 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import * as zlib from "node:zlib";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { createFetchTransport } from "../fetch-transport";
+import { createFetchTransport, type FetchLike } from "../fetch-transport";
 import { HTTP } from "../http";
 import { createUndiciTransport, undiciFetch } from "../undici";
 import { Agent } from "undici";
@@ -113,5 +114,228 @@ describe("the undici transport (D-210)", () => {
     } finally {
       await transport.close();
     }
+  });
+});
+
+describe("the content type a body generates", () => {
+  let echo: Server;
+  let url: string;
+
+  beforeAll(async () => {
+    echo = createServer((request, response) => {
+      const chunks: Buffer[] = [];
+      request.on("data", (chunk: Buffer) => chunks.push(chunk));
+      request.on("end", async () => {
+        const type = request.headers["content-type"] ?? null;
+        const raw = Buffer.concat(chunks);
+        const parts: [string, string][] = [];
+        if (type?.startsWith("multipart/form-data; boundary=")) {
+          const form = await new Response(raw, { headers: { "content-type": type } }).formData();
+          for (const [name, value] of form) {
+            parts.push([name, typeof value === "string" ? value : `${value.name}|${value.type}|${await value.text()}`]);
+          }
+        }
+        response.writeHead(200, { "content-type": "application/json" });
+        response.end(JSON.stringify({ type, parts, text: parts.length > 0 ? null : raw.toString() }));
+      });
+    });
+    await new Promise<void>((resolve) => echo.listen(0, "127.0.0.1", resolve));
+    url = `http://127.0.0.1:${(echo.address() as AddressInfo).port}`;
+  });
+
+  afterAll(async () => {
+    await new Promise<void>((resolve) => echo.close(() => resolve()));
+  });
+
+  interface Received {
+    type: string | null;
+    parts: [string, string][];
+    text: string | null;
+  }
+
+  const menuForm = (): FormData => {
+    const form = new FormData();
+    form.append("drink", "espresso");
+    form.append("menu", new Blob(["espresso,2\n"], { type: "text/csv" }), "menu.csv");
+    return form;
+  };
+
+  const sendBoth = async (body: () => unknown, headers: Record<string, string> = {}) => {
+    const transport = createUndiciTransport();
+    const send = async (client: HTTP) => {
+      let request = client.url(url).route("echo").data(body());
+      for (const [name, value] of Object.entries(headers)) request = request.header(name, value);
+      return (await request.post<Received>()).data;
+    };
+    try {
+      return {
+        viaUndici: await send(HTTP.create({ transport })),
+        viaFetch: await send(HTTP.create({ transport: createFetchTransport() })),
+      };
+    } finally {
+      await transport.close();
+    }
+  };
+
+  it("sends a FormData as multipart with its boundary, so both parts arrive", async () => {
+    const { viaUndici, viaFetch } = await sendBoth(menuForm);
+    expect(viaFetch.type).toMatch(/^multipart\/form-data; boundary=/);
+    expect(viaUndici.type).toMatch(/^multipart\/form-data; boundary=/);
+    expect(viaUndici.parts).toEqual([
+      ["drink", "espresso"],
+      ["menu", "menu.csv|text/csv|espresso,2\n"],
+    ]);
+    expect(viaUndici.parts).toEqual(viaFetch.parts);
+  });
+
+  it.each([
+    ["URLSearchParams", () => new URLSearchParams({ drink: "flat white" }), "application/x-www-form-urlencoded;charset=UTF-8"],
+    ["a typed Blob", () => new Blob(["espresso"], { type: "text/plain" }), "text/plain"],
+    ["an untyped Blob", () => new Blob(["espresso"]), null],
+    ["a string", () => "espresso", "text/plain;charset=UTF-8"],
+    ["bytes", () => new TextEncoder().encode("espresso"), null],
+  ])("sends %s with the content type fetch gives it", async (_, body, type) => {
+    const { viaUndici, viaFetch } = await sendBoth(body);
+    expect(viaFetch.type).toBe(type);
+    expect(viaUndici).toEqual(viaFetch);
+  });
+
+  it.each([
+    ["URLSearchParams", () => new URLSearchParams({ drink: "mocha" })],
+    ["a typed Blob", () => new Blob(["mocha"], { type: "text/plain" })],
+    ["a string", () => "mocha"],
+  ])("keeps the caller's content type for %s, however it is cased", async (_, body) => {
+    const { viaUndici, viaFetch } = await sendBoth(body, { "CONTENT-type": "application/vnd.cafe-order" });
+    expect(viaUndici.type).toBe("application/vnd.cafe-order");
+    expect(viaUndici).toEqual(viaFetch);
+  });
+});
+
+describe("a compressed response", () => {
+  const order = JSON.stringify({ items: Array.from({ length: 500 }, (_, index) => `espresso ${index}`) });
+  const plain = Buffer.from(order);
+  const zstd = (zlib as unknown as { zstdCompressSync?: (input: Buffer) => Buffer }).zstdCompressSync;
+
+  const cases: Record<string, { encoding?: string | string[]; bytes: Buffer }> = {
+    uncompressed: { bytes: plain },
+    gzip: { encoding: "gzip", bytes: zlib.gzipSync(plain) },
+    "x-gzip, in capitals": { encoding: "X-GZIP", bytes: zlib.gzipSync(plain) },
+    deflate: { encoding: "deflate", bytes: zlib.deflateSync(plain) },
+    "deflate without its zlib header": { encoding: "deflate", bytes: zlib.deflateRawSync(plain) },
+    br: { encoding: "br", bytes: zlib.brotliCompressSync(plain) },
+    "gzip then br": { encoding: "gzip, br", bytes: zlib.brotliCompressSync(zlib.gzipSync(plain)) },
+    "two header lines": { encoding: ["gzip", "br"], bytes: zlib.brotliCompressSync(zlib.gzipSync(plain)) },
+    "an unknown coding": { encoding: "latte", bytes: plain },
+    "an unknown coding beside a known one": { encoding: "gzip, latte", bytes: zlib.gzipSync(plain) },
+    identity: { encoding: "identity, gzip", bytes: zlib.gzipSync(plain) },
+    "a truncated gzip": { encoding: "gzip", bytes: zlib.gzipSync(plain).subarray(0, 200) },
+    "an empty gzip": { encoding: "gzip", bytes: Buffer.alloc(0) },
+    ...(zstd ? { zstd: { encoding: "zstd", bytes: zstd(plain) } } : {}),
+  };
+
+  let compressing: Server;
+  let url: string;
+  let closedEarly: () => void;
+
+  beforeAll(async () => {
+    compressing = createServer((request, response) => {
+      const name = decodeURIComponent((request.url ?? "/").slice(1));
+      if (name === "endless") {
+        response.on("close", () => closedEarly());
+        response.writeHead(200, { "content-encoding": "gzip" });
+        const gzip = zlib.createGzip();
+        gzip.pipe(response);
+        gzip.write("espresso");
+        return gzip.flush();
+      }
+      if (name === "corrupt") {
+        response.writeHead(200, { "content-encoding": "gzip" });
+        return response.end("not gzip at all");
+      }
+      if (name === "stacked") {
+        response.writeHead(200, { "content-encoding": Array(6).fill("gzip").join(", ") });
+        return response.end("espresso");
+      }
+      const found = cases[name];
+      if (!found) return response.writeHead(404).end();
+      response.writeHead(200, {
+        "content-type": "application/json",
+        "content-length": found.bytes.length,
+        ...(found.encoding ? { "content-encoding": found.encoding } : {}),
+      });
+      response.end(found.bytes);
+    });
+    await new Promise<void>((resolve) => compressing.listen(0, "127.0.0.1", resolve));
+    url = `http://127.0.0.1:${(compressing.address() as AddressInfo).port}`;
+  });
+
+  afterAll(async () => {
+    compressing.closeAllConnections();
+    await new Promise<void>((resolve) => compressing.close(() => resolve()));
+  });
+
+  const read = async (fetchLike: FetchLike, name: string, how: "arrayBuffer" | "text" | "stream") => {
+    const response = await fetchLike(`${url}/${encodeURIComponent(name)}`, {});
+    const headers: Record<string, string> = {};
+    response.headers.forEach((value, key) => {
+      if (key === "content-encoding" || key === "content-length") headers[key] = value;
+    });
+    const body =
+      how === "text"
+        ? Buffer.from((await response.text?.()) ?? "")
+        : how === "arrayBuffer"
+          ? Buffer.from((await response.arrayBuffer?.()) ?? new ArrayBuffer(0))
+          : Buffer.from(await new Response(response.body as ReadableStream).arrayBuffer());
+    return { headers, body: body.toString("base64") };
+  };
+
+  describe.each(["arrayBuffer", "text", "stream"] as const)("read as %s", (how) => {
+    it.each(Object.keys(cases))("reads %s as fetch does, headers included", async (name) => {
+      const agent = new Agent();
+      try {
+        expect(await read(undiciFetch(agent), name, how)).toEqual(await read(fetch as unknown as FetchLike, name, how));
+      } finally {
+        await agent.close();
+      }
+    });
+  });
+
+  it.each(["gzip", "deflate", "br"])("gives the client the decoded %s, buffered and streamed", async (name) => {
+    const transport = createUndiciTransport();
+    try {
+      const http = HTTP.create({ transport }).url(url);
+      expect((await http.route(name).get()).data).toEqual(JSON.parse(order));
+      const streamed = await http.route(name).asStream().get();
+      expect(await new Response(streamed.data as ReadableStream).text()).toBe(order);
+    } finally {
+      await transport.close();
+    }
+  });
+
+  it.each(["corrupt", "stacked"])("fails a %s response as fetch does", async (name) => {
+    const transport = createUndiciTransport();
+    const failure = async (client: HTTP) =>
+      client.url(url).route(name).get().then(() => undefined, (error: unknown) => error as Error & { cause?: Error });
+    try {
+      const viaUndici = await failure(HTTP.create({ transport }));
+      const viaFetch = await failure(HTTP.create({ transport: createFetchTransport() }));
+      expect(viaFetch).toBeInstanceOf(Error);
+      expect(viaUndici?.name).toBe(viaFetch?.name);
+      expect(viaUndici?.message).toBe(viaFetch?.message);
+      expect(viaUndici?.cause?.message).toBe(viaFetch?.cause?.message);
+    } finally {
+      await transport.close();
+    }
+  });
+
+  it("lets go of the connection when a decoded stream is cancelled", async () => {
+    const closed = new Promise<void>((resolve) => (closedEarly = resolve));
+    const agent = new Agent();
+    const response = await undiciFetch(agent)(`${url}/endless`);
+    const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+    expect(Buffer.from((await reader.read()).value ?? []).toString()).toBe("espresso");
+    await reader.cancel();
+    await closed;
+    await agent.close();
   });
 });
