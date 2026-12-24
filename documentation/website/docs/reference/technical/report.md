@@ -680,7 +680,29 @@ The report makes one point from the files it is given. If the suite is cut into 
 
 An attachment with no file name is called by its type (*Log*, *Console* for console output, *Text*, *JSON*, *PNG image*), and hovering the name shows its media type.
 
-**Assertions** of a step or hook are listed in the order they ran, directly under their count, before its log lines and attachments. A step that passed shows only the count, *3 assertions*, which opens to the rows; a step that did not pass shows them open. A row reads as a sentence, such as *status is 201* or *total is '10.00' (got '9.5')*, with where it is written; soft failures are listed where they happened. A failed row that carries an expected and an actual value is open, with its diff under its message; one without opens on a click. *compared* opens to the value, or a table's rows, a row compared. A row says *values withheld* when its record holds no value, and *values masked* when a mask hid something in one. A table check whose record carries its compared cells draws them as a table under *compared*. [What is recorded](../api/assertions.md#what-is-recorded) says what a row can and cannot hold.
+**A step's log** is what it wrote with `log(...)` and what was captured from its console. Entries that follow one another are one row, in the order they were written. A single line under 100 characters is shown beside the name, with nothing to open:
+
+```text
+Log · the app answered 200 true: applied
+```
+
+Anything longer is one row that names its length, such as *Log · 3 lines*, closed on a step that passed and open on one that did not. A row that is all console output is called *Console*; in a row that has both, each console line is marked. An HTTP exchange or any other attachment made between two entries stays between them, so a log, an exchange and a log are three rows. Hovering an entry shows its media type, with its level. For a step that wrote this:
+
+```ts
+log("looking up the order");
+console.log("GET /orders/7");
+log("the order is open");
+```
+
+the row reads *Log · 3 lines* and opens to:
+
+```text
+looking up the order
+[console] GET /orders/7
+the order is open
+```
+
+**Assertions** of a step or hook are listed in the order they ran, directly under their count, before its log and attachments. An assertion made between two log entries does not part them. A step that passed shows only the count, *3 assertions*, which opens to the rows; a step that did not pass shows them open. A row reads as a sentence, such as *status is 201* or *total is '10.00' (got '9.5')*, with where it is written; soft failures are listed where they happened. A failed row that carries an expected and an actual value is open, with its diff under its message; one without opens on a click. *compared* opens to the value, or a table's rows, a row compared. A row says *values withheld* when its record holds no value, and *values masked* when a mask hid something in one. A table check whose record carries its compared cells draws them as a table under *compared*. [What is recorded](../api/assertions.md#what-is-recorded) says what a row can and cannot hold.
 
 ### Filters on the Features tab
 

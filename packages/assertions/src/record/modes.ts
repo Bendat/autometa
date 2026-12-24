@@ -11,6 +11,8 @@ export interface RecordMode {
 }
 
 const RECORDED: RecordMode = { silent: false, withheld: false };
+const SILENT: RecordMode = { silent: true, withheld: false };
+const SILENT_WITHHELD: RecordMode = { silent: true, withheld: true };
 
 const modes = sharedState<AsyncLocalStorage<RecordMode>>("@autometa/assertions/record-mode", 1, "@autometa/assertions");
 
@@ -20,7 +22,7 @@ export const recordMode = (): RecordMode => modes.read()?.getStore() ?? RECORDED
 
 /** Runs `run` so that no assertion inside it is recorded, in what it awaits too. */
 export function unrecorded<R>(run: () => R): R {
-  return storage().run({ ...recordMode(), silent: true }, run);
+  return storage().run(recordMode().withheld ? SILENT_WITHHELD : SILENT, run);
 }
 
 /**
