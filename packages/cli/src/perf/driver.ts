@@ -10,7 +10,8 @@ import { arrivalOffsets, type Stage } from "./schedule";
 /** Where the driver reads the time and waits. Real code passes `performance.now` and `setTimeout`; tests a fake. */
 export interface DriverClock {
   now(): number;
-  sleep(ms: number): Promise<void>;
+  /** Resolves after `ms`, or as soon as `signal` is cancelled. */
+  sleep(ms: number, signal?: AbortSignal): Promise<void>;
 }
 
 /** One iteration, done: when it was due, started and ended (ms from the load's start), and what `iterate` returned. */
@@ -143,7 +144,7 @@ export async function runClosed<T, R>(options: ClosedModelOptions<T, R>): Promis
       const waits = paced !== undefined && paced > elapsed();
       if (waits) {
         // eslint-disable-next-line no-await-in-loop -- a VU waits for its next slot
-        await clock.sleep(paced - elapsed());
+        await clock.sleep(paced - elapsed(), options.signal);
       }
       if (options.signal?.aborted) {
         return;
@@ -197,7 +198,7 @@ export async function runOpen<T, R>(options: OpenModelOptions<T, R>): Promise<Op
     const wait = dueAt - (clock.now() - origin);
     if (wait > 0) {
       // eslint-disable-next-line no-await-in-loop -- arrivals keep to their schedule
-      await clock.sleep(wait);
+      await clock.sleep(wait, options.signal);
     }
     if (options.signal?.aborted) {
       break;

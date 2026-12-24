@@ -174,7 +174,20 @@ export const addArrivals = (sum: OpenModelSummary | undefined, more: OpenModelSu
 
 const realClock: DriverClock = {
   now: () => performance.now(),
-  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, Math.max(0, ms))),
+  sleep: (ms, signal) =>
+    new Promise((resolve) => {
+      if (signal?.aborted) {
+        resolve();
+        return;
+      }
+      const wake = (): void => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", wake);
+        resolve();
+      };
+      const timer = setTimeout(wake, Math.max(0, ms));
+      signal?.addEventListener("abort", wake, { once: true });
+    }),
 };
 
 /** The seed when none is given: fixed, so two runs of the same suite pick the same sequence (Q-186 item 5). */
@@ -193,7 +206,7 @@ const WAIT_SLICE_MS = 100;
 async function waitUntil(clock: DriverClock, at: number, signal: AbortSignal | undefined): Promise<void> {
   while (!signal?.aborted && clock.now() < at) {
     // eslint-disable-next-line no-await-in-loop -- one slice at a time, so a stop is seen
-    await clock.sleep(Math.min(WAIT_SLICE_MS, at - clock.now()));
+    await clock.sleep(Math.min(WAIT_SLICE_MS, at - clock.now()), signal);
   }
 }
 
@@ -334,10 +347,9 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
         ? { until: loadStart + options.limitMs, onCut: () => (cutAtLimit = true) }
         : {};
     let finished = false;
-    let wake: () => void = () => undefined;
-    const done = new Promise<void>((resolve) => {
-      wake = resolve;
-    });
+    // Cancelled once the load has ended, so no one-a-second wait leaves its timer behind.
+    const over = new AbortController();
+    const done = new Promise<void>((resolve) => over.signal.addEventListener("abort", () => resolve(), { once: true }));
     const spans = new Map<string, { startMs: number; endMs?: number }>();
     const spanOf = (plan: Plan): GroupSpan => {
       const planned = plan.startAtMs + plan.warmUpMs;
@@ -382,7 +394,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       ticking = (async () => {
         while (!finished) {
           // eslint-disable-next-line no-await-in-loop -- one window at a time
-          await Promise.race([clock.sleep(HEALTH_WINDOW_MS), done]);
+          await Promise.race([clock.sleep(HEALTH_WINDOW_MS, over.signal), done]);
           if (finished) return;
           measured.tick();
           if (options.onWindow) {
@@ -407,7 +419,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
         ? (async () => {
             while (!finished) {
               // eslint-disable-next-line no-await-in-loop -- one check at a time, on a steady beat
-              await Promise.race([clock.sleep(watch.everyMs), done]);
+              await Promise.race([clock.sleep(watch.everyMs, over.signal), done]);
               if (finished) return;
               watch.check(soFar());
             }
@@ -492,7 +504,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       begin();
     } finally {
       finished = true;
-      wake();
+      over.abort();
       await watching;
       await ticking;
       health?.stop();

@@ -1,0 +1,73 @@
+// A load that is stopped (design performance-mode PF5): nothing sleeps out a wait it no longer needs, nothing is set up or
+// measured after the stop, and no timer is left behind. On fake timers, with the load's own clock.
+import { EventDispatcher } from "@autometa/events";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { GeneratorHealth } from "./generator-health";
+import type { LoadRuntime, LoadScenario } from "./load-runtime";
+import { runLoad, type LoadOutcome, type LoadPhase, type RanLoad, type RunLoadOptions } from "./run-load";
+
+const scenario = (name: string): LoadScenario => ({ name, fullName: name, path: [], suites: [], tags: [], body: () => undefined });
+const menu = [{ scenario: scenario("Search the menu"), weight: 1 }];
+
+const fakeLoad = () => ({
+  scenarios: () => [],
+  loadFailures: () => [],
+  setUp: vi.fn(async () => undefined),
+  tearDown: vi.fn(async () => []),
+  iterate: vi.fn(async (run: LoadScenario, start: { vu: number; timed: boolean }) => ({
+    iteration: { ...start, scenario: run.fullName },
+  })),
+});
+
+const health = () =>
+  ({
+    tick: () => undefined,
+    stop: () => undefined,
+    summary: () => ({ windows: 0, loopDelayP99Ms: 0, overloadedWindows: 0, overloaded: false, cpuMs: 0 }),
+  }) as unknown as GeneratorHealth;
+
+/** Starts a load, saying whether it has ended. */
+const start = (options: Partial<RunLoadOptions>) => {
+  const state: { outcome?: LoadOutcome } = {};
+  const running = runLoad({
+    load: fakeLoad() as unknown as LoadRuntime,
+    mix: menu,
+    health,
+    smoke: false,
+    dispatcher: EventDispatcher.create(),
+    ...options,
+  }).then((outcome) => (state.outcome = outcome));
+  return { state, running };
+};
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance", "Date"] });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("a stopped load's waits", () => {
+  it.each([
+    ["a paced user's next slot", { model: { kind: "closed", vus: 2, iterations: 3, pacingMs: 60_000 } }],
+    ["a slow open stage's next arrival", { model: { kind: "open", maxVus: 1, stages: [{ durationMs: 600_000, from: 0.01, to: 0.01 }] } }],
+  ] as const)("does not sleep out %s", async (_, options) => {
+    const controller = new AbortController();
+    const { state } = start({ ...options, signal: controller.signal });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(state.outcome).toBeUndefined();
+    controller.abort();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(state.outcome).toMatchObject({ kind: "ran", stopped: true });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("leaves no timer of its one-a-second windows or checks behind when the load ends", async () => {
+    const { state } = start({ model: { kind: "closed", vus: 1, iterations: 1 }, watch: { everyMs: 5000, check: () => undefined } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(state.outcome).toMatchObject({ kind: "ran" });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
