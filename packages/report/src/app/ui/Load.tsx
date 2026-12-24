@@ -54,6 +54,7 @@ import { hasGroups, run } from "../state.js";
 import { Disclosure, StepText } from "./bits.js";
 import { Expander } from "./Attachments.js";
 import { FlagMark, Icon, StatusMark } from "./icons.js";
+import { Chips } from "./language.js";
 import { Picker } from "./Picker.js";
 import { StepFrame } from "./Scenario.js";
 
@@ -73,15 +74,8 @@ const scrollTo = (id: string): void =>
 const stepId = (record: LoadSummaryRecord, place: Place): string =>
   `ld-step-${record.scenarios.findIndex((entry) => scenarioIdOf(entry) === place.scenario)}-${place.step}`;
 
-const Flags = ({ flags }: { flags: readonly Flag[] }) => (
-  <>
-    {flags.map((flag) => (
-      <span key={flag.text} class={`ld-flag ${flag.tone}`}>
-        {flag.text}
-      </span>
-    ))}
-  </>
-);
+/** A row's flags as chips: three at most, then `+N` (D-218 L2). */
+const Flags = ({ flags }: { flags: readonly Flag[] }) => <Chips facts={flags} />;
 
 /** An outcome the load counts as an error: a status of 400 or more, or no status (a transport error). Amber, else neutral. */
 const isErrorCode = (code: string): boolean => Number.isNaN(Number(code)) || Number(code) >= 400;

@@ -37,6 +37,7 @@ import {
   tailVsTypicalOf,
   worstFirst,
 } from "./load-summary.js";
+import { chipText, chipsForRow } from "./language.js";
 import { LOAD_SUMMARY_MEDIA_TYPE } from "./media-types.js";
 
 /** The value, which the test knows is there: it fails the test plainly when it is not. */
@@ -125,17 +126,13 @@ describe("the Load panel's figures", () => {
 
   it("flag only checkable facts: counts, and figures against declared bounds", () => {
     const record = cafeLoad();
-    expect(scenarioFlags(record, "Order a coffee")).toEqual([
-      "1 failed threshold",
-      "1 step with half or more of its time outside requests",
-    ]);
-    expect(scenarioFlags(record, "Read the menu")).toEqual(["2 errors"]);
+    // Chips (D-218 L2): kind · measure figure, never a name.
+    expect(scenarioFlags(record, "Order a coffee")).toEqual(["Failed · step p95 1.55 s", "Outside requests · 1 step"]);
+    expect(scenarioFlags(record, "Read the menu")).toEqual(["Errors · 2"]);
     const [order, poll] = stepsOf(record, "Order a coffee");
     expect(stepFlags(record, must(order))).toEqual([]);
-    expect(stepFlags(record, must(poll))).toEqual([
-      "p95 1.55 s against < 1s",
-      "80% of this step's time is outside requests",
-    ]);
+    expect(stepFlags(record, must(poll))).toEqual(["Failed · step p95 1.55 s", "Outside requests · 80%"]);
+    expect(stepFlagList(record, must(poll))[0]?.detail).toBe("the order is ready within {int} minutes p95 1.55 s against < 1s");
     expect(flaggedScenarios(record)).toEqual([
       "Order a coffee",
       "Read the menu",
@@ -395,7 +392,7 @@ describe("tones (D-218 L1)", () => {
       steps: record.steps.map((step) => (step.scenario === "Order a coffee" && step.index === 1 ? { ...step, errors: 9 } : step)),
     };
   };
-  const errorsFlag = (flags: readonly { text: string; tone: string }[]) => flags.find((flag) => flag.text === "9 errors");
+  const errorsFlag = (flags: readonly { text: string; tone: string }[]) => flags.find((flag) => flag.text === "Errors · 9");
 
   it("makes errors amber when no errors threshold failed on them, and red when one did", () => {
     const record = erring();
@@ -429,5 +426,20 @@ describe("tones (D-218 L1)", () => {
   it("makes a stop the run exits non-zero for red, and an interrupt amber", () => {
     expect(verdictOf(cafeLoad({ stoppedBy: { worker: 2, error: "Error: gone" }, stopped: true })).tone).toBe("fail");
     expect(verdictOf(cafeLoad({ stopped: true, thresholds: [] })).tone).toBe("stop");
+  });
+});
+
+describe("chips (D-218 L2)", () => {
+  it("shows three on a row at most, else the two of highest tone and +N that says what it hides", () => {
+    const facts = [
+      { tone: "warn" as const, kind: "Late starts", figure: "31" },
+      { tone: "fail" as const, kind: "Failed", measure: "step p95", figure: "1.55 s" },
+      { tone: "warn" as const, kind: "Errors", figure: "9" },
+      { tone: "fail" as const, kind: "Failed", measure: "request p95", figure: "240 ms" },
+    ];
+    expect(chipsForRow(facts.slice(0, 3)).shown.map(chipText)).toEqual(["Failed · step p95 1.55 s", "Late starts · 31", "Errors · 9"]);
+    const { shown, more } = chipsForRow(facts);
+    expect(shown.map(chipText)).toEqual(["Failed · step p95 1.55 s", "Failed · request p95 240 ms"]);
+    expect(more).toEqual({ count: 2, label: "2 more: late starts · 31, errors · 9" });
   });
 });

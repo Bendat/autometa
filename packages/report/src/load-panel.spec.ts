@@ -240,7 +240,7 @@ describe("a scenario", () => {
     expect(steps).toContain(
       "The step's wall time, mean 1,000 ms: getOrder 200 (4 calls) · outside requests 800"
     );
-    expect(steps).toContain("80% of this step's time is outside requests");
+    expect(steps).toContain("Outside requests · 80%");
     expect(steps).toContain("Percentiles don't add");
     expect(steps).toContain("Iteration time, from when the iteration was due");
     expect(steps).toContain("The request, as the client timed it");

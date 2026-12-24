@@ -149,12 +149,12 @@ export function Toolbar() {
       )}
       {open && (
         <div id="filters" class="filters">
-          <div class="chips" role="group" aria-label="Filter by status">
+          <div class="toggles" role="group" aria-label="Filter by status">
             {STATUSES.filter((status) => current.totals[status] > 0).map(
               (status) => (
                 <button
                   key={status}
-                  class="chip"
+                  class="toggle"
                   aria-pressed={fStatuses.value.has(status)}
                   onClick={() => toggleStatus(status)}
                 >
@@ -165,7 +165,7 @@ export function Toolbar() {
               )
             )}
           </div>
-          <div class="chips">
+          <div class="toggles">
             <Picker
               id="tagpick"
               label="Filter by tag"
@@ -189,7 +189,7 @@ export function Toolbar() {
             {[...fTags.value].map((tag) => (
               <button
                 key={tag}
-                class="chip"
+                class="toggle"
                 aria-pressed="true"
                 title="Remove tag filter"
                 onClick={() => {

@@ -7,6 +7,7 @@ import type {
 } from "@autometa/messages";
 
 import { fmtMs } from "./format.js";
+import { chipText, type ChipFact } from "./language.js";
 import { LOAD_SUMMARY_MEDIA_TYPE } from "./media-types.js";
 import { textOf } from "./text.js";
 import type { Run } from "../model/types.js";
@@ -228,35 +229,73 @@ export const thresholdsOf = (record: LoadSummaryRecord, scenario: string): LoadT
   return record.thresholds.filter((outcome) => concerns(outcome, nameOf(record, scenario), steps));
 };
 
-/** A flag: a checkable fact, and whether it is a failure or only worth a look. */
-export interface Flag {
-  readonly text: string;
+/**
+ * A flag: a checkable fact as a chip (D-218 L2): `Failed · step p95 1.55 s`, `Errors · 9`. Red when a gate failed,
+ * amber when it is only worth a look. `text` is the chip's words; `detail` says the whole fact, names included.
+ */
+export interface Flag extends ChipFact {
   readonly tone: "fail" | "warn";
+  readonly text: string;
 }
 
+const flagOf = (fact: Omit<Flag, "text">): Flag => ({ ...fact, text: chipText(fact) });
+
+/** The level a threshold measures, in a chip's words. */
+const LEVEL: Record<LoadThresholdOutcome["target"], string> = {
+  run: "run",
+  scenario: "scenario",
+  step: "step",
+  operation: "request",
+};
+
+/** A failed threshold as a chip: `Failed · step p95 1.55 s`; its name and bound go in `detail`, never in the chip. */
+export const failedChip = (outcome: LoadThresholdOutcome): Flag =>
+  flagOf({
+    tone: "fail",
+    kind: "Failed",
+    measure: `${LEVEL[outcome.target]} ${outcome.metric}`,
+    figure: outcome.measured === undefined ? "not measured" : formatFigure(outcome.metric, outcome.measured),
+    detail: `${outcome.target === "run" ? "The run" : outcome.name ?? ""} ${againstBound(outcome)}`.trim(),
+  });
+
 /**
- * What is wrong with a scenario, each a fact a reader can check against the figures: a count, or a figure against a
- * declared bound. Empty when nothing is.
+ * What is wrong with a scenario, each a fact a reader can check against the figures: its failed thresholds (its own,
+ * its steps', its requests'), worst first, then its errors, late starts and steps mostly outside requests. Empty when
+ * nothing is.
  */
 export function scenarioFlagList(record: LoadSummaryRecord, scenario: string): Flag[] {
   const entry = scenarioEntryOf(record, scenario);
   const steps = stepsOf(record, scenario).filter((step) => !step.setUp);
-  const failed = thresholdsOf(record, scenario).filter((outcome) => !outcome.passed).length;
+  const failed = failedWorstFirst(thresholdsOf(record, scenario));
   const outside = steps.filter((step) => breakdownOf(step).outsideShare >= OUTSIDE_REQUESTS_FLAG).length;
-  const flags: Flag[] = [];
-  if (failed > 0) flags.push({ text: plural(failed, "failed threshold"), tone: "fail" });
+  const flags: Flag[] = failed.map(failedChip);
   if (entry && entry.errors > 0) {
-    flags.push({ text: plural(entry.errors, "error"), tone: errorsGated(record, "scenario", entry.scenario) ? "fail" : "warn" });
+    flags.push(
+      flagOf({
+        tone: errorsGated(record, "scenario", entry.scenario) ? "fail" : "warn",
+        kind: "Errors",
+        figure: count(entry.errors),
+        detail: `${plural(entry.errors, "iteration")} failed`,
+      })
+    );
   }
-  if (entry && entry.late > 0) flags.push({ text: plural(entry.late, "late start"), tone: "warn" });
+  if (entry && entry.late > 0) {
+    flags.push(
+      flagOf({ tone: "warn", kind: "Late starts", figure: count(entry.late), detail: `${plural(entry.late, "iteration")} started late` })
+    );
+  }
   if (outside > 0) {
-    flags.push({
-      text:
-        outside === 1
-          ? "1 step with half or more of its time outside requests"
-          : `${outside} steps with half or more of their time outside requests`,
-      tone: "warn",
-    });
+    flags.push(
+      flagOf({
+        tone: "warn",
+        kind: "Outside requests",
+        figure: plural(outside, "step"),
+        detail:
+          outside === 1
+            ? "1 step with half or more of its time outside requests"
+            : `${outside} steps with half or more of their time outside requests`,
+      })
+    );
   }
   return flags;
 }
@@ -328,23 +367,36 @@ export const againstBound = (outcome: LoadThresholdOutcome): string =>
     outcome.measured === undefined ? "not measured" : formatFigure(outcome.metric, outcome.measured)
   } against ${outcome.bound}`;
 
-/** What is wrong with one step, each a checkable fact. Empty when nothing is. */
+/** What is wrong with one step, each a checkable fact as a chip: its failed thresholds first. Empty when nothing is. */
 export function stepFlagList(record: LoadSummaryRecord, step: Step): Flag[] {
-  const flags: Flag[] = [];
-  for (const outcome of record.thresholds) {
-    if (outcome.passed) continue;
-    if (outcome.target === "step" && step.definition !== undefined && outcome.name === step.definition) {
-      flags.push({ text: againstBound(outcome), tone: "fail" });
-    } else if (outcome.target === "operation" && step.operations.some((call) => call.key === outcome.name)) {
-      flags.push({ text: `${outcome.name} ${againstBound(outcome)}`, tone: "fail" });
-    }
-  }
+  const failed = failedWorstFirst(
+    record.thresholds.filter(
+      (outcome) =>
+        (outcome.target === "step" && step.definition !== undefined && outcome.name === step.definition) ||
+        (outcome.target === "operation" && step.operations.some((call) => call.key === outcome.name))
+    )
+  );
+  const flags: Flag[] = failed.map(failedChip);
   if (step.errors > 0) {
-    flags.push({ text: plural(step.errors, "error"), tone: errorsGated(record, "step", step.definition) ? "fail" : "warn" });
+    flags.push(
+      flagOf({
+        tone: errorsGated(record, "step", step.definition) ? "fail" : "warn",
+        kind: "Errors",
+        figure: count(step.errors),
+        detail: `${plural(step.errors, "iteration")} failed in this step`,
+      })
+    );
   }
   const { outsideShare } = breakdownOf(step);
   if (!step.setUp && outsideShare >= OUTSIDE_REQUESTS_FLAG) {
-    flags.push({ text: `${Math.round(outsideShare * 100)}% of this step's time is outside requests`, tone: "warn" });
+    flags.push(
+      flagOf({
+        tone: "warn",
+        kind: "Outside requests",
+        figure: `${Math.round(outsideShare * 100)}%`,
+        detail: `${Math.round(outsideShare * 100)}% of this step's time is outside requests`,
+      })
+    );
   }
   return flags;
 }
