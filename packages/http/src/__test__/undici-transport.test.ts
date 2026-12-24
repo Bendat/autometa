@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createFetchTransport, type FetchLike } from "../fetch-transport";
 import { HTTP } from "../http";
 import { createUndiciTransport, undiciFetch } from "../undici";
+import { codingsOf, decoded } from "../undici/decode";
 import { Agent } from "undici";
 
 let server: Server;
@@ -75,6 +76,17 @@ describe("the undici transport (D-210)", () => {
     expect(viaFetch?.cause?.code).toBe("ECONNREFUSED");
     expect(viaUndici?.cause?.code).toBe(viaFetch?.cause?.code);
     await agent.close();
+  });
+
+  it("refuses a redirect when asked to, without throwing out of the process when its body is let go", async () => {
+    const agent = new Agent();
+    try {
+      await expect(undiciFetch(agent)(`${base}/old-menu`, { redirect: "error" })).rejects.toThrow("fetch failed");
+      // The abort error of the body let go comes a moment later: vitest fails the run on one nobody handled.
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    } finally {
+      await agent.close();
+    }
   });
 
   it("rejects an aborted request with the signal's reason, as fetch does", async () => {
@@ -411,4 +423,27 @@ describe("a streamed upload", () => {
     setTimeout(() => controller.abort(reason), 50);
     await expect(undiciFetch(agent)(url, { method: "POST", body: body(), signal: controller.signal })).rejects.toBe(reason);
   }, 2000);
+});
+
+describe("a decoder with no reader", () => {
+  // 32 MiB that compress to a few KiB: one chunk of the body inflates to all of it. A decoder that keeps to its reader's
+  // pace holds a chunk or two while nothing reads; one that decodes ahead holds the whole of it.
+  const plain = Buffer.alloc(32 * 1024 * 1024, "espresso, latte, flat white\n");
+
+  it.each([
+    ["gzip", zlib.gzipSync(plain)],
+    ["deflate", zlib.deflateSync(plain)],
+    ["deflate without its zlib header", zlib.deflateRawSync(plain)],
+    ["br", zlib.brotliCompressSync(plain)],
+  ] as const)("decodes a %s body only as fast as it is read, and all of it", async (name, bytes) => {
+    const stream = decoded(Readable.from([bytes], { objectMode: false }), codingsOf(name.split(" ")[0]));
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    // What `read()` hands over in one synchronous go is what was buffered: decoding more takes a turn of the loop.
+    let buffered = 0;
+    for (let chunk: Buffer | null = stream.read(); chunk !== null; chunk = stream.read()) buffered += chunk.length;
+    expect(buffered).toBeLessThan(1024 * 1024);
+    let total = buffered;
+    for await (const chunk of stream) total += (chunk as Buffer).length;
+    expect(total).toBe(plain.length);
+  }, 20000);
 });
