@@ -387,3 +387,23 @@ describe("when the factory runs", () => {
     expect([firstCalls(), secondCalls()]).toEqual([1, 0]);
   });
 });
+
+describe("a facet's matchers and built-ins (D-212)", () => {
+  const toBeOnTheMenu = defineMatcher({ check: (drink: string) => ({ pass: drink === "Latte" }) });
+
+  it("has the node's matchers on its `ensure`, negated under `not`, and not on `always`", async () => {
+    const menu = defineFacet(({ ensure }) => ({
+      has: (drink: string) => void (ensure(drink) as any).toBeOnTheMenu(),
+      served: (drinks: string[]) => void (ensure(drinks) as any).toSatisfyAll((drink: any) => drink.toBeOnTheMenu()),
+      always: (drink: string) => void (ensure.always(drink) as any).toBeOnTheMenu(),
+    }));
+    const declaration = { assertions: { matchers: { toBeOnTheMenu }, facets: { menu } } };
+    await inStep(({ ensure }) => {
+      ensure.menu.has("Latte");
+      ensure.menu.served(["Latte"]);
+      ensure.not.menu.has("Tea");
+      ensure.not.menu.always("Latte");
+    }, declaration);
+    expect(await failure(() => inStep(({ ensure }) => ensure.not.menu.has("Latte"), declaration))).toBeInstanceOf(EnsureError);
+  });
+});

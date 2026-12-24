@@ -793,7 +793,7 @@ Then("the status is not {int}", (code, { ensure }) => ensure.not.response.hasSta
 
 | Context member | Type | Meaning |
 | --- | --- | --- |
-| `ensure` | `(value, options?) => chain`, and `ensure.always` | this world's `ensure`, so it follows the node's [assertion mode](../../how-to/assertions/assertion-plugins.md#soft-assertions) (a soft node collects the failure). Under `ensure.not.<facet>` it is already negated: `ensure(x)` is `ensure(x).not`. Its chain is a `FacetChain`: it is negated or not by how the facet is read, so no matcher narrows it and `.value` is the subject as given. `ensure.always(x)` is never negated: it is the plain chain, for a precondition that must hold either way and for a value the facet reads back (`ensure.always(body).toBeDefined().value`) |
+| `ensure` | `(value, options?) => chain`, and `ensure.always` | this world's `ensure`, so it follows the node's [assertion mode](../../how-to/assertions/assertion-plugins.md#soft-assertions) (a soft node collects the failure). Under `ensure.not.<facet>` it is already negated: `ensure(x)` is `ensure(x).not`. It has the [domain matchers the context names](#a-facet-that-uses-domain-matchers). Its chain is a `FacetChain`: it is negated or not by how the facet is read, so no matcher narrows it and `.value` is the subject as given. `ensure.always(x)` is never negated: it is the plain chain, for a precondition that must hold either way and for a value the facet reads back (`ensure.always(body).toBeDefined().value`) |
 | `isNot` | `boolean` | `false` for `ensure.<facet>`, `true` for `ensure.not.<facet>`. For a check written by hand, since `ensure` already knows |
 | `world` | what the annotation says; `{}` with none | the world `ensure` belongs to: the running step's or hook's, for the node it runs on |
 
@@ -820,6 +820,22 @@ const lists = defineFacet(({ isNot }) => ({
   },
 }));
 ```
+
+#### A facet that uses domain matchers
+
+A facet is written apart from the nodes that declare it, so its context says which domain matchers it uses, as the second type argument of `FacetContext`. They are then on `ensure` and `ensure.always`, in `each` and `toSatisfyAll` callbacks too, under the facet's polarity: `ensure(drink).toBeOnTheMenu()` is negated under `ensure.not.menu`, and `ensure.always` never is.
+
+```ts
+import { toBeOnTheMenu } from "./matchers";
+
+const menu = defineFacet(({ ensure }: FacetContext<{}, { toBeOnTheMenu: typeof toBeOnTheMenu }>) => ({
+  serves: (drinks: string[]) => ensure(drinks).toSatisfyAll((drink) => drink.toBeOnTheMenu()),
+}));
+
+export const root = defineSuite({ assertions: { matchers: { toBeOnTheMenu }, facets: { menu } } });
+```
+
+A node that declares the facet without the matcher gets the need's error, `facet menu needs is.toBeOnTheMenu, which this node does not provide`. At run time a facet's `ensure` has every matcher of the node, named or not.
 
 **Names.** `not`, `soft`, `all`, `eventually`, `always`, `world` and `http` are members of `ensure` (or reserved for it: `http` is the facet that [a package fixture brings](#a-package-fixture-that-brings-assertions)) and a facet a node declares cannot take them. A facet name is declared once down a branch: a node below cannot replace an inherited facet. Both are compile errors, and [AM2502](../technical/error-codes.md#am2502) when the declaration is not type-checked.
 

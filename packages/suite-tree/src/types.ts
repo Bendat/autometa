@@ -182,23 +182,28 @@ export type FacetChain<T, M = {}> = Chain<T, M, boolean>;
  * The assertion engine's `ensure` as a facet sees it: the polarity of the facet is already in it, so under `ensure.not.<facet>`
  * `ensure(x)` is `ensure(x).not`, and its chain is a {@link FacetChain}, which narrows nothing. `always` is never negated, so
  * it is the plain chain and narrows: it is for what must hold either way (a precondition), and for a value the facet reads
- * back (`ensure.always(body).toBeDefined().value`).
+ * back (`ensure.always(body).toBeDefined().value`). `M` is the domain matchers the facet's context names.
  */
-export type FacetEnsure = (<T>(subject: T, options?: EnsureOptions) => FacetChain<T>) & {
-  readonly always: <T>(subject: T, options?: EnsureOptions) => Chain<T, {}>;
+export type FacetEnsure<M = {}> = (<T>(subject: T, options?: EnsureOptions) => FacetChain<T, M>) & {
+  readonly always: <T>(subject: T, options?: EnsureOptions) => Chain<T, M>;
 };
 /**
  * What a facet's factory is given. `world` is the world its `ensure` belongs to (the running step's or hook's), and is typed
  * by what the facet needs of it, written on the annotation: `defineFacet(({ world }: FacetContext<{ app: { lifecycle: string[] } }>) => ...)`.
  * The node the facet is declared on has to provide that, and a node that does not is a compile error naming the facet. With
  * no annotation `world` is `{}`.
+ *
+ * `Matchers` names the domain matchers the facet's `ensure` uses, `{ toBeOnTheMenu: typeof toBeOnTheMenu }`; the
+ * node has to have them.
  */
-export interface FacetContext<Need = {}> {
+export interface FacetContext<Need = {}, Matchers = {}> {
   /** True under `ensure.not.<facet>`: for a check written by hand, since `ensure` is already negated there. */
   readonly isNot: boolean;
-  readonly ensure: FacetEnsure;
+  readonly ensure: FacetEnsure<Matchers>;
   readonly world: Need;
 }
+/** What a facet's matchers ask of the node: each on its `is`, so a node without one gets the facet's need error. */
+export type FacetMatcherNeed<Matchers> = [keyof Matchers] extends [never] ? unknown : { readonly is: Record<keyof Matchers & string, unknown> };
 
 // ---- fixtures (E3, D-30, D-69)
 /** Package fixtures sit at the top of the world; your own sit under `app` (D-23). */

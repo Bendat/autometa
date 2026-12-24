@@ -5,6 +5,8 @@
 
 Assertion ergonomics:
 
+- A facet's `ensure` is typed with the domain matchers its context names:
+  `FacetContext<Need, { toBeOnTheMenu: typeof toBeOnTheMenu }>`.
 - A node matcher's failure names its subject in its first line, `ensure(cups).toBeEven()`, when the
   chain or the matcher names one.
 - A passing assertion record compares what the matcher read: `toHaveLength` keeps the length and
