@@ -47,6 +47,13 @@ function resolveHost(packageName: string, fromDir: string): string {
 }
 
 /**
+ * `value` as a literal in generated JavaScript. JSON.stringify quotes it; `<` (so `</script>` cannot end a script
+ * element) and the line separators U+2028 and U+2029 are escaped too. The literal reads as the same value.
+ */
+const toCodeLiteral = (value: string): string =>
+  JSON.stringify(value).replace(/[<\u2028\u2029]/gu, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
+
+/**
  * Generate Playwright bridge code for a .feature file.
  *
  * The generated module asks the project (the manifest `AUTOMETA_MANIFEST` names, or the config
@@ -71,13 +78,13 @@ export function generateBridgeCode(
 
   return `
 import { pathToFileURL } from "node:url";
-import { test } from ${JSON.stringify(playwrightPath)};
-import { loadFeature, execute, coordinateRunnerFeature } from ${JSON.stringify(runtimeUrl)};
+import { test } from ${toCodeLiteral(playwrightPath)};
+import { loadFeature, execute, coordinateRunnerFeature } from ${toCodeLiteral(runtimeUrl)};
 
 const __entry = await loadFeature({
-  feature: ${JSON.stringify(featureFile)},
-  source: ${JSON.stringify(featureContent)},
-  cwd: ${JSON.stringify(normalizeSlashes(projectRoot))},
+  feature: ${toCodeLiteral(featureFile)},
+  source: ${toCodeLiteral(featureContent)},
+  cwd: ${toCodeLiteral(normalizeSlashes(projectRoot))},
   load: (file) => import(pathToFileURL(file).href),
 });
 

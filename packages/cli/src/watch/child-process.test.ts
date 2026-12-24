@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -14,7 +14,7 @@ import { WATCH_SESSION_ENV } from "./protocol";
 const RUN_ENTRY = [
   "exports.runCli = () => {",
   "  const session = process.env[process.env.AUTOMETA_TEST_SESSION_ENV] ?? null;",
-  '  require("node:fs").writeFileSync(process.env.AUTOMETA_TEST_OUT, JSON.stringify({ session }));',
+  '  require("node:fs").writeFileSync(process.env.AUTOMETA_TEST_OUT, JSON.stringify({ session, boot: process.execArgv[1] }));',
   "};",
   "",
 ].join("\n");
@@ -42,7 +42,7 @@ describe("startRunChild", () => {
 
     await run({ all: true }).done;
 
-    expect(JSON.parse(readFileSync(out, "utf8"))).toEqual({ session: "k3j9x0a" });
+    expect(JSON.parse(readFileSync(out, "utf8"))).toMatchObject({ session: "k3j9x0a" });
   });
 
   it("hands a run nothing when it has no session", async () => {
@@ -50,6 +50,20 @@ describe("startRunChild", () => {
 
     await run({ all: true }).done;
 
-    expect(JSON.parse(readFileSync(out, "utf8"))).toEqual({ session: null });
+    expect(JSON.parse(readFileSync(out, "utf8"))).toMatchObject({ session: null });
+  });
+
+  it("keeps a hostile entry path inside its literal in the code it starts the run with", async () => {
+    // Windows refuses `<` and `"` in a name.
+    const folder = join(dir, process.platform === "win32" ? "a\u2028b\u2029c" : `a<b\u2028c\u2029d"'\`\${x}`);
+    mkdirSync(folder);
+    const hostile = join(folder, "entry.cjs");
+    writeFileSync(hostile, RUN_ENTRY, "utf8");
+
+    await startRunChild({ argv: ["run"], cwd: dir, entry: hostile, env: runEnv })({ all: true }).done;
+
+    const { boot } = JSON.parse(readFileSync(out, "utf8")) as { boot: string };
+    expect(boot).not.toMatch(/[<\u2028\u2029]/u);
+    expect(JSON.parse(boot.slice("require(".length, boot.indexOf(").runCli(")))).toBe(hostile);
   });
 });

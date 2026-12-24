@@ -99,3 +99,26 @@ describe("the transform that asks the project", () => {
     });
   });
 });
+
+describe("strings written into the generated module", () => {
+  // Strings that would end a script element or a line if written into the generated source as they are.
+  const hostile = "</script><script>alert(1)</script>\u2028\u2029\"'`${x}";
+
+  it("keeps the feature's text and paths inside their literals, with the same values", () => {
+    const hostileRoot = join(root, hostile);
+    const path = join(hostileRoot, "deep.feature");
+    const result = transform(hostile, path, { config: { rootDir: hostileRoot }, transformerConfig: { configPath: hostile } } as never);
+    const code = typeof result === "string" ? result : result.code;
+    const literal = (key: string): unknown => JSON.parse(new RegExp(`^\\s*${key}: (".*"),$`, "mu").exec(code)?.[1] ?? "null");
+
+    expect(code).not.toMatch(/[<\u2028\u2029]/u);
+    expect(literal("source")).toBe(hostile);
+    expect(literal("config")).toBe(hostile);
+    expect(literal("feature")).toBe(path.replace(/\\/gu, "/"));
+    expect(literal("cwd")).toBe(hostileRoot.replace(/\\/gu, "/"));
+  });
+
+  it("writes `undefined` when no config is named", () => {
+    expect(generate()).toContain("config: undefined,");
+  });
+});
