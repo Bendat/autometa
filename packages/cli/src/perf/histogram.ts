@@ -44,7 +44,8 @@ export interface LatencySummary {
 /** How a bucket index reads back, for a reader of the JSON elsewhere: bucket `i` starts at `floorMs × growth^i`. */
 export const HISTOGRAM_SCALE = { floorMs: FLOOR_MS, growth: GROWTH } as const;
 
-const bucketOf = (ms: number): number => Math.floor(Math.log(Math.max(ms, FLOOR_MS) / FLOOR_MS) / LOG_GROWTH);
+/** The bucket a value falls in: its index in {@link LatencyHistogramJSON.buckets}. */
+export const bucketOf = (ms: number): number => Math.floor(Math.log(Math.max(ms, FLOOR_MS) / FLOOR_MS) / LOG_GROWTH);
 
 /** The value a bucket stands for: its geometric middle, within `RELATIVE_ERROR` of anything inside it. */
 const valueOf = (bucket: number): number => FLOOR_MS * GROWTH ** (bucket + 0.5);

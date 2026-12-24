@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { LatencyHistogram } from "./histogram";
+import { bucketOf, LatencyHistogram } from "./histogram";
 import type { LoadFigures } from "./measurements";
 import { EMPTY_FIGURES, mergeFigures } from "./merge";
 
@@ -24,6 +24,7 @@ const window = (ms: number, status: string): LoadFigures => ({
       totalMs: ms - 2,
       meanMs: ms - 2,
       operations: [{ key: "createOrder", count: 1, totalMs: ms - 10 }],
+      bucketParts: { [String(bucketOf(ms - 2))]: { operations: { createOrder: ms - 10 }, outsideMs: 8 } },
       errors: 0,
     },
   ],
@@ -44,6 +45,20 @@ describe("merging figures (PF26)", () => {
     expect(merged.operations[0]?.outcomes).toEqual({ "201": 1, "500": 1 });
     expect(merged.errors).toEqual({ "Order a coffee: HTTP 500": 1 });
     expect(merged.unattributed).toBe(2);
+  });
+
+  it("adds two workers' bucket parts bucket by bucket, so a bucket's mean composition holds over both (D-216)", () => {
+    // Worker 1 and worker 2 each ran the step once at 98 ms and once at 298 ms: two buckets, each with two iterations.
+    const worker = () => [window(100, "201"), window(300, "201")].reduce(mergeFigures, EMPTY_FIGURES);
+    const merged = mergeFigures(worker(), worker());
+    const step = merged.steps[0];
+    const fast = String(bucketOf(98));
+    const slow = String(bucketOf(298));
+    expect(Object.keys(step?.bucketParts ?? {})).toEqual([fast, slow]);
+    expect(step?.bucketParts?.[fast]).toEqual({ operations: { createOrder: 180 }, outsideMs: 16 });
+    expect(step?.bucketParts?.[slow]).toEqual({ operations: { createOrder: 580 }, outsideMs: 16 });
+    // Each bucket's parts over its count: the mean composition of one iteration in it.
+    expect(step?.latency.buckets[slow]).toBe(2);
   });
 
   it("keeps what only one side measured, and changes neither", () => {

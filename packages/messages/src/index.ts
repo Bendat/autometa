@@ -35,6 +35,7 @@ export {
   type LoadSummaryRecord,
   type LoadThresholdOutcome,
   type LoadStop,
+  type LoadBucketParts,
   type LoadThresholdTarget,
   type RunRecord,
   type ScenarioOutcomeRecord,

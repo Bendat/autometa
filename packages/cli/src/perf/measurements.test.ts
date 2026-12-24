@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { CompletedIteration } from "./driver";
 import { createLoadRuntime, type IterationResult, type LoadScenario } from "./load-runtime";
+import { bucketOf } from "./histogram";
 import { errorSignature, LoadMeasurements, operationKey, type StepDefinitionInfo } from "./measurements";
 
 /** A step event as the executor sends it: `definition` is the id of the definition that matched. */
@@ -41,11 +42,15 @@ const exchange = (record: Record<string, unknown>) =>
   }) as unknown as TestEvent;
 
 /** A scenario whose body sends `events` through `dispatcher`, as the executor would, then throws `fail` if given. */
-const scenarioSending = (dispatcher: EventDispatcher, events: readonly TestEvent[], fail?: Error) => {
+const scenarioSending = (
+  dispatcher: EventDispatcher,
+  events: readonly TestEvent[] | (() => readonly TestEvent[]),
+  fail?: Error
+) => {
   const load = createLoadRuntime();
   load.runtime.suite("Feature: Ordering", () => {
     load.runtime.test("Order a drink", async () => {
-      for (const event of events) {
+      for (const event of typeof events === "function" ? events() : events) {
         // eslint-disable-next-line no-await-in-loop
         await dispatcher.dispatch(event);
       }
@@ -169,6 +174,59 @@ describe("what a load measures", () => {
       { key: "payOrder", count: 2, totalMs: 24 },
     ]);
     expect(lookup?.operations).toEqual([{ key: "GET /orders/{id}", count: 4, totalMs: 14 }]);
+  });
+
+  it("keeps, per bucket of a step's histogram, the time of each operation and of the rest (D-216)", async () => {
+    const dispatcher = EventDispatcher.create();
+    const measurements = new LoadMeasurements({ definitionOf });
+    const stop = measurements.listen(dispatcher);
+    // Two fast iterations, where the call is most of the step, and one slow one, where the step's own code is.
+    const runs = [
+      { stepMs: 20, callMs: 15 },
+      { stepMs: 20, callMs: 17 },
+      { stepMs: 300, callMs: 20 },
+    ];
+    let run = 0;
+    const { load, scenario } = scenarioSending(dispatcher, () => {
+      const { stepMs, callMs } = runs[run++] as { stepMs: number; callMs: number };
+      return [
+        stepEvent("step.started", 0, "Given ", "espresso is in stock", "stock"),
+        exchange({ method: "PATCH", operationId: "setStock", status: 200, durationMs: 2 }),
+        stepCompleted(0, "Given ", "espresso is in stock", "stock", 3),
+        stepEvent("step.started", 1, "When ", "I order an espresso", "order"),
+        exchange({ method: "POST", operationId: "createOrder", status: 201, durationMs: callMs }),
+        stepCompleted(1, "When ", "I order an espresso", "order", stepMs),
+      ];
+    });
+    for (const _ of runs) {
+      // eslint-disable-next-line no-await-in-loop
+      await load.iterate(scenario, { vu: 1, timed: true });
+    }
+    stop();
+    const [stock, order] = measurements.figures().steps;
+    expect(stock?.bucketParts).toBeUndefined();
+    expect(order?.bucketParts).toEqual({
+      [String(bucketOf(20))]: { operations: { createOrder: 32 }, outsideMs: 8 },
+      [String(bucketOf(300))]: { operations: { createOrder: 20 }, outsideMs: 280 },
+    });
+    expect(order?.latency.buckets[String(bucketOf(20))]).toBe(2);
+  });
+
+  it("counts nothing outside requests when parallel calls take longer than the step", async () => {
+    const dispatcher = EventDispatcher.create();
+    const measurements = new LoadMeasurements({ definitionOf });
+    const stop = measurements.listen(dispatcher);
+    const { load, scenario } = scenarioSending(dispatcher, [
+      stepEvent("step.started", 1, "When ", "I order an espresso", "order"),
+      exchange({ method: "POST", operationId: "createOrder", status: 201, durationMs: 30 }),
+      exchange({ method: "POST", operationId: "payOrder", status: 200, durationMs: 30 }),
+      stepCompleted(1, "When ", "I order an espresso", "order", 35),
+    ]);
+    await load.iterate(scenario, { vu: 1, timed: true });
+    stop();
+    expect(measurements.figures().steps[0]?.bucketParts).toEqual({
+      [String(bucketOf(35))]: { operations: { createOrder: 30, payOrder: 30 }, outsideMs: 0 },
+    });
   });
 
   it("drains the figures since the last drain, and starts afresh", async () => {

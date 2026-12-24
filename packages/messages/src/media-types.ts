@@ -242,6 +242,17 @@ export interface LoadHistogram {
   readonly buckets: Readonly<Record<string, number>>;
 }
 
+/**
+ * What the iterations in one bucket of a step's histogram spent their time on (D-216), summed over them: divide by the
+ * bucket's count for its mean composition. Means within a bucket add up; a percentile is never split into parts.
+ */
+export interface LoadBucketParts {
+  /** Operation key to the time its calls took, in ms. */
+  readonly operations: Readonly<Record<string, number>>;
+  /** The step's time less its calls', in ms: test code, fixtures, assertions, waits. */
+  readonly outsideMs: number;
+}
+
 /** The load model as run: times in ms, rates a second. */
 export type LoadSummaryModel =
   | {
@@ -340,6 +351,8 @@ export interface LoadSummaryRecord {
      * step's `totalMs` less theirs is its time outside requests (test code, fixtures, assertions, waits).
      */
     readonly operations: readonly { readonly key: string; readonly count: number; readonly totalMs: number }[];
+    /** Per bucket index of `latency`, what its iterations spent their time on. Absent for a set-up step. */
+    readonly bucketParts?: Readonly<Record<string, LoadBucketParts>>;
     readonly errors: number;
   }[];
   /** Per operation: `operationId`, else `METHOD template`, else the step and method. */

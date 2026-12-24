@@ -11,7 +11,7 @@
 import { registerTestListener, type EventDispatcher } from "@autometa/events";
 
 import type { CompletedIteration } from "./driver";
-import { LatencyHistogram, type LatencyHistogramJSON } from "./histogram";
+import { bucketOf, LatencyHistogram, type LatencyHistogramJSON } from "./histogram";
 import { currentIteration, type Iteration, type IterationResult, type LoadScenario } from "./load-runtime";
 
 /** The ledger's record (`@autometa/http`), as far as a load reads it. */
@@ -47,7 +47,21 @@ export interface StepFigures {
    * time less theirs is its time outside requests: test code, fixtures, assertions, waits.
    */
   readonly operations: readonly StepOperationFigures[];
+  /**
+   * What the iterations in each bucket of `latency` spent their time on (D-216): per bucket index, the summed time of
+   * each operation the step called and of the rest, outside requests. A bucket's mean composition is each part over
+   * the bucket's count. Absent for a set-up step, whose calls are not tabled.
+   */
+  readonly bucketParts?: Readonly<Record<string, BucketParts>>;
   readonly errors: number;
+}
+
+/** The time of a step's parts, summed over the iterations in one bucket of its histogram. */
+export interface BucketParts {
+  /** Operation key to the time its calls took, in ms. */
+  readonly operations: Readonly<Record<string, number>>;
+  /** The step's time less its calls', in ms: test code, fixtures, assertions, waits. Never below 0. */
+  readonly outsideMs: number;
 }
 
 /** An operation's calls within one step. */
@@ -92,6 +106,8 @@ interface StepEntry {
   readonly definition?: string;
   readonly setUp: boolean;
   readonly latency: LatencyHistogram;
+  /** Per bucket index: per operation, the summed time of its calls, and the time outside them. */
+  readonly parts: Map<number, { readonly operations: Map<string, number>; outsideMs: number }>;
   errors: number;
 }
 
@@ -141,6 +157,8 @@ export class LoadMeasurements {
   private readonly inSetUp = new WeakSet<Iteration>();
   /** The step each iteration is in now, by its key, so a call is counted under the step that made it. */
   private readonly inStep = new WeakMap<Iteration, string>();
+  /** The time of each operation's calls in the step each iteration is in now, for its bucket's parts. */
+  private readonly callsInStep = new WeakMap<Iteration, Map<string, number>>();
   /** Per step key, per operation: calls and their time. */
   private readonly stepOperations = new Map<string, Map<string, { count: number; totalMs: number }>>();
   private unattributed = 0;
@@ -164,12 +182,15 @@ export class LoadMeasurements {
           if (this.definitionFor(event.metadata)?.setUp) this.inSetUp.add(iteration);
           const index = typeof event.metadata?.index === "number" ? event.metadata.index : -1;
           this.inStep.set(iteration, `${iteration.scenario}\u0000${index}`);
+          this.callsInStep.set(iteration, new Map());
         },
         onStepCompleted: ({ event }) => {
           const iteration = currentIteration();
           if (!iteration) return;
-          this.inSetUp.delete(iteration);
+          const wasSetUp = this.inSetUp.delete(iteration);
           this.inStep.delete(iteration);
+          const calls = this.callsInStep.get(iteration);
+          this.callsInStep.delete(iteration);
           if (!iteration.timed) return;
           const failed = event.metadata?.status === "failed";
           const where = `${iteration.scenario} › ${event.step.keyword.trim()} ${event.step.text}`;
@@ -187,12 +208,16 @@ export class LoadMeasurements {
               ...(definition ? { definition: definition.expression } : {}),
               setUp: definition?.setUp ?? false,
               latency: new LatencyHistogram(),
+              parts: new Map(),
               errors: 0,
             };
             this.stepEntries.set(key, entry);
           }
           const duration = event.metadata?.durationMs;
-          if (typeof duration === "number" && Number.isFinite(duration) && duration >= 0) entry.latency.record(duration);
+          if (typeof duration === "number" && Number.isFinite(duration) && duration >= 0) {
+            entry.latency.record(duration);
+            if (!wasSetUp && !entry.setUp) addParts(entry, duration, calls);
+          }
           if (failed) entry.errors += 1;
         },
         onAttachment: ({ event }) => {
@@ -222,6 +247,8 @@ export class LoadMeasurements {
             call.count += 1;
             call.totalMs += Math.max(0, record.durationMs);
             calls.set(key, call);
+            const now = this.callsInStep.get(iteration);
+            now?.set(key, (now.get(key) ?? 0) + Math.max(0, record.durationMs));
           }
           const outcome = record.status !== undefined ? String(record.status) : (record.error?.type ?? "no response");
           entry.outcomes.set(outcome, (entry.outcomes.get(outcome) ?? 0) + 1);
@@ -290,6 +317,7 @@ export class LoadMeasurements {
           totalMs: entry.latency.sum,
           meanMs: entry.latency.count > 0 ? entry.latency.sum / entry.latency.count : 0,
           operations: [...(this.stepOperations.get(stepKey) ?? [])].map(([key, call]) => ({ key, count: call.count, totalMs: call.totalMs })),
+          ...(entry.parts.size > 0 ? { bucketParts: bucketPartsOf(entry.parts) } : {}),
           errors: entry.errors,
         })),
       operations: [...this.operationEntries].map(([key, entry]) => ({
@@ -302,6 +330,33 @@ export class LoadMeasurements {
     };
   }
 }
+
+/** Adds one run of a step to its bucket's parts: each call's time, and the rest as outside requests. */
+function addParts(entry: StepEntry, durationMs: number, calls: ReadonlyMap<string, number> | undefined): void {
+  const bucket = bucketOf(durationMs);
+  let parts = entry.parts.get(bucket);
+  if (!parts) {
+    parts = { operations: new Map(), outsideMs: 0 };
+    entry.parts.set(bucket, parts);
+  }
+  let inCalls = 0;
+  for (const [key, ms] of calls ?? []) {
+    parts.operations.set(key, (parts.operations.get(key) ?? 0) + ms);
+    inCalls += ms;
+  }
+  // Calls made in parallel can take longer in all than the step: then nothing is outside them.
+  parts.outsideMs += Math.max(0, durationMs - inCalls);
+}
+
+const bucketPartsOf = (parts: StepEntry["parts"]): Record<string, BucketParts> =>
+  Object.fromEntries(
+    [...parts.keys()]
+      .sort((a, b) => a - b)
+      .map((bucket) => {
+        const { operations, outsideMs } = parts.get(bucket) as { operations: Map<string, number>; outsideMs: number };
+        return [String(bucket), { operations: Object.fromEntries(operations), outsideMs }];
+      })
+  );
 
 /** `operationId`, else `METHOD template`, else the step and the method: without a spec the record has no path. */
 export const operationKey = (record: Pick<ExchangeRecord, "method" | "template" | "operationId" | "step">): string => {

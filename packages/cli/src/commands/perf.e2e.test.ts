@@ -9,7 +9,7 @@ import { installedTransport } from "@autometa/http/default-transport";
 import { validateRecord } from "@autometa/messages/testing";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { LatencyHistogram } from "../perf/histogram";
+import { bucketOf, LatencyHistogram } from "../perf/histogram";
 import { AM3601 } from "../perf/targets";
 import { AM3603, AM3605, AM3607, runPerf } from "./perf";
 import { UsageError } from "./run";
@@ -423,6 +423,19 @@ export default defineConfig({
     // or more; the merged p50 is a fast one, and the merged p95 a slow one.
     expect(latency.percentile(50)).toBeLessThan(150);
     expect(latency.percentile(95)).toBeGreaterThanOrEqual(396);
+    // The step's parts, bucket by bucket (D-216), add up to its time, and the slow buckets' time is outside requests.
+    const step = record.steps[0];
+    const parts = Object.entries(step?.bucketParts ?? {});
+    const partsMs = parts.reduce(
+      (sum, [, part]) => sum + part.outsideMs + Object.values(part.operations).reduce((a, b) => a + b, 0),
+      0
+    );
+    expect(partsMs).toBeCloseTo(step?.totalMs ?? 0, 3);
+    const slow = parts.filter(([bucket]) => (step?.latency.buckets[bucket] ?? 0) > 0 && Number(bucket) >= bucketOf(396));
+    expect(slow.length).toBeGreaterThan(0);
+    for (const [bucket, part] of slow) {
+      expect(part.outsideMs / (step?.latency.buckets[bucket] ?? 1)).toBeGreaterThanOrEqual(390);
+    }
   });
 
   it("stops the load when a worker ends early, names it, and exits 1, or 8 with a failed threshold too", { timeout: 180_000 }, async () => {

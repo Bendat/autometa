@@ -76,6 +76,7 @@ const LOAD_SUMMARY: LoadSummaryRecord = {
       totalMs: 30.5,
       meanMs: 15.25,
       operations: [{ key: "createOrder", count: 2, totalMs: 22 }],
+      bucketParts: { "496": { operations: { createOrder: 22 }, outsideMs: 8.5 } },
       errors: 0,
     },
   ],
@@ -160,7 +161,10 @@ describe("record schemas", () => {
         ...LOAD_SUMMARY,
         model: { kind: "ramp" },
         scenarios: [{ ...LOAD_SUMMARY.scenarios[0], latency: { count: 1 } }],
-        steps: [{ ...LOAD_SUMMARY.steps[0], operations: [{ key: "createOrder" }] }],
+        steps: [
+          { ...LOAD_SUMMARY.steps[0], operations: [{ key: "createOrder" }] },
+          { ...LOAD_SUMMARY.steps[0], index: 1, bucketParts: { "496": { operations: { createOrder: -1 } } } },
+        ],
         thresholds: [{ target: "suite", metric: "p95", bound: "< 1s", comparison: "<", figure: 1000, passed: true }],
         workers: 0,
         stoppedBy: { worker: "2" },
@@ -172,6 +176,7 @@ describe("record schemas", () => {
         expect.stringContaining("/model"),
         expect.stringContaining("/scenarios/0/latency"),
         expect.stringContaining("/steps/0/operations/0"),
+        expect.stringContaining("/steps/1/bucketParts/585"),
         expect.stringContaining("/thresholds/0/target"),
       ])
     );

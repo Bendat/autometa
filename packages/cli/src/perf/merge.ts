@@ -3,7 +3,7 @@
  * send, and the main process adds it to the run's totals. Histograms merge by adding counts, so nothing is lost.
  */
 import { LatencyHistogram, type LatencyHistogramJSON } from "./histogram";
-import type { LoadFigures, OperationFigures, ScenarioFigures, StepFigures, StepOperationFigures } from "./measurements";
+import type { BucketParts, LoadFigures, OperationFigures, ScenarioFigures, StepFigures, StepOperationFigures } from "./measurements";
 
 /** Figures with nothing in them: where a merge starts. */
 export const EMPTY_FIGURES: LoadFigures = { scenarios: [], steps: [], operations: [], errors: {}, unattributed: 0 };
@@ -38,6 +38,17 @@ const scenario = (one: ScenarioFigures, other: ScenarioFigures): ScenarioFigures
   late: one.late + other.late,
 });
 
+/** Two steps' bucket parts as one: each bucket's part times added. */
+const partsOf = (a: StepFigures["bucketParts"], b: StepFigures["bucketParts"]): Record<string, BucketParts> | undefined => {
+  if (a === undefined || b === undefined) return a ?? b;
+  const merged: Record<string, BucketParts> = { ...a };
+  for (const [bucket, parts] of Object.entries(b)) {
+    const known = merged[bucket];
+    merged[bucket] = known ? { operations: counts(known.operations, parts.operations), outsideMs: known.outsideMs + parts.outsideMs } : parts;
+  }
+  return Object.fromEntries(Object.entries(merged).sort(([x], [y]) => Number(x) - Number(y)));
+};
+
 const step = (one: StepFigures, other: StepFigures): StepFigures => {
   const latency = histograms(one.latency, other.latency);
   const totalMs = one.totalMs + other.totalMs;
@@ -47,9 +58,13 @@ const step = (one: StepFigures, other: StepFigures): StepFigures => {
     totalMs,
     meanMs: latency.count > 0 ? totalMs / latency.count : 0,
     operations: stepCalls(one.operations, other.operations),
+    ...withParts(partsOf(one.bucketParts, other.bucketParts)),
     errors: one.errors + other.errors,
   };
 };
+
+const withParts = (parts: Record<string, BucketParts> | undefined): { bucketParts?: Record<string, BucketParts> } =>
+  parts === undefined ? {} : { bucketParts: parts };
 
 const operation = (one: OperationFigures, other: OperationFigures): OperationFigures => ({
   key: one.key,
