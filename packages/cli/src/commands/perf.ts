@@ -256,6 +256,8 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
   }
   const transportName = perf.transport ?? "undici";
   write(`Transport: ${transportName} (a client given its own transport keeps it)`);
+  // Said before the first request, as the transport is: recording every iteration's assertions adds to its latency.
+  if (recording.assertionRecords === "all") write("Assertion records: every iteration");
   // The sequence a load picks depends on the seed and the worker count (D-214): the line says how to pick it again.
   write(`Workers: ${workers} · repeat with --seed ${seed} --workers ${workers}`);
   const test = executorConfig.test;

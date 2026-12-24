@@ -189,17 +189,19 @@ export default defineConfig({
       expect(assertionsOf(record).length).toBeGreaterThan(0);
       expect(new Set(record.exemplars?.map((exemplar) => exemplar.worker)).size).toBe(workers);
       expect(summary).toContain("Assertion records were kept in every iteration: latencies include their cost.");
+      expect(summary).toContain("Assertion records: every iteration");
     }
   );
 
   it('list them with perf.assertionRecords "all"', { timeout: 180_000 }, async () => {
     config(', assertionRecords: "all"');
     vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const written: string[] = [];
     await runPerf({
       cwd: dir,
       environment: "load",
       formats: ["json:reports/load.json"],
-      write: () => undefined,
+      write: (line) => written.push(line),
       live: () => undefined,
       interrupt: new AbortController().signal,
     });
@@ -207,6 +209,9 @@ export default defineConfig({
     const record = recordOf();
     expect(record.assertionRecords).toBe("all");
     expect(assertionsOf(record).length).toBeGreaterThan(0);
+    // The header says it before the first request, next to the transport.
+    const transport = written.findIndex((line) => line.startsWith("Transport: "));
+    expect(written[transport + 1]).toBe("Assertion records: every iteration");
   });
 
   const secrets = [TILL_CODE, LOYALTY_PIN, LOYALTY_CARD];

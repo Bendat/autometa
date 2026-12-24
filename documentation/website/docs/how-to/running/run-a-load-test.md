@@ -381,7 +381,7 @@ environments: {
 pnpm exec autometa perf -e load --record-assertions
 ```
 
-The examples then list what each step asserted. It costs CPU an iteration, and the latencies include it: the terminal summary and the report's Run details say so.
+The examples then list what each step asserted. It costs CPU an iteration, and the latencies include it: the load's header says `Assertion records: every iteration` under the transport, and the terminal summary and the report's Run details say so.
 
 Nothing to set: every load keeps them. The terminal summary names one under each scenario that failed, or whose bound did, on the scenario, one of its steps or one of its calls:
 
