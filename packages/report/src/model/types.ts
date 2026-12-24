@@ -346,6 +346,11 @@ export interface Run {
   totals: StatusCounts;
   stepTotals: StatusCounts;
   nodes?: NodeInfo[] | undefined;
+  /**
+   * The node the project listing puts each feature file on, by its uri: what places a file the run has no feature for,
+   * such as a load scenario's (D-217).
+   */
+  featureNodes?: Record<string, string> | undefined;
   /** The streams a combined run was made from, in the order they started. Absent for a run of one stream. */
   shards?: ShardInfo[] | undefined;
 }

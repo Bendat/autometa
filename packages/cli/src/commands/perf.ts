@@ -20,7 +20,7 @@ import { resolveProjectCacheDir, resolveProjectRoot, toRelative } from "@automet
 import { Command, InvalidArgumentError } from "commander";
 
 import { loadExecutorConfig } from "../loaders/config";
-import { createLoadRuntime } from "../perf/load-runtime";
+import { createLoadRuntime, loadScenarioId } from "../perf/load-runtime";
 import { startLoadStream, type LoadStream } from "../perf/load-stream";
 import { loadSummaryOf } from "../perf/load-summary";
 import { describeModel, formatDuration, resolveLoadModel, type ModelOverrides } from "../perf/model";
@@ -310,7 +310,7 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
                   ...(options.modules ? { modules: options.modules } : {}),
                   featureFiles,
                   ...(registered.bundle ? { bundle: registered.bundle } : {}),
-                  mix: mix.map(({ scenario, weight }) => ({ scenario: scenario.fullName, weight })),
+                  mix: mix.map(({ scenario, weight }) => ({ scenario: loadScenarioId(scenario), weight })),
                   warmUpMs,
                 },
                 model,
@@ -365,7 +365,7 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
         model,
         warmUpMs,
         outcome,
-        weights: new Map(mix.map(({ scenario, weight }) => [scenario.fullName, weight])),
+        weights: new Map(mix.map(({ scenario, weight }) => [loadScenarioId(scenario), weight])),
         thresholds: results,
         workers,
         ...(lostWorker

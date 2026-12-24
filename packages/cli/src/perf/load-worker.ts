@@ -14,7 +14,7 @@ import { registerEnvironmentSecrets } from "@autometa/env";
 import { loadExecutorConfig } from "../loaders/config";
 import { registerFeatures } from "../runtime/standalone-features";
 import { serializeError } from "../runtime/workers/protocol";
-import { createLoadRuntime, type LoadScenario } from "./load-runtime";
+import { createLoadRuntime, loadScenarioId, type LoadScenario } from "./load-runtime";
 import { PERF_PROTOCOL_VERSION, type LoadMainMessage, type LoadWorkerInit, type LoadWorkerMessage } from "./pool-protocol";
 import { runLoad } from "./run-load";
 import { stepDefinitionsOf } from "./step-definitions";
@@ -33,7 +33,7 @@ export interface LoadWorkerChannel {
 /** The scenarios the main process named, found among this process's: a project that registers otherwise is refused. */
 function mixOf(init: LoadWorkerInit, scenarios: readonly LoadScenario[]): { scenario: LoadScenario; weight: number }[] {
   return init.mix.map(({ scenario: name, weight }) => {
-    const scenario = scenarios.find((candidate) => candidate.fullName === name);
+    const scenario = scenarios.find((candidate) => loadScenarioId(candidate) === name);
     if (!scenario) {
       throw new DiagnosticError(AM3503, `Worker ${init.number} did not find the scenario "${name}" the main process loaded.`, { exitCode: 1 });
     }

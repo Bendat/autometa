@@ -25,6 +25,8 @@ export interface IterationStart {
 export interface Iteration extends IterationStart {
   /** The scenario's full name, as the runtime registered it. */
   readonly scenario: string;
+  /** Its feature's file, when the executor named it: two scenarios of one name in two features are told apart by it. */
+  readonly uri?: string;
   /** The status the executor concluded (`reportOutcome`), or `skipped` (`skipCurrentTest`). */
   outcome?: string;
   /** Why it was skipped, when it was. */
@@ -46,6 +48,21 @@ export interface LoadSuiteHeading {
   readonly metadata?: unknown;
 }
 
+/** The file a feature's suite metadata names, if any. */
+const uriOf = (metadata: unknown): string | undefined => {
+  if (typeof metadata !== "object" || metadata === null) return undefined;
+  const { kind, uri } = metadata as { kind?: unknown; uri?: unknown };
+  return kind === "feature" && typeof uri === "string" ? uri : undefined;
+};
+
+/**
+ * A scenario's identity in a load: its feature's file and its full name, which holds the rule's title when it is in a
+ * rule. So two scenarios of one name in two features are two scenarios, and two of one name in one feature are told
+ * apart by their rules, as the report's history key tells them apart (D-196). Without a file, the full name alone.
+ */
+export const loadScenarioId = (scenario: { readonly uri?: string | undefined; readonly fullName: string }): string =>
+  scenario.uri === undefined ? scenario.fullName : `${scenario.uri}#${scenario.fullName}`;
+
 /** A scenario the load can run. */
 export interface LoadScenario {
   readonly name: string;
@@ -54,6 +71,8 @@ export interface LoadScenario {
   readonly suites: readonly LoadSuiteHeading[];
   /** Its full name: the path and the name, joined as the terminal report joins them. */
   readonly fullName: string;
+  /** Its feature's file, as the executor named it in the feature's suite metadata. */
+  readonly uri?: string;
   /** Its tags, the feature's, rule's and examples' included, as the executor registered it. Empty when it said none. */
   readonly tags: readonly string[];
   /** For an outline's row: the outline it belongs to, so the rows can share the outline's weight. */
@@ -151,11 +170,13 @@ export function createLoadRuntime(): LoadRuntime {
 
   const test = ((name: string, body: () => void | Promise<void>) => {
     const path = headings.map((heading) => heading.title);
+    const uri = headings.map((heading) => uriOf(heading.metadata)).find((each) => each !== undefined);
     scenarios.push({
       name,
       path,
       suites: headings,
       fullName: [...path, name].join(" › "),
+      ...(uri !== undefined ? { uri } : {}),
       tags: [...(testMetadata?.tags ?? [])],
       ...(testMetadata?.outlineId !== undefined ? { outlineId: testMetadata.outlineId } : {}),
       body,
@@ -239,7 +260,11 @@ export function createLoadRuntime(): LoadRuntime {
       }
     },
     iterate: (scenario, start, during) => {
-      const iteration: Iteration = { ...start, scenario: scenario.fullName };
+      const iteration: Iteration = {
+        ...start,
+        scenario: scenario.fullName,
+        ...(scenario.uri !== undefined ? { uri: scenario.uri } : {}),
+      };
       return iterations.run(iteration, async (): Promise<IterationResult> => {
         during?.();
         let error: unknown;

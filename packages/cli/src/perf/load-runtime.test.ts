@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { createLoadRuntime, currentIteration, type LoadScenario } from "./load-runtime";
+import { createLoadRuntime, currentIteration, loadScenarioId, type LoadScenario } from "./load-runtime";
 
 /** The registered scenarios, which the test knows are there. */
 const registered = (list: readonly LoadScenario[]): LoadScenario[] => [...list];
@@ -52,6 +52,30 @@ describe("the load runtime", () => {
       load.runtime.suite("Ordering", () => load.runtime.test("Order a drink", () => undefined));
     });
     expect(load.scenarios()[0]?.suites[0]).toEqual({ title: "Ordering", metadata: { kind: "feature", keyword: "Feature" } });
+  });
+
+  it("takes a scenario's file from its feature's suite metadata, and tells two features of one name apart", () => {
+    const load = createLoadRuntime();
+    const withMetadata = (load.runtime.suite as unknown as {
+      __withMetadata: (metadata: unknown, register: () => void) => void;
+    }).__withMetadata;
+    for (const uri of ["features/ordering.feature", "features/terrace/ordering.feature"]) {
+      withMetadata({ kind: "feature", keyword: "Feature", uri }, () => {
+        load.runtime.suite("Ordering", () => load.runtime.test("Order a drink", () => undefined));
+      });
+    }
+    load.runtime.suite("No file", () => load.runtime.test("Order a drink", () => undefined));
+    const scenarios = load.scenarios();
+    expect(scenarios.map((scenario) => scenario.uri)).toEqual([
+      "features/ordering.feature",
+      "features/terrace/ordering.feature",
+      undefined,
+    ]);
+    expect(scenarios.map(loadScenarioId)).toEqual([
+      "features/ordering.feature#Ordering › Order a drink",
+      "features/terrace/ordering.feature#Ordering › Order a drink",
+      "No file › Order a drink",
+    ]);
   });
 
   it("sets up outer suites first and tears down inner suites first, then the worker's hooks once", async () => {

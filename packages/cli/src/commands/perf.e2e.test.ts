@@ -380,6 +380,33 @@ export default defineConfig({
     expect(record.scenarios[0]?.latency.count).toBe(12);
   });
 
+  it("tells two scenarios of one name in two features apart by their file, in two workers (D-217)", { timeout: 120_000 }, async () => {
+    const twin = `Feature: The café under load
+
+  @perf
+  Scenario: Read the menu
+    When I read the menu
+`;
+    project(twin, `{ targets: [process.env.PERF_TEST_CAFE as string], model: { kind: "closed", vus: 2, iterations: 4 } }`);
+    write(dir, { "src/features/terrace/cafe.feature": twin });
+    const { exitCode } = await perf({ workers: 2, formats: ["json:reports/load.json"] });
+    expect(exitCode).toBe(0);
+    const record = JSON.parse(readFileSync(join(dir, "reports", "load.json"), "utf8")) as {
+      scenarios: { scenario: string; uri?: string; share?: number; latency: { count: number } }[];
+      steps: { scenario: string; uri?: string }[];
+    };
+    expect(record.scenarios.map((entry) => entry.scenario)).toEqual([
+      "The café under load › Read the menu",
+      "The café under load › Read the menu",
+    ]);
+    const uris = record.scenarios.map((entry) => entry.uri ?? "").sort();
+    expect(uris[0]).toMatch(/cafe\.feature$/);
+    expect(uris[1]).toMatch(/terrace\/cafe\.feature$/);
+    expect(record.scenarios.map((entry) => entry.share)).toEqual([0.5, 0.5]);
+    expect(record.scenarios.reduce((sum, entry) => sum + entry.latency.count, 0)).toBe(8);
+    expect(record.steps.map((step) => step.uri ?? "").sort()).toEqual(uris);
+  });
+
   it("stops every worker on Ctrl-C, and keeps what they measured", { timeout: 120_000 }, async () => {
     project(
       `Feature: The café under load

@@ -352,7 +352,13 @@ export interface LoadSummaryRecord {
   };
   /** Per scenario: `latency` from when each iteration was due, `service` from when it started. */
   readonly scenarios: readonly {
+    /** Its full name: the feature's, the rule's and the outline's titles, then its own. */
     readonly scenario: string;
+    /**
+     * Its feature's file, as the plan names it. A scenario is its `uri` and its `scenario` together: two of one name
+     * in two features are two entries. Absent when the executor named no file.
+     */
+    readonly uri?: string;
     /** Its share of the mix, 0 to 1. */
     readonly share?: number;
     readonly latency: LoadHistogram;
@@ -364,6 +370,8 @@ export interface LoadSummaryRecord {
   /** Per step, in the scenario it ran in; pooled across scenarios by `definition`. */
   readonly steps: readonly {
     readonly scenario: string;
+    /** Its scenario's feature file: with `scenario`, which scenario it belongs to. */
+    readonly uri?: string;
     readonly index: number;
     readonly keyword: string;
     readonly text: string;

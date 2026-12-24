@@ -581,3 +581,89 @@ describe("a large mix, and a stopped load", () => {
     );
   });
 });
+
+describe("two scenarios of one name, and the group or module picker (D-217)", () => {
+  const HERE = "src/groups/cafe/counter/.features/order.feature";
+  const THERE = "src/groups/cafe/terrace/.features/order.feature";
+  /** "Order a coffee" in two features: the counter's, as the café load has it, and the terrace's, which errs. */
+  const twins = (): LoadSummaryRecord => {
+    const record = cafeLoad();
+    const coffee = must(record.scenarios.find((entry) => entry.scenario === "Order a coffee"));
+    return {
+      ...record,
+      scenarios: [
+        ...record.scenarios.map((entry) => ({ ...entry, uri: entry === coffee ? HERE : THERE })),
+        { ...coffee, uri: THERE, errors: 7 },
+      ],
+      steps: [
+        ...record.steps.map((step) => ({ ...step, uri: step.scenario === "Order a coffee" ? HERE : THERE })),
+        ...record.steps
+          .filter((step) => step.scenario === "Order a coffee")
+          .map((step) => ({ ...step, uri: THERE, text: `${step.text} on the terrace` })),
+      ],
+    };
+  };
+  const PROJECT = {
+    nodes: [
+      { id: "root", kind: "root" as const, name: "root" },
+      { id: "cafe", kind: "group" as const, name: "cafe", title: "Café", parent: "root" },
+      { id: "cafe/counter", kind: "module" as const, name: "counter", title: "Counter", parent: "cafe" },
+      { id: "cafe/terrace", kind: "module" as const, name: "terrace", title: "Terrace", parent: "cafe" },
+    ],
+    features: [
+      { uri: HERE, node: "cafe/counter" },
+      { uri: THERE, node: "cafe/terrace" },
+    ],
+  };
+  const rows = (document: ReportDocument) =>
+    all(document, ".ld-scenario").map((row) => [
+      row.querySelector(".ld-name > span:first-child")?.textContent ?? "",
+      row.querySelector(".ld-uri")?.textContent ?? "",
+    ]);
+
+  it("lists both, each with its file, and opens only the one pressed, with its own steps", async () => {
+    const document = await open(twins());
+    await press(document, /^Scenarios/);
+    await press(document, /^All · /);
+    expect(rows(document).filter(([name]) => name === "Order a coffee").map(([, uri]) => uri).sort()).toEqual([HERE, THERE]);
+    expect(rows(document).find(([name]) => name === "Read the menu")?.[1]).toBe("");
+    all(document, ".ld-scenario").find((row) => row.textContent?.includes(THERE))?.click();
+    await tick();
+    expect(all(document, ".ld-scenario[aria-expanded=true]")).toHaveLength(1);
+    expect(text(document)).toContain("on the terrace");
+  });
+
+  it("offers no picker when the report has no groups", async () => {
+    const document = await open(twins());
+    await press(document, /^Scenarios/);
+    expect(document.getElementById("ld-nodepick")).toBeNull();
+  });
+
+  it("narrows the list to a group or module, and lifts it with Any", async () => {
+    const document = await openReport(dir, "load-groups", "#/x/load", loadOnlyEnvelopes(twins()), { project: PROJECT });
+    await press(document, /^Scenarios/);
+    await press(document, /^All · /);
+    expect(rows(document)).toHaveLength(3);
+    must(document.getElementById("ld-nodepick") as unknown as HTMLElement | null).click();
+    await tick();
+    const option = (value: string) =>
+      must(
+        [...document.querySelectorAll("#ld-nodepick-list [role=option]")].find(
+          (each) => each.getAttribute("data-value") === value
+        ) as unknown as HTMLElement | undefined
+      );
+    option("cafe/terrace").click();
+    await tick();
+    // Worst first: the terrace's coffee errs.
+    expect(rows(document)).toEqual([
+      ["Order a coffee", THERE],
+      ["Read the menu", ""],
+    ]);
+    expect(text(document)).toContain("in Terrace");
+    must(document.getElementById("ld-nodepick") as unknown as HTMLElement | null).click();
+    await tick();
+    option("").click();
+    await tick();
+    expect(rows(document)).toHaveLength(3);
+  });
+});

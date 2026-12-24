@@ -12,7 +12,16 @@ import { registerTestListener, type EventDispatcher } from "@autometa/events";
 
 import type { CompletedIteration } from "./driver";
 import { bucketOf, LatencyHistogram, type LatencyHistogramJSON } from "./histogram";
-import { currentIteration, type Iteration, type IterationResult, type LoadScenario } from "./load-runtime";
+import {
+  currentIteration,
+  loadScenarioId,
+  type Iteration,
+  type IterationResult,
+  type LoadScenario,
+} from "./load-runtime";
+
+/** An iteration's scenario, by its identity in the load. */
+const idOf = (iteration: Iteration): string => loadScenarioId({ uri: iteration.uri, fullName: iteration.scenario });
 
 /** The ledger's record (`@autometa/http`), as far as a load reads it. */
 const HTTP_EXCHANGE_MEDIA_TYPE = "application/vnd.autometa.http-exchange+json";
@@ -30,6 +39,8 @@ interface ExchangeRecord {
 /** How a step's figures are found: the scenario it ran in and its place there. */
 export interface StepFigures {
   readonly scenario: string;
+  /** Its scenario's feature file, when known: with `scenario`, which scenario it belongs to. */
+  readonly uri?: string;
   readonly index: number;
   readonly keyword: string;
   readonly text: string;
@@ -86,6 +97,8 @@ export interface OperationFigures {
 
 export interface ScenarioFigures {
   readonly scenario: string;
+  /** Its feature's file, when known: two scenarios of one name in two features are two entries. */
+  readonly uri?: string;
   readonly latency: LatencyHistogramJSON;
   readonly service: LatencyHistogramJSON;
   readonly errors: number;
@@ -105,6 +118,7 @@ export interface LoadFigures {
 
 interface StepEntry {
   readonly scenario: string;
+  readonly uri?: string;
   readonly index: number;
   readonly keyword: string;
   readonly text: string;
@@ -124,6 +138,8 @@ interface PartSums {
 }
 
 interface ScenarioEntry {
+  readonly scenario: string;
+  readonly uri?: string;
   readonly latency: LatencyHistogram;
   readonly service: LatencyHistogram;
   errors: number;
@@ -193,7 +209,7 @@ export class LoadMeasurements {
           if (!iteration) return;
           if (this.definitionFor(event.metadata)?.setUp) this.inSetUp.add(iteration);
           const index = typeof event.metadata?.index === "number" ? event.metadata.index : -1;
-          this.inStep.set(iteration, `${iteration.scenario}\u0000${index}`);
+          this.inStep.set(iteration, `${idOf(iteration)}\u0000${index}`);
           this.callsInStep.set(iteration, new Map());
         },
         onStepCompleted: ({ event }) => {
@@ -209,11 +225,12 @@ export class LoadMeasurements {
           if (failed && !this.failedSteps.has(iteration)) this.failedSteps.set(iteration, where);
           const definition = this.definitionFor(event.metadata);
           const index = typeof event.metadata?.index === "number" ? event.metadata.index : -1;
-          const key = `${iteration.scenario}\u0000${index}`;
+          const key = `${idOf(iteration)}\u0000${index}`;
           let entry = this.stepEntries.get(key);
           if (!entry) {
             entry = {
               scenario: iteration.scenario,
+              ...(iteration.uri !== undefined ? { uri: iteration.uri } : {}),
               index,
               keyword: event.step.keyword.trim(),
               text: event.step.text,
@@ -276,10 +293,18 @@ export class LoadMeasurements {
    */
   recordIteration(done: CompletedIteration<LoadScenario, IterationResult>): void {
     const name = done.item.fullName;
-    let entry = this.scenarioEntries.get(name);
+    const id = loadScenarioId(done.item);
+    let entry = this.scenarioEntries.get(id);
     if (!entry) {
-      entry = { latency: new LatencyHistogram(), service: new LatencyHistogram(), errors: 0, late: 0 };
-      this.scenarioEntries.set(name, entry);
+      entry = {
+        scenario: name,
+        ...(done.item.uri !== undefined ? { uri: done.item.uri } : {}),
+        latency: new LatencyHistogram(),
+        service: new LatencyHistogram(),
+        errors: 0,
+        late: 0,
+      };
+      this.scenarioEntries.set(id, entry);
     }
     entry.latency.record(Math.max(0, done.latencyMs));
     entry.service.record(Math.max(0, done.serviceMs));
@@ -309,17 +334,19 @@ export class LoadMeasurements {
 
   figures(): LoadFigures {
     return {
-      scenarios: [...this.scenarioEntries].map(([scenario, entry]) => ({
-        scenario,
+      scenarios: [...this.scenarioEntries.values()].map((entry) => ({
+        scenario: entry.scenario,
+        ...(entry.uri !== undefined ? { uri: entry.uri } : {}),
         latency: entry.latency.toJSON(),
         service: entry.service.toJSON(),
         errors: entry.errors,
         late: entry.late,
       })),
       steps: [...this.stepEntries]
-        .sort(([, a], [, b]) => (a.scenario === b.scenario ? a.index - b.index : 0))
+        .sort(([, a], [, b]) => (a.scenario === b.scenario && a.uri === b.uri ? a.index - b.index : 0))
         .map(([stepKey, entry]) => ({
           scenario: entry.scenario,
+          ...(entry.uri !== undefined ? { uri: entry.uri } : {}),
           index: entry.index,
           keyword: entry.keyword,
           text: entry.text,

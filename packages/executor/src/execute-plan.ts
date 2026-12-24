@@ -69,6 +69,8 @@ export interface ExecuteFeatureOptions<World> {
 type SuiteMetadata = {
   readonly kind?: "feature" | "rule" | "scenarioOutline" | "examples";
   readonly keyword?: string;
+  /** A feature's file, as the plan names it. */
+  readonly uri?: string;
 };
 
 type SuiteFnWithMetadata = SuiteFn & {
@@ -451,7 +453,7 @@ export function registerFeaturePlan<World>(options: ExecuteFeatureOptions<World>
 
   runSuiteWithMetadata(
     featureSuite,
-    { kind: "feature", keyword: feature.keyword },
+    { kind: "feature", keyword: feature.keyword, ...(feature.feature.uri ? { uri: feature.feature.uri } : {}) },
     feature.name,
     () => {
       if (!dryRun) {

@@ -192,6 +192,20 @@ export function breakdownOf(step: Step): Breakdown {
   };
 }
 
+/**
+ * A scenario's identity in a load (D-217): its feature's file and its full name, which holds its rule's title. Two
+ * scenarios of one name in two features are two scenarios; the functions here that take a `scenario` take this.
+ */
+export const scenarioIdOf = (entry: { readonly scenario: string; readonly uri?: string | undefined }): string =>
+  entry.uri === undefined ? entry.scenario : `${entry.uri}#${entry.scenario}`;
+
+/** The record's entry for a scenario, by its identity. */
+export const scenarioEntryOf = (record: LoadSummaryRecord, scenario: string): LoadSummaryRecord["scenarios"][number] | undefined =>
+  record.scenarios.find((each) => scenarioIdOf(each) === scenario);
+
+/** A scenario's full name, which thresholds and error groups use: a threshold names a scenario as config writes it. */
+const nameOf = (record: LoadSummaryRecord, scenario: string): string => scenarioEntryOf(record, scenario)?.scenario ?? scenario;
+
 /** Whether a threshold is about this scenario, one of its steps, or an operation its steps call. */
 const concerns = (
   outcome: LoadThresholdOutcome,
@@ -206,12 +220,12 @@ const concerns = (
 
 /** The scenario's steps, in order. */
 export const stepsOf = (record: LoadSummaryRecord, scenario: string): Step[] =>
-  record.steps.filter((step) => step.scenario === scenario).sort((a, b) => a.index - b.index);
+  record.steps.filter((step) => scenarioIdOf(step) === scenario).sort((a, b) => a.index - b.index);
 
 /** The thresholds about a scenario: its own, its steps', and those of the operations its steps call. */
 export const thresholdsOf = (record: LoadSummaryRecord, scenario: string): LoadThresholdOutcome[] => {
   const steps = stepsOf(record, scenario);
-  return record.thresholds.filter((outcome) => concerns(outcome, scenario, steps));
+  return record.thresholds.filter((outcome) => concerns(outcome, nameOf(record, scenario), steps));
 };
 
 /** A flag: a checkable fact, and whether it is a failure or only worth a look. */
@@ -225,7 +239,7 @@ export interface Flag {
  * declared bound. Empty when nothing is.
  */
 export function scenarioFlagList(record: LoadSummaryRecord, scenario: string): Flag[] {
-  const entry = record.scenarios.find((each) => each.scenario === scenario);
+  const entry = scenarioEntryOf(record, scenario);
   const steps = stepsOf(record, scenario).filter((step) => !step.setUp);
   const failed = thresholdsOf(record, scenario).filter((outcome) => !outcome.passed).length;
   const outside = steps.filter((step) => breakdownOf(step).outsideShare >= OUTSIDE_REQUESTS_FLAG).length;
@@ -253,7 +267,7 @@ export const scenarioFlags = (record: LoadSummaryRecord, scenario: string): stri
  * of its iterations that failed, then its other flags. Larger is worse; compare with {@link worstFirst}.
  */
 export function severityOf(record: LoadSummaryRecord, scenario: string): readonly number[] {
-  const entry = record.scenarios.find((each) => each.scenario === scenario);
+  const entry = scenarioEntryOf(record, scenario);
   const flags = scenarioFlagList(record, scenario);
   const failed = thresholdsOf(record, scenario).filter((outcome) => !outcome.passed).length;
   const runs = entry?.latency.count ?? 0;
@@ -262,8 +276,8 @@ export function severityOf(record: LoadSummaryRecord, scenario: string): readonl
 
 /** Orders scenarios worst first by {@link severityOf}, then by their share of the mix. */
 export function worstFirst(record: LoadSummaryRecord): (a: string, b: string) => number {
-  const severity = new Map(record.scenarios.map((entry) => [entry.scenario, severityOf(record, entry.scenario)]));
-  const share = new Map(record.scenarios.map((entry) => [entry.scenario, entry.share ?? 0]));
+  const severity = new Map(record.scenarios.map((entry) => [scenarioIdOf(entry), severityOf(record, scenarioIdOf(entry))]));
+  const share = new Map(record.scenarios.map((entry) => [scenarioIdOf(entry), entry.share ?? 0]));
   return (a, b) => {
     const [one, other] = [severity.get(a) ?? [], severity.get(b) ?? []];
     for (let at = 0; at < Math.max(one.length, other.length); at += 1) {
@@ -277,7 +291,7 @@ export function worstFirst(record: LoadSummaryRecord): (a: string, b: string) =>
 /** The scenarios with anything flagged, in the record's order. */
 export const flaggedScenarios = (record: LoadSummaryRecord): string[] =>
   record.scenarios
-    .map((entry) => entry.scenario)
+    .map(scenarioIdOf)
     .filter((scenario) => scenarioFlags(record, scenario).length > 0);
 
 /** A metric's figure, in its own unit: `212 ms`, `0.4%`, `9`, `31.0/s`. */
@@ -545,7 +559,7 @@ export function wallLineOf(step: Step): string {
 
 /** A scenario's mean iteration time: its steps', and the rest (the start delay and the gaps between steps). */
 export function iterationBreakdown(record: LoadSummaryRecord, scenario: string) {
-  const entry = record.scenarios.find((each) => each.scenario === scenario);
+  const entry = scenarioEntryOf(record, scenario);
   const runs = entry?.latency.count ?? 0;
   if (!entry || runs === 0) return undefined;
   const meanMs = Math.round(entry.latency.sum / runs);
@@ -599,7 +613,7 @@ export function errorGroupsOf(record: LoadSummaryRecord) {
     .sort((a, b) => b.count - a.count);
 }
 
-/** A place in the scenario list: a scenario, and one of its steps. */
+/** A place in the scenario list: a scenario (its identity, {@link scenarioIdOf}), and one of its steps. */
 export interface Place {
   readonly scenario: string;
   readonly step?: number | undefined;
@@ -640,7 +654,7 @@ export interface EvidenceGroup {
 
 const within = (value: number, max: number): number => (max > 0 ? Math.min(100, (value / max) * 100) : 0);
 
-const stepPlace = (step: Step): Place => ({ scenario: step.scenario, step: step.index });
+const stepPlace = (step: Step): Place => ({ scenario: scenarioIdOf(step), step: step.index });
 
 const stepName = (step: Step): string => `${step.keyword} ${step.text}`;
 
@@ -759,7 +773,9 @@ function requestGroup(requests: readonly LoadThresholdOutcome[], items: readonly
 
 function scenarioLead(record: LoadSummaryRecord, outcome: LoadThresholdOutcome) {
   const name = outcome.name as string;
+  // A threshold names a scenario by its full name; with two of that name, it reads the first.
   const entry = record.scenarios.find((each) => each.scenario === name);
+  const id = entry ? scenarioIdOf(entry) : name;
   const context = `Scenario · ${MEASURES.scenario}`;
   if (!entry || entry.latency.count === 0) return { name, context, note: "", groups: [] };
   if (metricKind(outcome.metric) !== "time") {
@@ -767,7 +783,7 @@ function scenarioLead(record: LoadSummaryRecord, outcome: LoadThresholdOutcome) 
   }
   const runs = entry.latency.count;
   const mean = entry.latency.sum / runs;
-  const steps = stepsOf(record, name).filter((step) => !step.setUp);
+  const steps = stepsOf(record, id).filter((step) => !step.setUp);
   const calls = steps.flatMap((step) => step.operations.map((call) => ({ call, step })));
   const share = (ms: number): { figure: string; percent: number } => ({
     figure: sharePercent(mean > 0 ? ms / mean : 0),
@@ -1112,13 +1128,13 @@ const barStart = (scale: HistogramScale, bar: number): number => bucketStart(sca
 
 /** One time scale for a scenario's chart and its steps': every value they hold, and the bounds drawn on them. */
 export function chartScaleOf(record: LoadSummaryRecord, scenario: string): ChartScale {
-  const entry = record.scenarios.find((each) => each.scenario === scenario);
+  const entry = scenarioEntryOf(record, scenario);
   const steps = stepsOf(record, scenario).filter((step) => !step.setUp);
   const bars = [...(entry ? [entry.latency] : []), ...steps.map((step) => step.latency)].flatMap((histogram) =>
     bucketsOf(histogram).map(([index]) => Math.floor(index / BUCKETS_PER_BAR))
   );
   for (const bound of [
-    chartBound(record, "scenario", scenario),
+    chartBound(record, "scenario", nameOf(record, scenario)),
     ...steps.map((step) => chartBound(record, "step", step.definition)),
   ]) {
     if (bound && bound.figure > 0) bars.push(barOf(record.histogram, bound.figure));

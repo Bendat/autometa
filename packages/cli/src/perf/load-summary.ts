@@ -3,6 +3,7 @@ import type { LoadStepBand, LoadSummaryModel, LoadSummaryRecord, LoadThresholdOu
 
 import { bucketOf, HISTOGRAM_SCALE, LatencyHistogram, type LatencyHistogramJSON } from "./histogram";
 import type { BucketParts, StepFigures } from "./measurements";
+import { loadScenarioId } from "./load-runtime";
 import type { LoadModel, LoadOutcome } from "./run-load";
 import type { StoppingThreshold, ThresholdResult } from "./thresholds";
 
@@ -13,7 +14,7 @@ export interface LoadSummaryInput {
   readonly model: LoadModel;
   readonly warmUpMs: number;
   readonly outcome: Extract<LoadOutcome, { kind: "ran" }>;
-  /** Each scenario's weight in the mix, by its full name. */
+  /** Each scenario's weight in the mix, by its identity (`loadScenarioId`). */
   readonly weights: ReadonlyMap<string, number>;
   readonly thresholds: readonly ThresholdResult[];
   /** How many processes carried the load. Default: 1. */
@@ -205,8 +206,8 @@ export function recordStep(
 export function loadSummaryOf(input: LoadSummaryInput): LoadSummaryRecord {
   const { outcome } = input;
   const total = [...input.weights.values()].reduce((sum, weight) => sum + weight, 0);
-  const shareOf = (scenario: string): { share?: number } => {
-    const weight = input.weights.get(scenario);
+  const shareOf = (figures: { readonly scenario: string; readonly uri?: string }): { share?: number } => {
+    const weight = input.weights.get(loadScenarioId({ uri: figures.uri, fullName: figures.scenario }));
     return weight === undefined || total === 0 ? {} : { share: weight / total };
   };
   const stoppedBy = input.stoppedBy;
@@ -230,7 +231,7 @@ export function loadSummaryOf(input: LoadSummaryInput): LoadSummaryRecord {
       ...figures,
       latency: compactHistogram(figures.latency),
       service: compactHistogram(figures.service),
-      ...shareOf(figures.scenario),
+      ...shareOf(figures),
     })),
     steps: outcome.figures.steps.map((figures) => recordStep(figures, namedOperations, input.thresholds)),
     operations: outcome.figures.operations.map((figures) => ({ ...figures, latency: compactHistogram(figures.latency) })),

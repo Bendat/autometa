@@ -4,8 +4,14 @@
  */
 import { LatencyHistogram, type LatencyHistogramJSON } from "./histogram";
 import type { BucketParts, LoadFigures, OperationFigures, ScenarioFigures, StepFigures, StepOperationFigures } from "./measurements";
+import { loadScenarioId } from "./load-runtime";
+
+/** Which scenario figures belong to: its feature's file and full name (D-196 identity). */
+const idOf = (entry: { readonly scenario: string; readonly uri?: string }): string =>
+  loadScenarioId({ uri: entry.uri, fullName: entry.scenario });
 
 /** Figures with nothing in them: where a merge starts. */
+
 export const EMPTY_FIGURES: LoadFigures = { scenarios: [], steps: [], operations: [], errors: {}, unattributed: 0 };
 
 const histograms = (a: LatencyHistogramJSON, b: LatencyHistogramJSON): LatencyHistogramJSON =>
@@ -81,9 +87,9 @@ const operation = (one: OperationFigures, other: OperationFigures): OperationFig
 /** `a` and `b` as one: what either measured, added. Neither is changed. */
 export function mergeFigures(a: LoadFigures, b: LoadFigures): LoadFigures {
   return {
-    scenarios: byKey(a.scenarios, b.scenarios, (entry) => entry.scenario, scenario),
-    steps: byKey(a.steps, b.steps, (entry) => `${entry.scenario}\u0000${entry.index}`, step).sort((x, y) =>
-      x.scenario === y.scenario ? x.index - y.index : 0
+    scenarios: byKey(a.scenarios, b.scenarios, idOf, scenario),
+    steps: byKey(a.steps, b.steps, (entry) => `${idOf(entry)}\u0000${entry.index}`, step).sort((x, y) =>
+      idOf(x) === idOf(y) ? x.index - y.index : 0
     ),
     operations: byKey(a.operations, b.operations, (entry) => entry.key, operation),
     errors: counts(a.errors, b.errors),

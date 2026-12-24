@@ -63,10 +63,11 @@ const LOAD_SUMMARY: LoadSummaryRecord = {
   stopped: false,
   arrivals: { arrived: 2, dropped: 0 },
   histogram: { floorMs: 0.001, growth: 1.0201, bucketsPerBar: 12 },
-  scenarios: [{ scenario: "The café under load › Order a coffee", share: 1, latency: HISTOGRAM, service: HISTOGRAM, errors: 0, late: 0 }],
+  scenarios: [{ scenario: "The café under load › Order a coffee", uri: "features/cafe.feature", share: 1, latency: HISTOGRAM, service: HISTOGRAM, errors: 0, late: 0 }],
   steps: [
     {
       scenario: "The café under load › Order a coffee",
+      uri: "features/cafe.feature",
       index: 0,
       keyword: "When ",
       text: 'I order an "espresso"',

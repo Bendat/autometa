@@ -24,7 +24,9 @@ import {
   plannedMs,
   plural,
   roundedBreakdown,
+  scenarioEntryOf,
   scenarioFlagList,
+  scenarioIdOf,
   stepFlagList,
   stepsOf,
   stoppedTheLoad,
@@ -45,11 +47,17 @@ import {
   type Place,
   type Verdict,
 } from "../load-summary.js";
-import { run } from "../state.js";
+import { nodeOfFile, within } from "../../model/project.js";
+import { nodeOptions, pickedText } from "../picker.js";
+import { hasGroups, run } from "../state.js";
 import { Disclosure, StepText } from "./bits.js";
 import { Expander, statusClass } from "./Attachments.js";
 import { FlagMark, Icon, StatusMark } from "./icons.js";
+import { Picker } from "./Picker.js";
 import { StepFrame } from "./Scenario.js";
+
+/** The picker's first choice, which lifts the narrowing (as the Features tab words it). */
+const ANY_NODE = "Any group or module";
 
 type Step = LoadSummaryRecord["steps"][number];
 type Threshold = LoadSummaryRecord["thresholds"][number];
@@ -62,7 +70,7 @@ const scrollTo = (id: string): void =>
   void setTimeout(() => document.getElementById(id)?.scrollIntoView?.({ block: "start" }), 30);
 
 const stepId = (record: LoadSummaryRecord, place: Place): string =>
-  `ld-step-${record.scenarios.findIndex((entry) => entry.scenario === place.scenario)}-${place.step}`;
+  `ld-step-${record.scenarios.findIndex((entry) => scenarioIdOf(entry) === place.scenario)}-${place.step}`;
 
 const Flags = ({ flags }: { flags: readonly Flag[] }) => (
   <>
@@ -695,7 +703,7 @@ function LoadStep({
   const mix = step.setUp ? undefined : tailVsTypicalOf(step);
   return (
     <StepFrame
-      id={stepId(record, { scenario: step.scenario, step: step.index })}
+      id={stepId(record, { scenario: scenarioIdOf(step), step: step.index })}
       cls={state === "failed" ? "st-failed broke" : state === "flagged" ? "st-pending" : "st-passed"}
       label={`${state === "failed" ? "Failed threshold" : state === "flagged" ? "Flagged" : "Passed"}: ${keyword} ${step.text}`}
       mark={state === "flagged" ? <FlagMark /> : <StatusMark status={state} size={16} label={false} />}
@@ -777,7 +785,7 @@ function ScenarioBody({
   openStep: number | undefined;
   setOpenStep: (step: number | undefined) => void;
 }) {
-  const entry = record.scenarios.find((each) => each.scenario === scenario) as LoadSummaryRecord["scenarios"][number];
+  const entry = scenarioEntryOf(record, scenario) as LoadSummaryRecord["scenarios"][number];
   const figures = figuresOf(entry.latency, record.histogram);
   const scale = chartScaleOf(record, scenario);
   const parts = iterationBreakdown(record, scenario);
@@ -811,9 +819,9 @@ function ScenarioBody({
         )}
       </div>
       <Histogram
-        chart={chartOf(entry.latency, record.histogram, scale, chartBound(record, "scenario", scenario))}
+        chart={chartOf(entry.latency, record.histogram, scale, chartBound(record, "scenario", entry.scenario))}
         caption="How long each iteration took · faster ← → slower"
-        label={`Iteration times for ${scenario}`}
+        label={`Iteration times for ${entry.scenario}`}
       />
       <div>
         <h3 class="steps-h">Steps · wall time by mean, then where it goes</h3>
@@ -837,7 +845,8 @@ function ScenarioBody({
 /** Why a scenario matches the search, or `undefined` when it does not; an empty string is a match by its name. */
 function matchOf(record: LoadSummaryRecord, scenario: string, query: string): string | undefined {
   const has = (text: string): boolean => text.toLowerCase().includes(query);
-  if (!query || has(scenario)) {
+  const entry = scenarioEntryOf(record, scenario);
+  if (!query || has(entry?.scenario ?? scenario) || has(entry?.uri ?? "")) {
     return "";
   }
   for (const step of stepsOf(record, scenario)) {
@@ -858,6 +867,8 @@ interface Listing {
   scenario?: string | undefined;
   step?: number | undefined;
   filter: Filter;
+  /** A group or module the list is narrowed to (D-209's picker), by id. */
+  node?: string | undefined;
   query: string;
   limit: number;
 }
@@ -891,18 +902,30 @@ function Scenarios({
   }
   const query = listing.query.trim().toLowerCase();
   const worse = worstFirst(record);
+  const named = new Map<string, number>();
+  for (const entry of record.scenarios) named.set(entry.scenario, (named.get(entry.scenario) ?? 0) + 1);
   const list = [...record.scenarios]
-    .sort((a, b) => Number(flagged.has(b.scenario)) - Number(flagged.has(a.scenario)) || worse(a.scenario, b.scenario))
-    .filter((entry) => listing.filter === "all" || flagged.has(entry.scenario))
-    .map((entry) => ({ entry, match: matchOf(record, entry.scenario, query) }))
+    .map((entry) => ({ entry, id: scenarioIdOf(entry) }))
+    .sort((a, b) => Number(flagged.has(b.id)) - Number(flagged.has(a.id)) || worse(a.id, b.id))
+    .filter(({ id }) => listing.filter === "all" || flagged.has(id))
+    .filter(
+      ({ entry }) =>
+        listing.node === undefined || (entry.uri !== undefined && within(nodeOfFile(run.value ?? {}, entry.uri), listing.node))
+    )
+    .map(({ entry, id }) => ({ entry, id, match: matchOf(record, id, query) }))
     .filter(({ match }) => match !== undefined);
   const shown = large ? list.slice(0, listing.limit) : list;
   const left = list.length - shown.length;
   const pick = (filter: Filter): void => change({ filter, limit: PAGE, scenario: undefined, step: undefined });
+  // The project's groups and modules, when the report has them and the record names each scenario's file (D-217).
+  const nodes = run.value?.nodes ?? [];
+  const grouped = hasGroups.value && record.scenarios.some((entry) => entry.uri !== undefined);
+  const nodeChoices = grouped ? nodeOptions(nodes) : [];
+  const picked = listing.node === undefined ? undefined : pickedText(nodeChoices, listing.node);
   return (
     <section id="ld-mix" class="sheet ld-sec" aria-label="Scenarios">
       <Disclosure title="Scenarios" summary={summary} open={listing.open} onToggle={(open) => change({ open })}>
-        {(large || flagged.size > 0) && (
+        {(large || flagged.size > 0 || grouped) && (
           <div class="ld-tools">
             {large && (
               <label class="field sm">
@@ -922,6 +945,18 @@ function Scenarios({
                 />
               </label>
             )}
+            {grouped && (
+              <Picker
+                id="ld-nodepick"
+                label="Narrow to a group or module"
+                text={picked ?? ANY_NODE}
+                search="Search by title or id"
+                any={ANY_NODE}
+                current={listing.node}
+                options={nodeChoices}
+                onPick={(node) => change({ node: node || undefined, limit: PAGE, scenario: undefined, step: undefined })}
+              />
+            )}
             <div class="seg" role="group" aria-label="Which scenarios">
               <button aria-pressed={listing.filter === "attention"} onClick={() => pick("attention")}>
                 Needs attention · {flagged.size}
@@ -933,7 +968,8 @@ function Scenarios({
             <span class="note" aria-live="polite">
               Showing {shown.length} of {list.length}
               {query ? " matching" : ""}
-              {listing.filter === "attention" ? " flagged" : ""} · {total} in the mix
+              {listing.filter === "attention" ? " flagged" : ""}
+              {picked !== undefined ? ` in ${picked}` : ""} · {total} in the mix
             </span>
           </div>
         )}
@@ -949,22 +985,25 @@ function Scenarios({
           </p>
         </div>
         <ul class="ld-list ld-scenarios">
-          {shown.map(({ entry, match }) => {
-            const open = listing.scenario === entry.scenario;
+          {shown.map(({ entry, id, match }) => {
+            const open = listing.scenario === id;
             const figures = figuresOf(entry.latency, record.histogram);
+            // Two scenarios of one name, in two features: each says its file.
+            const twin = (named.get(entry.scenario) ?? 0) > 1 && entry.uri !== undefined;
             return (
-              <li key={entry.scenario}>
+              <li key={id}>
                 <button
                   class="ld-row ld-scenario"
                   aria-expanded={open}
-                  onClick={() => change({ scenario: open ? undefined : entry.scenario, step: undefined })}
+                  onClick={() => change({ scenario: open ? undefined : id, step: undefined })}
                 >
                   <span class={`ld-chev ${open ? "open" : ""}`}>
                     <Icon name="chevron" size={14} />
                   </span>
                   <span class="ld-name">
                     <span>{entry.scenario}</span>
-                    <Flags flags={scenarioFlagList(record, entry.scenario)} />
+                    {twin && <span class="note mono ld-uri">{entry.uri}</span>}
+                    <Flags flags={scenarioFlagList(record, id)} />
                     {match && <span class="note ld-hint">{match}</span>}
                   </span>
                   <span class="ld-cols num">
@@ -976,7 +1015,7 @@ function Scenarios({
                 {open && (
                   <ScenarioBody
                     record={record}
-                    scenario={entry.scenario}
+                    scenario={id}
                     openStep={listing.step}
                     setOpenStep={(step) => change({ step })}
                   />
@@ -1135,11 +1174,11 @@ function Panel({ record }: { record: LoadSummaryRecord }) {
     (outcome) => !stoppedTheLoad(record, outcome) && record.iterations > 0
   );
   const showFlagged = (): void => {
-    change({ open: true, filter: "attention", scenario: undefined, step: undefined, query: "", limit: PAGE });
+    change({ open: true, filter: "attention", node: undefined, scenario: undefined, step: undefined, query: "", limit: PAGE });
     scrollTo("ld-mix");
   };
   const jump = (place: Place): void => {
-    change({ open: true, filter: "all", scenario: place.scenario, step: place.step, query: "", limit: Infinity });
+    change({ open: true, filter: "all", node: undefined, scenario: place.scenario, step: place.step, query: "", limit: Infinity });
     scrollTo(stepId(record, place));
   };
   return (

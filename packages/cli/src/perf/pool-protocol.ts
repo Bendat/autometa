@@ -30,7 +30,7 @@ export interface LoadWorkerInit {
   readonly featureFiles: readonly string[];
   /** The main process's bundle, which the worker imports instead of compiling the project again. */
   readonly bundle?: RunBundle;
-  /** The scenarios of the load by full name, and their weights: the worker finds the same ones. */
+  /** The scenarios of the load by identity (`loadScenarioId`), and their weights: the worker finds the same ones. */
   readonly mix: readonly { readonly scenario: string; readonly weight: number }[];
   /** The worker's share of the model, and how long after the start its schedule starts. */
   readonly model: LoadModel;

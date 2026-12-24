@@ -61,6 +61,29 @@ describe("merging figures (PF26)", () => {
     expect(step?.latency.buckets[slow]).toBe(2);
   });
 
+  it("keeps two scenarios of one name in two features apart, and their steps (D-217)", () => {
+    const inFile = (uri: string): LoadFigures => {
+      const each = window(100, "201");
+      return {
+        ...each,
+        scenarios: each.scenarios.map((entry) => ({ ...entry, uri })),
+        steps: each.steps.map((entry) => ({ ...entry, uri })),
+      };
+    };
+    const merged = [inFile("features/cafe.feature"), inFile("features/terrace/cafe.feature"), inFile("features/cafe.feature")].reduce(
+      mergeFigures,
+      EMPTY_FIGURES
+    );
+    expect(merged.scenarios.map((entry) => [entry.uri, entry.latency.count])).toEqual([
+      ["features/cafe.feature", 2],
+      ["features/terrace/cafe.feature", 1],
+    ]);
+    expect(merged.steps.map((entry) => [entry.uri, entry.latency.count])).toEqual([
+      ["features/cafe.feature", 2],
+      ["features/terrace/cafe.feature", 1],
+    ]);
+  });
+
   it("keeps what only one side measured, and changes neither", () => {
     const one = window(100, "201");
     const other: LoadFigures = { ...EMPTY_FIGURES, operations: [{ key: "payOrder", latency: histogram(20), outcomes: { "200": 1 } }] };

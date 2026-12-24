@@ -248,6 +248,7 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
         required: ["scenario", "latency", "service", "errors", "late"],
         properties: {
           scenario: { type: "string" },
+          uri: { type: "string" },
           share: { type: "number", minimum: 0, maximum: 1 },
           latency: histogramSchema,
           service: histogramSchema,
@@ -263,6 +264,7 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
         required: ["scenario", "index", "keyword", "text", "setUp", "latency", "totalMs", "meanMs", "operations", "errors"],
         properties: {
           scenario: { type: "string" },
+          uri: { type: "string" },
           index: { type: "integer", minimum: 0 },
           keyword: { type: "string" },
           text: { type: "string" },
