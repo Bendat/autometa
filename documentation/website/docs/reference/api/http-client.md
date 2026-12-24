@@ -1234,7 +1234,7 @@ With [`tracing.propagate`](../technical/configuration.md#tracing-keys) in the co
 ```ts title="src/clients.ts"
 import { HTTP } from "@autometa/autometa";
 
-export const cafe = HTTP.create({ baseUrl: process.env.CAFE_URL ?? "http://localhost:4000", tracing: true });
+export const cafe = HTTP.create({ baseUrl: "http://localhost:4000", tracing: true });
 export const payments = cafe.with({ baseUrl: "https://payments.example", tracing: false });
 ```
 

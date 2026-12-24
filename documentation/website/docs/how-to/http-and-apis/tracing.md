@@ -116,13 +116,17 @@ pnpm exec autometa run -e staging
 A client that calls someone else's API should not hand it your trace ids. Turn tracing off for that client:
 
 ```ts title="src/suite.ts"
-import { defineSuite, httpClient } from "@autometa/autometa";
+import { defineEnv, defineSuite, e, httpClient } from "@autometa/autometa";
 
 export const root = defineSuite({
+  env: defineEnv({
+    CAFE_URL: e.url().default("http://localhost:4000"),
+    PAYMENTS_URL: e.url().default("http://localhost:4100"),
+  }),
   fixtures() {
     return {
-      http: httpClient({ baseUrl: process.env.CAFE_URL ?? "http://localhost:4000" }),
-      payments: httpClient({ baseUrl: process.env.PAYMENTS_URL ?? "http://localhost:4100", tracing: false }),
+      http: httpClient(({ env }) => ({ baseUrl: env.CAFE_URL })),
+      payments: httpClient(({ env }) => ({ baseUrl: env.PAYMENTS_URL, tracing: false })),
     };
   },
 });
