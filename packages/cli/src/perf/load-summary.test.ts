@@ -8,7 +8,7 @@ import { boundedView } from "./exemplar-recorder";
 import { bucketOf, HISTOGRAM_SCALE, LatencyHistogram } from "./histogram";
 import { BUCKETS_PER_BAR, compactHistogram, loadSummaryOf, recordStep } from "./load-summary";
 import { loadScenarioId } from "./load-runtime";
-import { TEARDOWN_ERRORS_KEPT, teardownFailureOf } from "./teardown";
+import { processTeardownFailures, TEARDOWN_ERRORS_KEPT, teardownFailureOf } from "./teardown";
 import type { StepFigures } from "./measurements";
 import type { LoadOutcome } from "./run-load";
 import { createStopCheck, evaluateThresholds, type ThresholdResult } from "./thresholds";
@@ -132,8 +132,10 @@ describe("what exemplars add to the record", () => {
 describe("what failed tear-downs add to the record", () => {
   it("stays small however many different errors there are, and keeps the count", () => {
     const failures = Array.from({ length: 500 }, (_, index) =>
-      teardownFailureOf({ kind: "fixture", name: "session", scope: "vu", error: `session ${index}: ${"x".repeat(100_000)}` })
-    );
+      processTeardownFailures([
+        { kind: "fixture", name: "session", scope: "vu", error: `session ${index}: ${"x".repeat(100_000)}` },
+      ]).map((origin) => teardownFailureOf(origin, false))
+    ).flat();
     const group = { name: "default", model: { kind: "closed" as const, vus: 1, iterations: 1 }, startAtMs: 0, warmUpMs: 0, scenarios: [] };
     const input = { environment: "load", targets: ["http://127.0.0.1:4000"], outcome, weights: new Map(), thresholds: [] };
     const record = loadSummaryOf({ ...input, groups: [group], outcome: { ...outcome, teardownFailures: failures } });

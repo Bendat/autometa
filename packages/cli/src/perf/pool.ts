@@ -26,6 +26,7 @@ import {
   type LoadWorkerMessage,
 } from "./pool-protocol";
 import { lengthOf } from "./model";
+import { workerTeardownFailure } from "./teardown";
 import { addArrivals, DEFAULT_GROUP, type GroupSpan, type LoadModel, type RanLoad } from "./run-load";
 import type { SeriesBuilder } from "./series";
 import { splitGroup, splitModel } from "./split";
@@ -233,26 +234,36 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
               send({ type: "stop" });
               break;
             case "failed":
-              finished = true;
               tornDown = true;
+              // Once its figures are in, what fails is its tear-down, and the others carry on.
+              if (finished) {
+                teardownFailures.push(workerTeardownFailure(number, message.error.message));
+                break;
+              }
+              finished = true;
               lose(number, reviveError(message.error));
               break;
           }
         });
         child.on("exit", (code) => {
           if (!tornDown) {
-            const when = finished
-              ? "while it tore down, after its figures were counted"
-              : "before its share was done";
-            lose(
-              number,
-              new DiagnosticError(AM3608, `Worker ${number} of the load ended ${when} (exit code ${String(code)}).`, { exitCode: 1 })
-            );
+            const when = finished ? "while it tore down, after its figures were counted" : "before its share was done";
+            const error = new DiagnosticError(AM3608, `Worker ${number} of the load ended ${when} (exit code ${String(code)}).`, {
+              exitCode: 1,
+            });
+            if (finished) {
+              teardownFailures.push(workerTeardownFailure(number, error.message));
+            } else {
+              lose(number, error);
+            }
           }
           ended += 1;
           if (ended === workers) resolve();
         });
-        child.on("error", (error) => lose(number, error));
+        // Once its figures are in, its exit says what there is to say.
+        child.on("error", (error) => {
+          if (!finished) lose(number, error);
+        });
         const init: LoadWorkerInit = { ...options.init, ...share, number, seed: options.seed + k };
         child.send({ type: "load", version: PERF_PROTOCOL_VERSION, init } satisfies LoadMainMessage);
       }

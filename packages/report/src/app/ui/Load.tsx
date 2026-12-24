@@ -1413,7 +1413,7 @@ function Details({ record }: { record: LoadSummaryRecord }) {
 
 // ---- the page -----------------------------------------------------------------------------------------
 
-/** What failed in tearing down after the load (PF15), in the terminal's words: the figures are whole. */
+/** What failed in tearing down after the load (PF15), in the terminal's words. */
 function TeardownCard({ record }: { record: LoadSummaryRecord }) {
   const failures = record.teardownFailures;
   if (failures === undefined) {
@@ -1424,7 +1424,8 @@ function TeardownCard({ record }: { record: LoadSummaryRecord }) {
       <h2 class="ld-eyebrow t-failed">Teardown failed</h2>
       {failures.map((failure, at) => (
         <div key={at}>
-          <p>{teardownText(failure)}</p>
+          {/* A worker lost before its share was done took figures with it. */}
+          <p>{teardownText(failure, { figuresComplete: workerStop(record) === undefined })}</p>
           <pre class="err">{failure.error}</pre>
         </div>
       ))}

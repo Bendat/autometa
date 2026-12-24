@@ -434,22 +434,39 @@ describe("a teardown that failed", () => {
   const till = { kind: "fixture", name: "till", scope: "worker", error: "stuck" } as const;
 
   it("says the fixture, its scope, how many users or workers, and that the figures are whole", () => {
-    expect(teardownText({ ...session, count: 200 })).toBe(
-      'Teardown failed · fixture "session" (vu) · 200 users · the figures above are complete'
-    );
+    expect(teardownText({ ...session, count: 200 })).toBe('Teardown failed · fixture "session" (vu) · 200 users · the figures are complete');
     expect(teardownText({ ...session, count: 1 })).toContain('(vu) · 1 user ·');
-    expect(teardownText({ ...till, count: 2 })).toBe('Teardown failed · fixture "till" (worker) · 2 workers · the figures above are complete');
+    expect(teardownText({ ...till, count: 2 })).toBe('Teardown failed · fixture "till" (worker) · 2 workers · the figures are complete');
     expect(teardownText({ ...till, count: 1 })).toContain("(worker) · 1 worker ·");
+    expect(teardownText({ ...till, scope: "run", count: 2 })).toContain("(run) · 2 workers ·");
+    expect(teardownText({ ...till, scope: "feature", count: 1 })).toContain("(feature) · 1 worker ·");
     expect(teardownText({ ...session, count: 1200 })).toContain("1,200 users");
   });
 
   it("says a hook by its name, counted in workers", () => {
     expect(teardownText({ kind: "hook", name: "AfterAll", error: "gone", count: 2 })).toBe(
-      'Teardown failed · hook "AfterAll" · 2 workers · the figures above are complete'
+      'Teardown failed · hook "AfterAll" · 2 workers · the figures are complete'
     );
   });
 
-  it("claims no figures where there are none", () => {
-    expect(teardownText({ ...session, count: 1 }, { figuresAbove: false })).toBe('Teardown failed · fixture "session" (vu) · 1 user');
+  it("adds the smoke pass when it failed too, or says it alone", () => {
+    expect(teardownText({ ...session, count: 4, smokePass: true })).toBe(
+      'Teardown failed · fixture "session" (vu) · 4 users · and the smoke pass · the figures are complete'
+    );
+    expect(teardownText({ ...session, count: 0, smokePass: true })).toBe(
+      'Teardown failed · fixture "session" (vu) · the smoke pass only · the figures are complete'
+    );
+  });
+
+  it("says which worker ended as it tore down", () => {
+    expect(teardownText({ kind: "worker", worker: 2, error: "gone", count: 1 })).toBe(
+      "Teardown failed · worker 2 · the figures are complete"
+    );
+  });
+
+  it("claims no complete figures where they are not", () => {
+    expect(teardownText({ ...session, count: 0, smokePass: true }, { figuresComplete: false })).toBe(
+      'Teardown failed · fixture "session" (vu) · the smoke pass only'
+    );
   });
 });

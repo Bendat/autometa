@@ -36,7 +36,7 @@ export interface Teardown {
   readonly fixture?: string;
 }
 
-/** The hook each scope ends in: what a failed cleanup is said under when it is no worker or virtual user fixture's. */
+/** The hook each scope ends in: what a failed cleanup that is no fixture's is said under. */
 const ENDS_IN: Record<Scope, string> = { run: "AfterRun", worker: "AfterAll", vu: "AfterAll", feature: "AfterFeature", scenario: "After" };
 
 type Instance =
@@ -78,7 +78,14 @@ export class ScopeStore {
   private phase: "open" | "ending" | "ended" = "open";
   private finishing: Promise<void> | undefined;
 
-  constructor(scope: Scope, label: string = scope, teardowns: Teardown[] = [], graceMs: number = DEFAULT_SETTLE_GRACE_MS) {
+  constructor(
+    scope: Scope,
+    label: string = scope,
+    teardowns: Teardown[] = [],
+    graceMs: number = DEFAULT_SETTLE_GRACE_MS,
+    /** The virtual user whose scope this is, for a `vu` scope. */
+    private readonly virtualUser?: string
+  ) {
     this.scope = scope;
     this.label = label;
     this.teardowns = teardowns;
@@ -186,10 +193,12 @@ export class ScopeStore {
   }
 
   /** What a failed cleanup of this scope was: `thrown` is what it said, `error` the report of it with its label. */
-  private readonly originOf: OriginOf = (fixture, thrown, error) =>
-    fixture !== undefined && (this.scope === "worker" || this.scope === "vu")
+  private readonly originOf: OriginOf = (fixture, thrown, error) => ({
+    ...(fixture !== undefined && this.scope !== "scenario"
       ? { kind: "fixture", name: fixture, scope: this.scope, error: thrown }
-      : { kind: "hook", name: ENDS_IN[this.scope], error };
+      : { kind: "hook", name: ENDS_IN[this.scope], error }),
+    ...(this.virtualUser === undefined ? {} : { virtualUser: this.virtualUser }),
+  });
 
   /**
    * Ends the scope: aborts its `signal`, waits a bounded time for fixtures still being created, then undoes what the

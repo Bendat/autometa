@@ -560,16 +560,37 @@ describe("a large mix, and a stopped load", () => {
         workers: 2,
         teardownFailures: [
           { kind: "fixture", name: "session", scope: "vu", error: 'cleanup "sign out" failed: Received: 500', count: 200 },
-          { kind: "hook", name: "AfterAll", error: "the till is stuck", count: 2 },
+          { kind: "hook", name: "AfterAll", error: "the till is stuck", count: 2, smokePass: true },
+          { kind: "fixture", name: "oven", scope: "run", error: "too hot", count: 0, smokePass: true },
+          { kind: "worker", worker: 2, error: "AM3608: Worker 2 of the load ended while it tore down.", count: 1 },
         ],
       })
     );
     const card = section(document, "Teardown failed");
-    expect(card?.textContent).toContain('Teardown failed · fixture "session" (vu) · 200 users · the figures above are complete');
+    expect(card?.textContent).toContain('Teardown failed · fixture "session" (vu) · 200 users · the figures are complete');
     expect(card?.textContent).toContain('cleanup "sign out" failed: Received: 500');
-    expect(card?.textContent).toContain('Teardown failed · hook "AfterAll" · 2 workers · the figures above are complete');
+    expect(card?.textContent).toContain('Teardown failed · hook "AfterAll" · 2 workers · and the smoke pass · the figures are complete');
+    expect(card?.textContent).toContain('Teardown failed · fixture "oven" (run) · the smoke pass only · the figures are complete');
+    expect(card?.textContent).toContain("Teardown failed · worker 2 · the figures are complete");
+    expect(card?.textContent).toContain("ended while it tore down");
+    // A worker that ended as it tore down did not stop the load.
+    expect(section(document, "Stopped: a worker ended")).toBeUndefined();
     expect(card?.textContent).toContain("the till is stuck");
     expect(card?.querySelector("h2")?.className).toContain("t-failed");
+  });
+
+  it("does not call the figures complete beside a worker that was lost with its share", async () => {
+    const document = await open(
+      cafeLoad({
+        workers: 2,
+        stopped: true,
+        stoppedBy: { worker: 2, error: "AM3608: Worker 2 of the load ended before its share was done (exit code 3)." },
+        teardownFailures: [{ kind: "hook", name: "AfterAll", error: "the till is stuck", count: 1 }],
+      })
+    );
+    const card = section(document, "Teardown failed");
+    expect(card?.textContent).toContain('Teardown failed · hook "AfterAll" · 1 worker');
+    expect(card?.textContent).not.toContain("complete");
   });
 
   it("shows no tear-down card when every tear-down passed", async () => {

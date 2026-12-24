@@ -426,17 +426,27 @@ export function cutPeriodRows<T>(rows: readonly T[]): { readonly shown: readonly
 
 // ---- a tear-down that failed --------------------------------------------------------------------------
 
+/** What failed, and in how many of the load's own virtual users (`vu`) or worker processes (everything else). */
+const teardownParts = (failure: LoadTeardownFailure): string[] => {
+  if (failure.kind === "worker") {
+    return [`worker ${failure.worker}`];
+  }
+  const what = failure.kind === "fixture" ? `fixture "${failure.name}" (${failure.scope})` : `hook "${failure.name}"`;
+  if (failure.count === 0) {
+    return [what, "the smoke pass only"];
+  }
+  const unit = failure.kind === "fixture" && failure.scope === "vu" ? "user" : "worker";
+  return [what, plural(failure.count, unit), ...(failure.smokePass ? ["and the smoke pass"] : [])];
+};
+
 /**
- * A failed tear-down in one line: `Teardown failed · fixture "session" (vu) · 200 users · the figures above are
- * complete`. A `vu` fixture is counted in virtual users, everything else in worker processes. `figuresAbove: false` for a
- * load that did not start, which has none.
+ * A failed tear-down in one line: `Teardown failed · fixture "session" (vu) · 200 users · the figures are complete`.
+ * `figuresComplete: false` where they are not: the load did not start, or a worker was lost with its share.
  */
-export function teardownText(failure: LoadTeardownFailure, options: { readonly figuresAbove?: boolean } = {}): string {
-  const fixture = failure.kind === "fixture";
+export function teardownText(failure: LoadTeardownFailure, options: { readonly figuresComplete?: boolean } = {}): string {
   return [
     "Teardown failed",
-    fixture ? `fixture "${failure.name}" (${failure.scope})` : `hook "${failure.name}"`,
-    plural(failure.count, fixture && failure.scope === "vu" ? "user" : "worker"),
-    ...(options.figuresAbove === false ? [] : ["the figures above are complete"]),
+    ...teardownParts(failure),
+    ...(options.figuresComplete === false ? [] : ["the figures are complete"]),
   ].join(" · ");
 }

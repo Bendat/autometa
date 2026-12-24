@@ -66,8 +66,8 @@ describe("teardownFailuresOf", () => {
     await iterate("1", root);
     await iterate("2", root);
     expect(teardownFailuresOf(await ended(), "AfterAll")).toEqual([
-      { kind: "fixture", name: "session", scope: "vu", error: 'cleanup "sign out" failed: busy' },
-      { kind: "fixture", name: "session", scope: "vu", error: 'cleanup "sign out" failed: busy' },
+      { kind: "fixture", name: "session", scope: "vu", error: 'cleanup "sign out" failed: busy', virtualUser: "1" },
+      { kind: "fixture", name: "session", scope: "vu", error: 'cleanup "sign out" failed: busy', virtualUser: "2" },
       { kind: "fixture", name: "till", scope: "worker", error: 'cleanup "lock it" failed: the till is stuck' },
     ]);
   });
@@ -102,7 +102,7 @@ describe("teardownFailuresOf", () => {
     );
   });
 
-  it("names a feature's and a run's fixtures under the hook they end in", async () => {
+  it("names a feature's and a run's fixtures as fixtures of those scopes", async () => {
     const root = cafe(
       (scoped) => ({
         menu: scoped(({ cleanup }: any) => cleanup.add("wipe", fail("wet paint")), { scope: "feature" }),
@@ -110,10 +110,10 @@ describe("teardownFailuresOf", () => {
       }),
       ["menu", "oven"]
     );
-    const [inFeature] = await run(root);
-    expect(inFeature).toContain('cleanup "fixture "menu"" failed');
+    const failures = await run(root);
+    expect(failures.join("\n")).toContain('cleanup "fixture "menu"" failed');
     expect(teardownFailuresOf(await ended(), "AfterAll")).toEqual([
-      { kind: "hook", name: "AfterRun", error: 'cleanup "fixture "oven"" failed: cleanup "cool" failed: too hot' },
+      { kind: "fixture", name: "oven", scope: "run", error: 'cleanup "cool" failed: too hot' },
     ]);
   });
 

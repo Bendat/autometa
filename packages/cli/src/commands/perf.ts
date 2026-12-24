@@ -451,7 +451,7 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
       for (const failure of outcome.failures) {
         write(`  ${failure.scenario}: ${failure.error instanceof Error ? failure.error.message : String(failure.error)}`);
       }
-      writeTeardownFailures(write, teardownFailuresOfLoad(outcome.teardownFailures ?? []), { figuresAbove: false });
+      writeTeardownFailures(write, teardownFailuresOfLoad(outcome.teardownFailures ?? []), { figuresComplete: false });
       if (teardownRefusal !== undefined) {
         throw teardownRefusal;
       }
@@ -502,7 +502,8 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
       );
     }
     const teardownFailures = record.teardownFailures ?? [];
-    writeTeardownFailures(write, teardownFailures);
+    // A worker lost before its share was done took figures with it.
+    writeTeardownFailures(write, teardownFailures, { figuresComplete: lostWorker === undefined });
     write("");
     for (const line of thresholdLines(results)) write(line);
     const passed =
@@ -559,7 +560,7 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
 function writeTeardownFailures(
   write: (line: string) => void,
   failures: readonly LoadTeardownFailure[],
-  options: { readonly figuresAbove?: boolean } = {}
+  options: { readonly figuresComplete?: boolean } = {}
 ): void {
   if (failures.length > 0) {
     write("");

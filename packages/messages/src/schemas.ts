@@ -482,10 +482,16 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
             properties: {
               kind: { const: "fixture" },
               name: { type: "string" },
-              scope: { enum: ["worker", "vu"] },
+              scope: { enum: ["run", "worker", "vu", "feature"] },
               error: { type: "string" },
-              count: { type: "integer", minimum: 1 },
+              count: { type: "integer", minimum: 0 },
+              smokePass: { const: true },
             },
+            // Nothing is counted only when the smoke pass alone failed.
+            anyOf: [
+              { type: "object", properties: { count: { type: "integer", minimum: 1 } } },
+              { type: "object", required: ["smokePass"], properties: { smokePass: { const: true } } },
+            ],
           },
           {
             type: "object",
@@ -493,6 +499,21 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
             properties: {
               kind: { const: "hook" },
               name: { type: "string" },
+              error: { type: "string" },
+              count: { type: "integer", minimum: 0 },
+              smokePass: { const: true },
+            },
+            anyOf: [
+              { type: "object", properties: { count: { type: "integer", minimum: 1 } } },
+              { type: "object", required: ["smokePass"], properties: { smokePass: { const: true } } },
+            ],
+          },
+          {
+            type: "object",
+            required: ["kind", "worker", "error", "count"],
+            properties: {
+              kind: { const: "worker" },
+              worker: { type: "integer", minimum: 1 },
               error: { type: "string" },
               count: { type: "integer", minimum: 1 },
             },

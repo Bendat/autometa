@@ -6,6 +6,8 @@ import { mergeTeardownFailures, TEARDOWN_ERRORS_KEPT, teardownFailuresOfLoad } f
 const session = (error: string, count = 1): LoadTeardownFailure => ({ kind: "fixture", name: "session", scope: "vu", error, count });
 const till = (error: string): LoadTeardownFailure => ({ kind: "fixture", name: "session", scope: "worker", error, count: 1 });
 const hook: LoadTeardownFailure = { kind: "hook", name: "AfterAll", error: "gone", count: 1 };
+const smokeOnly = (error: string): LoadTeardownFailure => ({ ...session(error, 0), smokePass: true });
+const died = (worker: number): LoadTeardownFailure => ({ kind: "worker", worker, error: "ended", count: 1 });
 
 describe("the tear-downs that failed after a load", () => {
   it("merges identical failures and adds their counts, the commonest first, whatever order they came in", () => {
@@ -24,6 +26,17 @@ describe("the tear-downs that failed after a load", () => {
     );
     expect(kept.filter((failure) => failure.kind === "fixture").reduce((sum, { count }) => sum + count, 0)).toBe(200);
     expect(kept).toContainEqual(hook);
+  });
+
+  it("counts the load's own, and says when the smoke pass failed the same way", () => {
+    expect(mergeTeardownFailures([smokeOnly("busy"), session("busy", 2), session("busy"), smokeOnly("gone")])).toStrictEqual([
+      { ...session("busy", 3), smokePass: true },
+      smokeOnly("gone"),
+    ]);
+  });
+
+  it("keeps each worker that ended apart", () => {
+    expect(teardownFailuresOfLoad([died(2), died(1)])).toStrictEqual([died(1), died(2)]);
   });
 
   it("is nothing when nothing failed", () => {

@@ -333,13 +333,20 @@ export type LoadStop =
 
 /**
  * A tear-down that failed once the load had run (PF15): what failed, what it said (redacted in the process it happened
- * in), and in how many virtual users or worker processes. Identical failures are one entry.
+ * in), and `count`, in how many of the load's own virtual users or worker processes. Identical failures are one entry.
  */
 export type LoadTeardownFailure = (
-  /** A fixture's cleanup, by the fixture's name. `vu` counts in virtual users, `worker` in processes. */
-  | { readonly kind: "fixture"; readonly name: string; readonly scope: "worker" | "vu" }
-  /** A hook that runs when a feature, a rule, the worker or the run ends, by its name (`AfterAll`): counted in processes. */
-  | { readonly kind: "hook"; readonly name: string }
+  | ((
+      /** A fixture's cleanup, by the fixture's name. `vu` counts in virtual users, the other scopes in processes. */
+      | { readonly kind: "fixture"; readonly name: string; readonly scope: "run" | "worker" | "vu" | "feature" }
+      /** A hook that runs when a feature, a rule, the worker or the run ends, by its name (`AfterAll`): counted in processes. */
+      | { readonly kind: "hook"; readonly name: string }
+    ) & {
+      /** The untimed smoke pass failed this way too. `count` leaves it out, so it is 0 when only the smoke pass failed. */
+      readonly smokePass?: true;
+    })
+  /** A worker process that ended, or failed, while it tore down: its figures are counted, and the others carried on. */
+  | { readonly kind: "worker"; readonly worker: number }
 ) & { readonly error: string; readonly count: number };
 
 /**

@@ -307,7 +307,7 @@ export default defineConfig({
     cafe.reset({ signOut: 500 });
     project(`model: { kind: "closed", vus: 2, iterations: 2 }`);
     expect((await perf()).exitCode).toBe(1);
-    expect(lines.join("\n")).toContain('Teardown failed · fixture "session" (vu) · 3 users');
+    expect(lines.join("\n")).toContain('Teardown failed · fixture "session" (vu) · 2 users · and the smoke pass');
     expect(signOuts()).toEqual([1, 1, 1]);
   });
 

@@ -188,6 +188,9 @@ describe("record schemas", () => {
           { kind: "fixture", name: "session", scope: "vu", error: 'cleanup "sign out" failed: 500', count: 200 },
           { kind: "fixture", name: "till", scope: "worker", error: "the till is stuck", count: 2 },
           { kind: "hook", name: "AfterAll", error: "the board would not wipe", count: 1 },
+          { kind: "fixture", name: "oven", scope: "run", error: "too hot", count: 2, smokePass: true },
+          { kind: "fixture", name: "board", scope: "feature", error: "wet paint", count: 0, smokePass: true },
+          { kind: "worker", worker: 2, error: "ended while it tore down", count: 1 },
         ],
       },
       loadSummaryAttachment({ ...LOAD_SUMMARY, teardownFailures: [{ kind: "hook", name: "AfterAll", error: "gone", count: 1 }] }),
@@ -304,6 +307,11 @@ describe("record schemas", () => {
       { kind: "hook", name: "AfterAll", error: "gone", count: 0 },
       { kind: "hook", name: "AfterAll", count: 1 },
       { kind: "step", name: "AfterAll", error: "gone", count: 1 },
+      // Nothing to count only when the smoke pass alone failed.
+      { kind: "fixture", name: "session", scope: "vu", error: "gone", count: 0 },
+      { kind: "hook", name: "AfterAll", error: "gone", count: 1, smokePass: false },
+      { kind: "worker", error: "gone", count: 1 },
+      { kind: "worker", worker: 2, error: "gone", count: 0 },
     ];
     for (const failure of failures) {
       expect(validateRecord(schema, { ...LOAD_SUMMARY, teardownFailures: [failure] }), JSON.stringify(failure)).not.toEqual([]);

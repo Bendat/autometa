@@ -83,7 +83,7 @@ export const virtualUserOf = (id: string): VirtualUser => {
   const users = (epochOf().users ??= new Map());
   let user = users.get(id);
   if (user === undefined) {
-    user = { store: new ScopeStore("vu", `virtual user ${id}`, [], DEFAULT_SETTLE_GRACE_MS), raw: {} };
+    user = { store: new ScopeStore("vu", `virtual user ${id}`, [], DEFAULT_SETTLE_GRACE_MS, id), raw: {} };
     users.set(id, user);
   }
   return user;

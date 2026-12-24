@@ -57,7 +57,31 @@ const startCafe = async () => {
 
 const SIGN_OUT = `ensure((await http.route("sessions", id).delete()).status).toBe(204);`;
 
-const suite = (scope: "worker" | "vu", signOut: string, hooks: string) => `import { defineEnv, defineSuite, e, httpClient } from "@autometa/autometa";
+/** Fixtures of the other scopes, each with a cleanup that fails; the scenario's fails every third time it is built. */
+const OTHER_FIXTURES = {
+  run: `oven: fixture(({ cleanup }) => (cleanup.add("cool it", () => { throw new Error("too hot"); }), 180), { scope: "run" }),`,
+  feature: `board: fixture(({ cleanup }) => (cleanup.add("wipe it", () => { throw new Error("wet paint"); }), 1), { scope: "feature" }),`,
+  scenario: `cup: fixture(({ cleanup }) => {
+          const nth = ++cups;
+          cleanup.add("wash it", () => {
+            if (nth % 3 === 0) throw new Error("the cup slipped");
+          });
+          return nth;
+        }),`,
+};
+const OTHER_NAMES = { run: "oven", feature: "board", scenario: "cup" };
+
+interface SuiteOptions {
+  readonly scope: "worker" | "vu";
+  readonly signOut: string;
+  readonly hooks: string;
+  readonly step: string;
+  readonly fixtures: readonly (keyof typeof OTHER_FIXTURES)[];
+}
+
+const suite = ({ scope, signOut, hooks, step, fixtures }: SuiteOptions) => `import { defineEnv, defineSuite, e, httpClient } from "@autometa/autometa";
+
+let cups = 0;
 
 export const root = defineSuite({
   env: defineEnv({ CAFE_TOKEN: e.string().secret() }),
@@ -77,11 +101,14 @@ export const root = defineSuite({
           },
           { scope: "${scope}" }
         ),
+        ${fixtures.map((each) => OTHER_FIXTURES[each]).join("\n        ")}
       }
     );
   },
 });
 root.When("Maya reads the menu", async ({ app, http, ensure }) => {
+  ${fixtures.map((each) => `void app.${OTHER_NAMES[each]};`).join(" ")}
+  ${step}
   ensure((await http.route("menu", app.session.id).get()).status).toBe(200);
 });
 ${hooks}
@@ -127,7 +154,7 @@ describe("a tear-down that fails after a load", () => {
     delete process.env[TOKEN_VARIABLE];
   });
 
-  const project = (options: { scope?: "worker" | "vu"; signOut?: string; hooks?: string; perf?: string } = {}) => {
+  const project = (options: Partial<SuiteOptions> & { perf?: string; features?: number } = {}) => {
     const files = {
       "autometa.config.ts": `import { defineConfig } from "@autometa/config";
 export default defineConfig({
@@ -135,8 +162,10 @@ export default defineConfig({
   environments: { load: { perf: { targets: [process.env.PERF_TEST_CAFE as string], ${options.perf ?? MODEL} } } },
 });
 `,
-      "src/suite.ts": suite(options.scope ?? "vu", options.signOut ?? SIGN_OUT, options.hooks ?? ""),
+      "src/suite.ts": suite({ scope: "vu", signOut: SIGN_OUT, hooks: "", step: "", fixtures: [], ...options }),
       "src/features/cafe.feature": FEATURE,
+      // A second feature of its own, with a scenario of its own, so that each feature's fixtures are built and end.
+      ...(options.features === 2 ? { "src/features/takeaway.feature": FEATURE.replace("The café under load", "Takeaway") } : {}),
     };
     for (const [path, content] of Object.entries(files)) {
       const target = join(dir, ...path.split("/"));
@@ -171,27 +200,35 @@ export default defineConfig({
     expect(lines.join("\n")).not.toContain("stopped the load");
   };
 
-  // The smoke pass, in the command's own process, is a user and a process of its own.
+  // A count is of the load's own users or workers. The smoke pass is a user of its own, and with workers its process
+  // is the command's own: what failed there too is said, not counted. With one process, that process carries the load.
   it.each([
-    ["worker", 1, "1 worker", 1],
-    ["vu", 1, "5 users", 5],
-    ["worker", 2, "3 workers", 3],
-    ["vu", 2, "5 users", 5],
+    ["worker", 1, "1 worker", 1, false, 1],
+    ["vu", 1, "4 users · and the smoke pass", 4, true, 5],
+    ["worker", 2, "2 workers · and the smoke pass", 2, true, 3],
+    ["vu", 2, "4 users · and the smoke pass", 4, true, 5],
   ] as const)(
     "keeps the figures and names a failing %s fixture, with %i worker(s)",
     { timeout: 120_000 },
-    async (scope, workers, who, count) => {
+    async (scope, workers, who, count, smokePass, signOuts) => {
       project({ scope });
       expect((await perf({ workers })).exitCode).toBe(1);
       expectFigures(12);
-      expect(teardownLines()).toEqual([`Teardown failed · fixture "session" (${scope}) · ${who} · the figures above are complete`]);
-      expect(record().teardownFailures).toEqual([
-        { kind: "fixture", name: "session", scope, error: expect.stringContaining('cleanup "sign out" failed'), count },
+      expect(teardownLines()).toEqual([`Teardown failed · fixture "session" (${scope}) · ${who} · the figures are complete`]);
+      expect(record().teardownFailures).toStrictEqual([
+        {
+          kind: "fixture",
+          name: "session",
+          scope,
+          error: expect.stringContaining('cleanup "sign out" failed'),
+          count,
+          ...(smokePass ? { smokePass: true } : {}),
+        },
       ]);
       // What failed is said under the line, too.
       expect(lines.join("\n")).toContain("Received: 500");
       // Every user was still signed out, or tried.
-      expect(cafe.signOuts()).toBe(count);
+      expect(cafe.signOuts()).toBe(signOuts);
     }
   );
 
@@ -216,10 +253,16 @@ export default defineConfig({
     project({ hooks: `root.AfterAll(() => {\n  throw new Error("the till would not close");\n});` });
     expect((await perf({ workers })).exitCode).toBe(1);
     expectFigures(12);
-    const processes = workers === 1 ? "1 worker" : "3 workers";
-    expect(teardownLines()).toEqual([`Teardown failed · hook "AfterAll" · ${processes} · the figures above are complete`]);
-    expect(record().teardownFailures).toEqual([
-      { kind: "hook", name: "AfterAll", error: expect.stringContaining("the till would not close"), count: workers === 1 ? 1 : 3 },
+    const who = workers === 1 ? "1 worker" : "2 workers · and the smoke pass";
+    expect(teardownLines()).toEqual([`Teardown failed · hook "AfterAll" · ${who} · the figures are complete`]);
+    expect(record().teardownFailures).toStrictEqual([
+      {
+        kind: "hook",
+        name: "AfterAll",
+        error: expect.stringContaining("the till would not close"),
+        count: workers,
+        ...(workers === 1 ? {} : { smokePass: true }),
+      },
     ]);
   });
 
@@ -228,7 +271,7 @@ export default defineConfig({
     expect((await perf()).exitCode).toBe(1);
     expect(cafe.signOuts()).toBe(5);
     expect(record().teardownFailures?.map(({ kind, name, count }) => ({ kind, name, count }))).toEqual([
-      { kind: "fixture", name: "session", count: 5 },
+      { kind: "fixture", name: "session", count: 4 },
       { kind: "hook", name: "AfterFeature", count: 1 },
     ]);
   });
@@ -238,7 +281,7 @@ export default defineConfig({
     expect((await perf({ workers })).exitCode).toBe(1);
     expect(recordText()).not.toContain(TOKEN);
     expect(lines.join("\n")).not.toContain(TOKEN);
-    expect(record().teardownFailures?.[0]).toMatchObject({ error: expect.stringContaining("‹CAFE_TOKEN›"), count: 5 });
+    expect(record().teardownFailures?.[0]).toMatchObject({ error: expect.stringContaining("‹CAFE_TOKEN›"), count: 4 });
   });
 
   it.each([1, 2])("still exits 130 on Ctrl-C, with the failure said, with %i worker(s)", { timeout: 120_000 }, async (workers) => {
@@ -254,7 +297,9 @@ export default defineConfig({
       clearInterval(poll);
     }
     expect(record().iterations).toBeGreaterThan(0);
-    expect(teardownLines()).toEqual([`Teardown failed · fixture "session" (vu) · 5 users · the figures above are complete`]);
+    expect(teardownLines()).toEqual([
+      `Teardown failed · fixture "session" (vu) · 4 users · and the smoke pass · the figures are complete`,
+    ]);
   });
 
   it("says it after a warm-up iteration that failed, with no figures to speak of", { timeout: 60_000 }, async () => {
@@ -262,7 +307,7 @@ export default defineConfig({
     project();
     expect((await perf()).exitCode).toBe(1);
     expect(lines.join("\n")).toContain("The load did not start");
-    expect(teardownLines()).toEqual([`Teardown failed · fixture "session" (vu) · 1 user`]);
+    expect(teardownLines()).toEqual([`Teardown failed · fixture "session" (vu) · the smoke pass only`]);
   });
 
   it.each([1, 2])(
@@ -272,15 +317,56 @@ export default defineConfig({
       project({ signOut: `await fetch("http://127.0.0.1:9/gone");` });
       await expect(perf({ workers })).rejects.toMatchObject({ code: "AM3601" });
       expectFigures(12);
-      expect(record().teardownFailures?.[0]).toMatchObject({ name: "session", error: expect.stringContaining("AM3601"), count: 5 });
+      expect(record().teardownFailures?.[0]).toMatchObject({ name: "session", error: expect.stringContaining("AM3601"), count: 4 });
     }
   );
 
-  it("is a lost worker when one dies as it tears down, and keeps what it measured", { timeout: 120_000 }, async () => {
-    project({ signOut: `if (process.env.AUTOMETA_WORKER === "2") process.exit(3);` });
+  it("carries on when a worker dies as it tears down, and says which", { timeout: 120_000 }, async () => {
+    // Worker 1 is still running its iterations when worker 2 dies: told to stop, it would run fewer.
+    project({
+      signOut: `if (process.env.AUTOMETA_WORKER === "2") process.exit(3);\n${SIGN_OUT}`,
+      step: `if (process.env.AUTOMETA_WORKER === "1") await new Promise((resolve) => setTimeout(resolve, 200));`,
+    });
+    cafe.reset({ signOut: 204 });
     expect((await perf({ workers: 2 })).exitCode).toBe(1);
-    expect(record().iterations).toBe(12);
-    expect(record().stoppedBy).toEqual({ worker: 2, error: expect.stringContaining("ended while it tore down") });
+    expectFigures(12);
+    expect(teardownLines()).toEqual([`Teardown failed · worker 2 · the figures are complete`]);
+    expect(record().teardownFailures).toStrictEqual([
+      { kind: "worker", worker: 2, error: expect.stringContaining("ended while it tore down"), count: 1 },
+    ]);
     expect(existsSync(join(dir, "reports/load.json"))).toBe(true);
+  });
+
+  it("does not call the figures complete beside a worker lost with its share", { timeout: 120_000 }, async () => {
+    project({ step: `if (process.env.AUTOMETA_WORKER === "2") process.exit(3);` });
+    expect((await perf({ workers: 2 })).exitCode).toBe(1);
+    expect(lines.join("\n")).toContain("Worker 2 stopped the load");
+    expect(teardownLines()).not.toEqual([]);
+    for (const line of teardownLines()) expect(line).not.toContain("complete");
+  });
+
+  it.each([1, 2])("names run and feature fixtures as fixtures, once a process, with %i worker(s)", { timeout: 120_000 }, async (workers) => {
+    cafe.reset({ signOut: 204 });
+    project({ fixtures: ["run", "feature"], features: 2 });
+    expect((await perf({ workers })).exitCode).toBe(1);
+    const who = workers === 1 ? "1 worker" : "2 workers · and the smoke pass";
+    expect(teardownLines().sort()).toEqual([
+      `Teardown failed · fixture "board" (feature) · ${who} · the figures are complete`,
+      `Teardown failed · fixture "oven" (run) · ${who} · the figures are complete`,
+    ]);
+    expect(record().teardownFailures?.map((failure) => failure.kind)).toEqual(["fixture", "fixture"]);
+  });
+
+  it("counts a scenario fixture's failed cleanup in its iteration, not as a failed teardown", { timeout: 60_000 }, async () => {
+    cafe.reset({ signOut: 204 });
+    project({ fixtures: ["scenario"] });
+    // Failed iterations, so the default errorRate bound fails.
+    expect((await perf()).exitCode).toBe(8);
+    expect(record().iterations).toBe(12);
+    // Every third one fails: the smoke pass took the first, so four of the load's twelve.
+    expect(record().scenarios[0]?.errors).toBe(4);
+    expect(Object.entries(record().errors)).toEqual([[expect.stringContaining("the cup slipped"), 4]]);
+    expect(teardownLines()).toEqual([]);
+    expect(record()).not.toHaveProperty("teardownFailures");
   });
 });

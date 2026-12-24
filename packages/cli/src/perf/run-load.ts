@@ -13,12 +13,12 @@ import type { ExemplarRecorder } from "./exemplar-recorder";
 import type { ExemplarCandidate } from "./exemplars";
 import { GeneratorHealth, type GeneratorSummary } from "./generator-health";
 import { groupSeed } from "./groups";
-import { loadScenarioId, type LoadRuntime, type LoadScenario } from "./load-runtime";
+import { loadScenarioId, SMOKE_USER_ID, type LoadRuntime, type LoadScenario } from "./load-runtime";
 import { LoadMeasurements, type LoadFigures, type LoadMeasurementsOptions } from "./measurements";
 import { periodAt, type PeriodPlan } from "./periods";
 import type { Stage } from "./schedule";
 import { SeriesRecorder, type SeriesBuilder, type SeriesFigures, type SeriesPlan, type SeriesSecond } from "./series";
-import { mergeTeardownFailures } from "./teardown";
+import { mergeTeardownFailures, teardownFailureOf } from "./teardown";
 
 export type LoadModel =
   | { readonly kind: "closed"; readonly vus: number; readonly iterations?: number; readonly durationMs?: number; readonly pacingMs?: number }
@@ -262,9 +262,12 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
   }
   options.onPhase?.("set-up");
   await load.setUp();
-  const tearDown = async (): Promise<readonly LoadTeardownFailure[]> => {
+  // With workers, this process ran the smoke pass and no more of the load, so nothing here is one of the load's own.
+  const tearDown = async (smokePassOnly: boolean): Promise<LoadTeardownFailure[]> => {
     options.onPhase?.("tear-down");
-    return load.tearDown();
+    return (await load.tearDown()).map((failure) =>
+      teardownFailureOf(failure, smokePassOnly || (options.smoke !== false && failure.virtualUser === SMOKE_USER_ID))
+    );
   };
   const loaded = async (): Promise<LoadOutcome> => {
     if (options.smoke !== false) {
@@ -522,11 +525,11 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
     await options.beforeTearDown?.(outcome);
   } catch (error) {
     // The load's own error is the one thrown: what failed in tearing down after it is still said.
-    for (const failure of mergeTeardownFailures(await tearDown())) {
-      process.emitWarning(`${teardownText(failure, { figuresAbove: false })}\n${failure.error}`);
+    for (const failure of mergeTeardownFailures(await tearDown(options.drive !== undefined))) {
+      process.emitWarning(`${teardownText(failure, { figuresComplete: false })}\n${failure.error}`);
     }
     throw error;
   }
-  const failed = await tearDown();
+  const failed = await tearDown(outcome.kind === "smoke-failed" || options.drive !== undefined);
   return failed.length === 0 ? outcome : { ...outcome, teardownFailures: [...(outcome.teardownFailures ?? []), ...failed] };
 }
