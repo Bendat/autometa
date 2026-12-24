@@ -1785,6 +1785,31 @@ A reason name, a comparison, a `number` that is not a literal and a subject that
 
 **A failure shows the status, never the response.** A response holds its request, with its headers, and a token that is not a declared secret would land in the report. `toHaveStatus` shows the status after `Received:`, `toHaveHeader` the header's value (or `<missing>`), and `toBeCacheable` the parsed directives. Nothing else of the response is printed, not its headers, its body or its request.
 
+## `assertionChecks`: the comparisons on their own
+
+`assertionChecks` holds the comparisons behind the built-in matchers as pure functions, one for each matcher that compares a value with an expected one. Each takes the value and the matcher's arguments and returns `{ pass, message(negated), actual, expected }`, the verdict a [`defineMatcher` check returns](../../how-to/assertions/domain-matchers.md). The built-in matchers are built on the same functions, so a check fails with the same message.
+
+```ts
+import { assertionChecks } from "@autometa/assertions";
+
+const verdict = assertionChecks.toEqual({ drink: "Latte" }, { drink: "Mocha" });
+verdict.pass;            // false
+verdict.message(false);  // the sentence, Expected:, Received: and the diff
+```
+
+| Kind | Checks |
+| --- | --- |
+| Equality and objects | `toBe`, `toEqual`, `toStrictEqual`, `toMatchObject`, `toBeObjectContaining`, `toHaveProperty` |
+| Collections | `toContain`, `toContainEqual`, `toBeArrayContaining`, `toBeIterableContaining`, `toHaveLength`, `toContainExactly`, `toContainInOrder` |
+| Tables | `toMatchTable`, `toMatchTableInAnyOrder`, `toContainTableRows` (a third argument, `{ label }`, names the rows) |
+| Strings | `toMatch`, `toStartWith`, `toEndWith`, `toEqualIgnoringCase`, `toEqualIgnoringWhitespace`, `toMatchLines` |
+| Numbers | `toBeGreaterThan`, `toBeGreaterThanOrEqual`, `toBeLessThan`, `toBeLessThanOrEqual`, `toBeCloseTo` |
+| Dates | `toBeWithin`, `toBeBefore`, `toBeAfter`, `toBeBetween`, `toBeSameDay` |
+
+The matchers that test one value with nothing to compare it with (`toBeDefined`, `toBeTruthy`, `toBeSorted`, `toBeUUID` and their like), the type checks (`toBeTypeOf`, `toBeInstanceOf`), those that run a callback (`toSatisfyAll`, `toSatisfyAny`) and `toThrow` have no check.
+
+A call that cannot be judged (a subject that is not an array for `toMatchTable`, a date that is not a date) throws the matcher's `EnsureError` instead of returning a verdict, so it fails with and without `.not`.
+
 ## Negation
 
 All standard assertions can be negated using the `.not` property.

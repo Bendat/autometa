@@ -29,6 +29,19 @@ Then("the bill is sensible", ({ state, ensure, is }) => {
 
 The [assertions reference](../../reference/api/assertions.md) lists every built-in matcher; what is on this page is what a node adds.
 
+## A matcher or a facet?
+
+Both are declared on a node, under `assertions`: `matchers` takes what `defineMatcher` makes, and `facets` what `defineFacet` makes.
+
+| | Matcher (`defineMatcher`) | Facet (`defineFacet`) |
+| --- | --- | --- |
+| Use it for | one verdict about one value: "this order is paid for" | a family of checks under a name, or a check that reads what it needs from the world: `ensure.till.isClosed(...)` |
+| Called as | `ensure(value).<name>(...)`, and `is.<name>(...)` inside `toEqual` | `ensure.<facet>.<method>(...)` |
+| `.not` | the engine negates the verdict | the facet's own `ensure` is already negated under `ensure.not.<facet>` |
+| Narrows the subject's type | yes, when it declares what it proves ([`Narrowing`](../../reference/api/suite-tree-api.md#narrowing-what-a-matcher-proves)) | **no**: a chain made by the facet's `ensure` proves nothing about its subject |
+
+Start with a matcher. To build one out of the built-in comparisons, see [Compose a domain matcher](./domain-matchers.md).
+
 ## Write a matcher
 
 A matcher is a function that says whether a value passes. The first parameter is the value under test, and the rest are the arguments the call passes. It returns `{ pass: boolean }`, or a promise of it:
@@ -169,6 +182,7 @@ Received: 'cappuccino'
 
 - `message` is a string, or a function of whether the check was negated (`ensure(x).not.<matcher>()`). The function form is for a message that says something different when the matcher was meant to fail. `message` is only read when the check fails.
 - It replaces the generic `Expected value to pass ...` line. The received value and the matcher's name stay.
+- To compare values, do not write the message yourself: return a built-in's verdict from [`assertionChecks`](./domain-matchers.md), with its diff.
 - An asynchronous `check` can return one too.
 - As a value inside `toEqual` or `toMatchObject`, a matcher that fails keeps the diff and shows its message beside it:
 
