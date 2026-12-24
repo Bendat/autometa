@@ -9,7 +9,15 @@ export interface AssertionRow {
   passed: boolean;
   source?: string;
   expected?: string;
-  compared?: { actual?: string; truncated?: boolean; columns?: string[]; rows?: number };
+  compared?: {
+    actual?: string;
+    truncated?: boolean;
+    columns?: string[];
+    /** How many rows a table check expected. */
+    rows?: number;
+    /** The compared cells of a table check, a row each, under `columns`. */
+    cells?: string[][];
+  };
   attempts?: number;
   lastFailure?: string;
   folded?: {
@@ -19,7 +27,10 @@ export interface AssertionRow {
     failures?: { index: number; matcher: string; label?: string; message: string }[];
   };
   failure?: { message: string; expected?: unknown; actual?: unknown };
+  /** The record holds no value. */
   withheld?: boolean;
+  /** A mask hid something in a value the record holds. */
+  masked?: boolean;
   omitted?: { passed: number; failed?: number };
 }
 
@@ -147,20 +158,9 @@ export function sentenceOf(row: AssertionRow): string {
     .concat(tableText(row), got === undefined ? "" : ` (got ${got})`);
 }
 
-/** A mask as `@autometa/http` writes it in a value's place: `‹masked›`, or the name of a declared secret. */
-const MASK = /‹[^‹›]*›/u;
-
-/**
- * What a row says of values it keeps back. A withheld record either shows a mask where a value was, or holds no value
- * at all.
- */
-export function keptBack(row: AssertionRow): "values masked" | "values withheld" | undefined {
-  if (!row.withheld) {
-    return undefined;
-  }
-  const held = [row.expected, row.compared?.actual, row.failure?.expected, row.failure?.actual];
-  return MASK.test(JSON.stringify(held)) ? "values masked" : "values withheld";
-}
+/** What a row says of values it keeps back: all of them, or the ones a mask hid. */
+export const keptBack = (row: AssertionRow): "values masked" | "values withheld" | undefined =>
+  row.withheld ? "values withheld" : row.masked ? "values masked" : undefined;
 
 /** How many assertions the rows stand for. */
 export const countOf = (rows: readonly AssertionRow[]): number =>

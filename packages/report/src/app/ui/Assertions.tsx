@@ -3,6 +3,7 @@ import { countOf, keptBack, sentenceOf, type AssertionRow } from "../assertions.
 import { redactLabel } from "../../model/redact.js";
 import { drawsDiff, isSaid, rowMessage } from "../failure-text.js";
 import { DiffView } from "./Attachments.js";
+import { GherkinTable } from "./bits.js";
 import { Icon } from "./icons.js";
 
 const Extra = ({ title, open, children }: { title: string; open?: boolean; children: preact.ComponentChildren }) => (
@@ -16,6 +17,8 @@ export function AssertionLine({ row, said }: { row: AssertionRow; said?: string 
   const failure = row.failure;
   const failures = row.folded?.failures ?? [];
   const diff = drawsDiff(row);
+  const { columns, cells, truncated, actual } = row.compared ?? {};
+  const table = columns && cells ? [columns, ...cells].map((line) => line.map(redactLabel)) : undefined;
   // Beside a diff, the message is left out when the step's own error already says it.
   const message = row.failure ? rowMessage(row) : "";
   const repeated = diff && isSaid(message, said);
@@ -51,9 +54,9 @@ export function AssertionLine({ row, said }: { row: AssertionRow; said?: string 
             {diff && <DiffView expected={failure.expected} actual={failure.actual} />}
           </Extra>
         )}
-        {row.compared?.actual !== undefined && (
-          <Extra title={row.compared.truncated ? "compared (cut at 2 KB)" : "compared"}>
-            <pre class="mono plain">{redactLabel(row.compared.actual)}</pre>
+        {(table || actual !== undefined) && (
+          <Extra title={truncated ? "compared (cut at 2 KB)" : "compared"}>
+            {table ? <GherkinTable rows={table} /> : <pre class="mono plain">{redactLabel(actual as string)}</pre>}
           </Extra>
         )}
         {row.lastFailure && (

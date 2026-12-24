@@ -321,8 +321,9 @@ describe("a scenario's steps", () => {
 
   it.each([
     [{ withheld: true }, "values withheld"],
-    [{ withheld: true, failure: { message: "m", expected: "a1", actual: "Bearer ‹masked›" } }, "values masked"],
-    [{ withheld: true, expected: "'‹BARISTA_TOKEN›'" }, "values masked"],
+    [{ masked: true, expected: "'‹masked›'" }, "values masked"],
+    [{ masked: true, failure: { message: "m", expected: "a1", actual: "Bearer ‹BARISTA_TOKEN›" } }, "values masked"],
+    // Only the record's own field says a value was masked: text that looks like a mask does not.
     [{ expected: "'‹masked›'" }, undefined],
     [{}, undefined],
   ])("says about a row %o: %s", async (extra, note) => {
@@ -367,6 +368,41 @@ describe("a scenario's steps", () => {
     ]);
     expect(step.textContent).not.toContain("x.cucumber");
     expect(step.textContent).toContain("till.txt");
+  });
+
+  const folded = (document: ReportDocument): Element | undefined =>
+    [...document.querySelectorAll(".as details.as-more")].find((each) => each.textContent?.startsWith("compared"));
+  const cellsOf = (within: Element | undefined): (string | null)[][] =>
+    [...(within?.querySelectorAll("table.gt tr") ?? [])].map((tr) => [...tr.querySelectorAll("th, td")].map((cell) => cell.textContent));
+
+  it("draws a table's compared cells as a table, folded, with what looks like a secret masked", async () => {
+    const compared = {
+      columns: ["drink", "key"],
+      rows: 2,
+      cells: [
+        ["tea", "sk_live_abc123XYZ"],
+        ["latte", "‹masked›"],
+      ],
+    };
+    const record = row({ matcher: "toMatchTable", label: "lines", compared, masked: true });
+    const document = await open(failingWith(withRecords([{ position: FAILED, records: [record] }]), "m", ours));
+
+    expect(texts(document)[0]).toBe("lines matches the table (2 rows: drink, key)");
+    expect(folded(document)?.hasAttribute("open")).toBe(false);
+    expect(cellsOf(folded(document))).toEqual([
+      ["drink", "key"],
+      ["tea", "•••• redacted"],
+      ["latte", "‹masked›"],
+    ]);
+    expect(folded(document)?.querySelectorAll("th")).toHaveLength(2);
+  });
+
+  it("says only the rows and columns of a table record without cells", async () => {
+    const record = row({ matcher: "toMatchTable", label: "lines", compared: { columns: ["drink"], rows: 3 } });
+    const document = await open(failingWith(withRecords([{ position: FAILED, records: [record] }]), "m", ours));
+
+    expect(texts(document)[0]).toBe("lines matches the table (3 rows: drink)");
+    expect(folded(document)).toBeUndefined();
   });
 
   const FRAMES = [

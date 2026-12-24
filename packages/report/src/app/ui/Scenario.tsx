@@ -23,7 +23,14 @@ import {
 import { summarizeNode } from "../../model/summary.js";
 import { stepMessage } from "../failure-text.js";
 import { Attachments, assertionRows } from "./Attachments.js";
-import { Disclosure, StatusBadge, StepText, toneOf, allHeld } from "./bits.js";
+import {
+  Disclosure,
+  GherkinTable,
+  StatusBadge,
+  StepText,
+  toneOf,
+  allHeld,
+} from "./bits.js";
 import { HistoryLine } from "./History.js";
 import { Icon, StatusMark } from "./icons.js";
 import { Marks } from "./Marks.js";
@@ -94,28 +101,6 @@ function CopyButton({ text, label }: { text: string; label: string }) {
       <Icon name="copy" size={14} />
       {done ? "Copied" : label}
     </button>
-  );
-}
-
-function GherkinTable({ rows }: { rows: string[][] }) {
-  return (
-    <table class="gt">
-      <tbody>
-        {rows.map((cells, at) => (
-          <tr key={at}>
-            {cells.map((cell, column) =>
-              at === 0 ? (
-                <th key={column} scope="col">
-                  {cell}
-                </th>
-              ) : (
-                <td key={column}>{cell}</td>
-              )
-            )}
-          </tr>
-        ))}
-      </tbody>
-    </table>
   );
 }
 
