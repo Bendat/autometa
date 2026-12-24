@@ -18,7 +18,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { DiagnosticError } from "@autometa/errors";
 import { registerTestListener } from "@autometa/events";
 import { installRequestGuard } from "@autometa/http/internal";
-import { Dispatcher, getGlobalDispatcher, setGlobalDispatcher } from "undici";
+// undici ships CommonJS only: a default import, destructured, is what every ES module loader can read.
+import undici, { type Dispatcher } from "undici";
 
 /** A request went to an origin `perf.targets` does not list. Exit code 2: the config, not the target, is what to change. */
 export const AM3601 = "AM3601";
@@ -83,7 +84,7 @@ export interface TargetGuard {
  * its methods with the proxy as `this`, which a dispatcher with `#private` fields (`RetryAgent`) refuses. What the
  * dispatcher it extends does through `this.dispatch`, `request` and `stream` among it, is checked as `fetch` is.
  */
-class GuardedDispatcher extends Dispatcher {
+class GuardedDispatcher extends undici.Dispatcher {
   constructor(
     readonly guarded: Dispatcher,
     private readonly check: (options: Dispatcher.DispatchOptions) => void
@@ -127,12 +128,12 @@ function dispatcherGuard(check: (options: Dispatcher.DispatchOptions) => void) {
      * the last call is guarded too.
      */
     install: (): void => {
-      const current = getGlobalDispatcher();
-      if (!own.has(current)) setGlobalDispatcher(guard(current));
+      const current = undici.getGlobalDispatcher();
+      if (!own.has(current)) undici.setGlobalDispatcher(guard(current));
     },
     uninstall: (): void => {
-      const current = getGlobalDispatcher();
-      if (own.has(current)) setGlobalDispatcher((current as GuardedDispatcher).guarded);
+      const current = undici.getGlobalDispatcher();
+      if (own.has(current)) undici.setGlobalDispatcher((current as GuardedDispatcher).guarded);
     },
   };
 }
@@ -229,7 +230,7 @@ export function installTargetGuard(options: TargetGuardOptions): TargetGuard {
     // that cannot be read back (a private field), so a `Request` is always given one: the call's, or the global one.
     const own = (init as { dispatcher?: Dispatcher } | undefined)?.dispatcher;
     const target = input instanceof Request ? input : address;
-    const chosen = own ?? (input instanceof Request ? getGlobalDispatcher() : undefined);
+    const chosen = own ?? (input instanceof Request ? undici.getGlobalDispatcher() : undefined);
     const sent = chosen === undefined ? init : withDispatcher(init, dispatchers.guard(chosen));
     return started.run(url as URL, () => original(target, sent)).catch((error: unknown) => {
       // `fetch` wraps what a dispatcher throws in "fetch failed": the refusal is what the caller should see.

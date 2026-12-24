@@ -10,7 +10,8 @@ import { releaseConsoleCapture } from "@autometa/executor/internal";
 import { installDefaultTransport } from "@autometa/http/internal";
 import { createUndiciTransport } from "@autometa/http/undici";
 import { resolveProjectCacheDir, resolveProjectRoot } from "@autometa/project";
-import { Agent } from "undici";
+// undici ships CommonJS only: a default import, destructured, is what every ES module loader can read.
+import undici from "undici";
 
 import { registerEnvironmentSecrets } from "@autometa/env";
 import { loadExecutorConfig } from "../loaders/config";
@@ -113,7 +114,7 @@ export function runLoadWorker(channel: LoadWorkerChannel): void {
     const mix = mixOf(init, init.mix, found);
     const loadGroups = init.loadGroups?.map((group) => ({ ...group, mix: mixOf(init, group.mix, found) }));
 
-    const agent = (perf.transport ?? "undici") === "undici" ? new Agent() : undefined;
+    const agent = (perf.transport ?? "undici") === "undici" ? new undici.Agent() : undefined;
     const restoreTransport = agent ? installDefaultTransport(() => createUndiciTransport({ dispatcher: agent })) : () => undefined;
     const guard = installTargetGuard({
       targets: perf.targets,

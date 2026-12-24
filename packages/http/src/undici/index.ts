@@ -11,7 +11,8 @@ import { Readable } from "node:stream";
 import { ReadableStream } from "node:stream/web";
 import { STATUS_CODES } from "node:http";
 
-import { Agent, type Dispatcher } from "undici";
+// undici ships CommonJS only: a default import, destructured, is what every ES module loader can read.
+import undici, { type Dispatcher } from "undici";
 
 import { createFetchTransport, type FetchLike, type FetchRequestOptions, type FetchResponseLike } from "../fetch-transport";
 import type { HTTPTransport } from "../transport";
@@ -60,7 +61,7 @@ export function undiciFetch(dispatcher: Dispatcher): FetchLike {
 /** The transport, on an `Agent` that keeps a pool of connections to each origin. */
 export function createUndiciTransport(options: UndiciTransportOptions = {}): UndiciTransport {
   const owned = options.dispatcher === undefined;
-  const dispatcher = options.dispatcher ?? new Agent(options.connections !== undefined ? { connections: options.connections } : {});
+  const dispatcher = options.dispatcher ?? new undici.Agent(options.connections !== undefined ? { connections: options.connections } : {});
   const transport = createFetchTransport(undiciFetch(dispatcher));
   return {
     send: (request, sendOptions) => transport.send(request, sendOptions),

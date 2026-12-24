@@ -18,7 +18,8 @@ import { NOT_A_DURATION_CODE, notADuration, parsePerfDuration } from "@autometa/
 import { releaseConsoleCapture } from "@autometa/executor/internal";
 import { installDefaultTransport } from "@autometa/http/internal";
 import { createUndiciTransport } from "@autometa/http/undici";
-import { Agent } from "undici";
+// undici ships CommonJS only: a default import, destructured, is what every ES module loader can read.
+import undici from "undici";
 import { resolveProjectCacheDir, resolveProjectRoot, toRelative } from "@autometa/project";
 import { Command, InvalidArgumentError } from "commander";
 
@@ -299,7 +300,7 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
   // D-210, D-213: clients created without a transport send with undici for the load, unless perf.transport says fetch.
   // Restored, and the agent closed, however the load ends.
   // The agent is perf's own (it depends on undici directly, so the default never rests on what happens to resolve).
-  const agent = transportName === "undici" ? new Agent() : undefined;
+  const agent = transportName === "undici" ? new undici.Agent() : undefined;
   const restoreTransport = agent ? installDefaultTransport(() => createUndiciTransport({ dispatcher: agent })) : () => undefined;
   const guard = installTargetGuard({
     targets: perf.targets,
