@@ -219,7 +219,7 @@ export function commandsOn(line: string): { name: string; args: string[] }[] {
   const calls: { name: string; args: string[] }[] = [];
   for (const part of line.replace(/(^|\s)#.*$/u, "").split(/&&|\|\||;|\s\|\s|\$\(|`/u)) {
     const match =
-      /^\s*(?:\$\s+|>\s+)?(?:-\s+)?(?:run:\s*)?(?:[A-Z_][A-Z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*(?:(?:corepack\s+)?(?:pnpm|yarn)(?:\s+--filter\s+\S+)?(?:\s+exec)?\s+)?(autometa|autometa-report)(?=\s|$)(.*)$/u.exec(
+      /^\s*(?:\$\s+|>\s+)?(?:-\s+)?(?:run:\s*)?(?:[A-Z_][A-Z0-9_]*=(?:"[^"]*"|'[^']*'|[^\s"']\S*)?\s+)*(?:(?:corepack\s+)?(?:pnpm|yarn)(?:\s+--filter\s+\S+)?(?:\s+exec)?\s+)?(autometa|autometa-report)(?=\s|$)(.*)$/u.exec(
         part
       );
     if (!match?.[1]) continue;

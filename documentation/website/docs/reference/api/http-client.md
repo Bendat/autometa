@@ -732,8 +732,8 @@ Feature: Export a sales report
 ```
 
 ```ts title="src/suite.ts"
-import { defineSuite, ensure, slot } from "@autometa/autometa";
-import { HTTP, HTTPPollTimeoutError } from "@autometa/autometa";
+import { defineEnv, defineSuite, e, ensure, httpClient, slot } from "@autometa/autometa";
+import { HTTPPollTimeoutError } from "@autometa/autometa";
 
 type JobStatus = "queued" | "running" | "completed" | "failed";
 
@@ -745,21 +745,25 @@ interface ExportJob {
 }
 
 // The job is kept in a state slot, so the steps of one scenario share it.
-export const root = defineSuite({ state: { exportJob: slot<ExportJob>() } });
+export const root = defineSuite({
+  env: defineEnv({ REPORTS_API_URL: e.url().default("http://localhost:4000") }),
+  state: { exportJob: slot<ExportJob>() },
+  fixtures() {
+    return { http: httpClient(({ env }) => ({ baseUrl: env.REPORTS_API_URL })) };
+  },
+});
 export const { Then, When } = root;
 
 const TERMINAL: ReadonlySet<JobStatus> = new Set(["completed", "failed"]);
 
-const api = HTTP.create().url(process.env.REPORTS_API_URL ?? "http://localhost:4000");
-
-When("I request a sales report export", async ({ state }) => {
-  const response = await api.route("reports", "exports").data({ report: "sales" }).returns<ExportJob>().post();
+When("I request a sales report export", async ({ state, http }) => {
+  const response = await http.route("reports", "exports").data({ report: "sales" }).returns<ExportJob>().post();
   ensure(response.status).toBe(202);
   state.exportJob = response.data;
 });
 
-Then("the export eventually completes", async ({ state }) => {
-  const job = await api
+Then("the export eventually completes", async ({ state, http }) => {
+  const job = await http
     .route("reports", "exports", state.exportJob.id)
     // Each status check is a normal request: a brief 503 is retried inside the
     // same poll attempt, with 100ms, 200ms, 400ms between retries.
@@ -934,19 +938,26 @@ In a suite tree, pass `plugins: [...]` to `httpClient(...)` rather than calling 
 The ledger records each HTTP call a client makes as one small record on the step that made it. Reports and coverage tools read these records from the run's [Cucumber Messages stream](../technical/messages.md#autometa-media-types); a step can read them too. Add the plugin to a client:
 
 ```ts title="src/suite.ts"
-import { defineSuite, slot } from "@autometa/autometa";
+import { defineEnv, defineSuite, e, slot } from "@autometa/autometa";
 import { HTTP, ledgerPlugin } from "@autometa/autometa";
 
-export const root = defineSuite({ state: { price: slot<{ price: number }>() } });
+export const root = defineSuite({
+  env: defineEnv({
+    MENU_URL: e.url().default("http://localhost:4000"),
+    MENU_TOKEN: e.string().secret(),
+  }),
+  state: { price: slot<{ price: number }>() },
+  fixtures() {
+    return { menu: ({ env }) => HTTP.create({ plugins: [ledgerPlugin()] }).url(env.MENU_URL) };
+  },
+});
 export const { When } = root;
 
-const menu = HTTP.create({ plugins: [ledgerPlugin()] }).url(process.env.MENU_URL ?? "http://localhost:4000");
-
-When("I ask the menu service for the espresso price", async ({ state }) => {
-  const reply = await menu
+When("I ask the menu service for the espresso price", async ({ state, app, env }) => {
+  const reply = await app.menu
     .route("v1", "menu", "espresso")
     .param("size", "small")
-    .header("Authorization", `Bearer ${process.env.MENU_TOKEN}`)
+    .header("Authorization", `Bearer ${env.MENU_TOKEN}`)
     .returns<{ price: number }>().get();
   state.price = reply.data;
 });
@@ -997,12 +1008,13 @@ Run it with `autometa run --standalone --format messages:reports/run.ndjson` and
 **Attaching an OpenAPI spec.** Give the client its spec and the ledger names the operation each call belongs to. [`autometa coverage openapi`](../../how-to/http-and-apis/openapi-coverage.md) counts these records (coverage is computed from the run, never from your step code). The spec is the one the config already names in `openapi.specs`, so the client takes it by that name:
 
 ```ts title="src/suite.ts"
-import { defineSuite, httpClient, slot } from "@autometa/autometa";
+import { defineEnv, defineSuite, e, httpClient, slot } from "@autometa/autometa";
 
 export const root = defineSuite({
+  env: defineEnv({ CAFE_URL: e.url().default("http://localhost:4000") }),
   state: { order: slot<{ id: number }>() },
   fixtures() {
-    return { http: httpClient({ baseUrl: process.env.CAFE_URL ?? "http://localhost:4000", spec: "cafe" }) };
+    return { http: httpClient(({ env }) => ({ baseUrl: env.CAFE_URL, spec: "cafe" })) };
   },
 });
 export const { When } = root;

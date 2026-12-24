@@ -40,6 +40,12 @@ const EXEMPT: readonly Exemption[] = [
     match: "--shard",
     reason: "the page says there is no `autometa run --shard`",
   },
+  {
+    page: "how-to/checking/preflight",
+    rule: "env",
+    match: "AM1102",
+    reason: "the page shows what the preflight says of a step file that throws, or does more than register steps",
+  },
 ];
 
 function* files(dir: string): Generator<string> {
