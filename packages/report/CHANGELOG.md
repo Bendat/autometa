@@ -1,5 +1,15 @@
 # @autometa/report
 
+## 1.0.0-rc.1
+
+### Patch Changes
+
+- a1be6d843: The Features tab's tag and group or module filters are now searchable lists. Each module is listed under its
+  own group, by title, instead of every module appearing under the last group, and every tag is offered
+  rather than the first forty.
+- 72a00d134: The Coverage tab's status legend now has a "Statuses" title, and each line reads alone: "7 seen", "8 not seen",
+  "2 not in the spec".
+
 ## 1.0.0-rc.0
 
 ### Major Changes

@@ -1,5 +1,14 @@
 # @autometa/cli
 
+## 1.0.0-rc.10
+
+### Patch Changes
+
+- Updated dependencies [fac10ff17]
+- Updated dependencies [de7f60efe]
+  - @autometa/http@2.0.0-rc.8
+  - @autometa/suite-tree@1.0.0-rc.1
+
 ## 1.0.0-rc.9
 
 ### Major Changes

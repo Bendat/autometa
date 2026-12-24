@@ -1,5 +1,14 @@
 # @autometa/assertions
 
+## 1.0.0-rc.8
+
+### Minor Changes
+
+- 84298e057: `assertionChecks`: the built-in matchers that compare values, as pure functions that return the verdict
+  a `defineMatcher` check returns (`pass`, `message(negated)`, `actual`, `expected`). A domain matcher can
+  `return assertionChecks.toMatchTable(actual, rows)` and fail with the built-in's message and diff. The
+  built-in matchers run on the same functions, with unchanged output.
+
 ## 1.0.0-rc.7
 
 ### Major Changes
