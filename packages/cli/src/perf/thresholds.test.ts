@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { LatencyHistogram } from "./histogram";
 import type { LoadOutcome } from "./run-load";
-import { AM3606, abortsOnFail, checkThresholdNames, createAbortWatch, evaluateThresholds, thresholdLines } from "./thresholds";
+import { AM3606, stopsOnFail, checkThresholdNames, createStopCheck, evaluateThresholds, thresholdLines } from "./thresholds";
 
 const histogram = (...values: number[]) => {
   const h = new LatencyHistogram();
@@ -103,7 +103,7 @@ describe("a load's thresholds", () => {
   });
 });
 
-describe("abortOnFail (D-207)", () => {
+describe("stopOnFail (D-207)", () => {
   /** The figures at `wallMs` with `errors` failed iterations of 100. */
   const at = (wallMs: number, errors: number): typeof outcome => ({
     ...outcome,
@@ -111,10 +111,10 @@ describe("abortOnFail (D-207)", () => {
     iterations: 100,
     figures: { ...outcome.figures, scenarios: [{ scenario: ORDER, latency: histogram(...Array.from({ length: 100 }, () => 10)), service: histogram(1), errors, late: 0 }] },
   });
-  const thresholds = { run: { errorRate: { below: "5%", abortOnFail: { delay: "2s", hold: "3s" } } } };
+  const thresholds = { run: { errorRate: { below: "5%", stopOnFail: { delay: "2s", hold: "3s" } } } };
   /** Checks once a second from 1 s, the error count each second as given; the second it stopped at, if it did. */
   const stopsAt = (errors: readonly number[]): number | undefined => {
-    const watch = createAbortWatch(thresholds);
+    const watch = createStopCheck(thresholds);
     for (const [index, count] of errors.entries()) {
       const stopped = watch(at((index + 1) * 1000, count));
       if (stopped) return index + 1;
@@ -137,7 +137,7 @@ describe("abortOnFail (D-207)", () => {
   });
 
   it("says which bound and how long it had been failing", () => {
-    const watch = createAbortWatch(thresholds);
+    const watch = createStopCheck(thresholds);
     let stopped: ReturnType<typeof watch>;
     for (let second = 1; second <= 6 && !stopped; second += 1) stopped = watch(at(second * 1000, 50));
     expect(stopped?.result.bound.text).toBe("< 5%");
@@ -145,13 +145,13 @@ describe("abortOnFail (D-207)", () => {
   });
 
   it("is watched for when a bound says it, as true or as { delay, hold }", () => {
-    expect(abortsOnFail(thresholds)).toBe(true);
-    expect(abortsOnFail({ steps: { "I order an {string}": { p99: { below: "1s", abortOnFail: true } } } })).toBe(true);
-    expect(abortsOnFail({ run: { errorRate: { below: "5%", abortOnFail: false }, p99: "< 1s" } })).toBe(false);
+    expect(stopsOnFail(thresholds)).toBe(true);
+    expect(stopsOnFail({ steps: { "I order an {string}": { p99: { below: "1s", stopOnFail: true } } } })).toBe(true);
+    expect(stopsOnFail({ run: { errorRate: { below: "5%", stopOnFail: false }, p99: "< 1s" } })).toBe(false);
   });
 
-  it("takes a 30 s delay and a 10 s hold for abortOnFail: true", () => {
-    const watch = createAbortWatch({ run: { errorRate: { below: "5%", abortOnFail: true } } });
+  it("takes a 30 s delay and a 10 s hold for stopOnFail: true", () => {
+    const watch = createStopCheck({ run: { errorRate: { below: "5%", stopOnFail: true } } });
     const seconds = Array.from({ length: 45 }, (_, index) => index + 1);
     expect(seconds.find((second) => watch(at(second * 1000, 50)) !== undefined)).toBe(40);
   });

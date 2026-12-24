@@ -36,7 +36,7 @@ interface DriverOptions<T, R> {
   /** Runs one iteration. It should not throw: an iteration's failure is part of its result. */
   readonly iterate: (item: T, vu: number) => Promise<R> | R;
   readonly onIteration: (iteration: CompletedIteration<T, Awaited<R>>) => void;
-  /** Once aborted, no iteration starts (a refused target, Ctrl-C); those running end as they would. */
+  /** Once the signal is cancelled, no iteration starts (a stop, a refused target, Ctrl-C); those running end as they would. */
   readonly signal?: AbortSignal;
 }
 

@@ -429,7 +429,7 @@ export function verdictOf(record: LoadSummaryRecord): Verdict {
     const at = `${duration(record.wallMs)}${planned === undefined ? "" : ` of ${duration(planned)}`}`;
     const who = by.target === "run" ? "run" : by.name;
     const what = outcome ? whatFailed(outcome) : `${who} ${by.metric} ${by.bound}`;
-    return verdict("stop", "Stopped early", `abortOnFail stopped the load at ${at}: ${what}.`);
+    return verdict("stop", "Stopped early", `stopOnFail stopped the load at ${at}: ${what}.`);
   }
   const worst = failed[0];
   // With nothing finished there is nothing to hold a bound against.

@@ -382,24 +382,24 @@ const PERF_BOUND = /^\s*(?:<=|>=|<|>|=)\s*\d+(?:\.\d+)?\s*(?:ms|s|m|h|%)?\s*$/;
 const PERF_FIGURE = /^\s*\d+(?:\.\d+)?\s*(?:ms|s|m|h|%)?\s*$/;
 
 /** A time of the stop rule (D-207): a number of ms above 0, or a figure in ms, s, m or h as a latency bound reads it. */
-const perfAbortTime = (name: "delay" | "hold") =>
+const perfStopTime = (name: "delay" | "hold") =>
   z.union([z.number(), z.string()]).superRefine((value, ctx) => {
     const text = String(value);
     const match = /^\s*(\d+(?:\.\d+)?)\s*(ms|s|m|h)?\s*$/.exec(text);
     if (!match) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: `abortOnFail.${name} is a time: write it in ms, s, m or h (a bare number is ms), not "${text}"`,
+        message: `stopOnFail.${name} is a time: write it in ms, s, m or h (a bare number is ms), not "${text}"`,
       });
     } else if (Number(match[1]) <= 0) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: `abortOnFail.${name} is a time above 0, not "${text}"` });
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: `stopOnFail.${name} is a time above 0, not "${text}"` });
     }
   });
 
-/** When `abortOnFail` may stop a load, and how long a bound must keep failing first (D-207). */
-export const PerfAbortSchema = z.object({
-  delay: perfAbortTime("delay").optional(),
-  hold: perfAbortTime("hold").optional(),
+/** When `stopOnFail` may stop a load, and how long a bound must keep failing first (D-207). */
+export const PerfStopSchema = z.object({
+  delay: perfStopTime("delay").optional(),
+  hold: perfStopTime("hold").optional(),
 });
 
 export const PerfBoundSchema = z.union([
@@ -407,10 +407,10 @@ export const PerfBoundSchema = z.union([
   z
     .object({
       below: z.string().regex(PERF_FIGURE, "below takes a figure, such as '1s' or '300ms'"),
-      abortOnFail: z.union([z.boolean(), PerfAbortSchema]).optional(),
+      stopOnFail: z.union([z.boolean(), PerfStopSchema]).optional(),
     })
     // Strict: a `delay` beside `below` was the first form of the stop rule (before D-207), and would be dropped silently.
-    .strict("a bound object takes below and abortOnFail; delay belongs in abortOnFail: { delay, hold }"),
+    .strict("a bound object takes below and stopOnFail; delay belongs in stopOnFail: { delay, hold }"),
 ]);
 
 /** The metrics a threshold may bound, by what it bounds (Q-188): latency from the histogram, and the errors. */

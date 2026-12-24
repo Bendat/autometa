@@ -98,7 +98,7 @@ describe("the load driver", () => {
   });
 
   describe("stopping", () => {
-    it("a closed load starts no iteration once its signal is aborted, and lets the running ones end", async () => {
+    it("a closed load starts no iteration once its signal is cancelled, and lets the running ones end", async () => {
       const stop = new AbortController();
       const done: CompletedIteration<string>[] = [];
       await settle(
@@ -115,11 +115,11 @@ describe("the load driver", () => {
           onIteration: (iteration) => void done.push(iteration),
         })
       );
-      // Two users ran one each; the third iteration ran on and aborted; the fourth, already running, ended.
+      // Two users ran one each; the third iteration ran on and was cancelled; the fourth, already running, ended.
       expect(done).toHaveLength(4);
     });
 
-    it("an open load takes no arrival once its signal is aborted", async () => {
+    it("an open load takes no arrival once its signal is cancelled", async () => {
       const stop = new AbortController();
       const done: CompletedIteration<string>[] = [];
       const summary = await settle(

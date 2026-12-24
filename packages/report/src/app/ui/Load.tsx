@@ -268,8 +268,8 @@ function StoppedCard({ record }: { record: LoadSummaryRecord }) {
   const planned = plannedMs(record.model);
   const line = stopTimeline(record);
   return (
-    <section class="sheet ld-lead" aria-label="Stopped by abortOnFail">
-      <h2 class="ld-eyebrow t-pending">Stopped by abortOnFail</h2>
+    <section class="sheet ld-lead" aria-label="Stopped by stopOnFail">
+      <h2 class="ld-eyebrow t-pending">Stopped by stopOnFail</h2>
       <p>
         {by.target === "run" ? "Whole run" : by.name} <code>{by.metric}</code> {by.bound}
       </p>
@@ -356,7 +356,7 @@ function Thresholds({ record }: { record: LoadSummaryRecord }) {
                       <span class={outcome.target === "operation" ? "mono" : undefined}>
                         {outcome.name ?? "whole run"}
                       </span>
-                      {stoppedTheLoad(record, outcome) && <span class="ld-flag warn">abortOnFail</span>}
+                      {stoppedTheLoad(record, outcome) && <span class="ld-flag warn">stopOnFail</span>}
                     </th>
                     <td class="mono">{outcome.metric}</td>
                     <td>{outcome.bound}</td>
@@ -975,7 +975,7 @@ function Details({ record }: { record: LoadSummaryRecord }) {
   if (record.arrivals) {
     rows.push(["Arrivals", `${count(record.arrivals.arrived)} arrived · ${count(record.arrivals.dropped)} dropped`]);
   }
-  rows.push(["Stopped", record.stoppedBy ? "Yes, by abortOnFail" : record.stopped ? "Yes, early" : "No"]);
+  rows.push(["Stopped", record.stoppedBy ? "Yes, by stopOnFail" : record.stopped ? "Yes, early" : "No"]);
   if (record.generator) {
     rows.push(["Load generator", `event loop delay ${fmtMs(record.generator.loopDelayP99Ms)} (p99, worst second)`]);
   }

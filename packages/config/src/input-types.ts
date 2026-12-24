@@ -848,7 +848,7 @@ export type PerfBoundInput =
        *
        * @example
        * environments: {
-       *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, iterations: 20 }, thresholds: { operations: { createOrder: { p99: { below: "1s", abortOnFail: true } } } } } },
+       *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, iterations: 20 }, thresholds: { operations: { createOrder: { p99: { below: "1s", stopOnFail: true } } } } } },
        * }
        *
    * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
@@ -861,22 +861,22 @@ export type PerfBoundInput =
        *
        * @example
        * environments: {
-       *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, iterations: 20 }, thresholds: { run: { errorRate: { below: "5%", abortOnFail: { delay: "1m", hold: "15s" } } } } } },
+       *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, iterations: 20 }, thresholds: { run: { errorRate: { below: "5%", stopOnFail: { delay: "1m", hold: "15s" } } } } } },
        * }
        *
    * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
        */
-      abortOnFail?: boolean | PerfAbortInput | undefined;
+      stopOnFail?: boolean | PerfStopInput | undefined;
     };
 
-/** When `abortOnFail` may stop a load, and for how long a bound must keep failing first (D-207). */
-export interface PerfAbortInput {
+/** When `stopOnFail` may stop a load, and for how long a bound must keep failing first (D-207). */
+export interface PerfStopInput {
   /**
    * How long into the load before the bound is checked, in ms or with a unit. Default: `"30s"`.
    *
    * @example
    * environments: {
-   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, iterations: 20 }, thresholds: { run: { errorRate: { below: "5%", abortOnFail: { delay: "1m" } } } } } },
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, iterations: 20 }, thresholds: { run: { errorRate: { below: "5%", stopOnFail: { delay: "1m" } } } } } },
    * }
    *
    * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
@@ -888,7 +888,7 @@ export interface PerfAbortInput {
    *
    * @example
    * environments: {
-   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, iterations: 20 }, thresholds: { run: { errorRate: { below: "5%", abortOnFail: { hold: "20s" } } } } } },
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, iterations: 20 }, thresholds: { run: { errorRate: { below: "5%", stopOnFail: { hold: "20s" } } } } } },
    * }
    *
    * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
@@ -943,7 +943,7 @@ export interface PerfThresholdsInput {
    *
    * @example
    * environments: {
-   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, iterations: 20 }, thresholds: { operations: { createOrder: { p99: { below: "1s", abortOnFail: true } } } } } },
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, iterations: 20 }, thresholds: { operations: { createOrder: { p99: { below: "1s", stopOnFail: true } } } } } },
    * }
    *
    * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf

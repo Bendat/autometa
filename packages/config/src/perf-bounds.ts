@@ -17,19 +17,19 @@ export interface PerfBound {
   /** The bound as written, for messages. */
   readonly text: string;
   /** Stop the load once it has failed for a whole window. */
-  readonly abortOnFail: boolean;
-  /** How long into the load `abortOnFail` waits before it checks, in ms. */
+  readonly stopOnFail: boolean;
+  /** How long into the load `stopOnFail` waits before it checks, in ms. */
   readonly delayMs: number;
-  /** How long the bound must fail on every check before `abortOnFail` stops the load, in ms. */
+  /** How long the bound must fail on every check before `stopOnFail` stops the load, in ms. */
   readonly holdMs: number;
 }
 
 const BOUND = /^\s*(<=|>=|<|>|=)?\s*(\d+(?:\.\d+)?)\s*(ms|s|m|h|%)?\s*$/;
 const MS = { ms: 1, s: 1000, m: 60_000, h: 3_600_000 } as const;
-/** `abortOnFail`'s wait when `delay` is not set. */
-export const DEFAULT_ABORT_DELAY_MS = 30_000;
+/** `stopOnFail`'s wait when `delay` is not set. */
+export const DEFAULT_STOP_DELAY_MS = 30_000;
 /** How long a bound must keep failing when `hold` is not set (D-207). */
-export const DEFAULT_ABORT_HOLD_MS = 10_000;
+export const DEFAULT_STOP_HOLD_MS = 10_000;
 
 /** A time as a latency bound reads it: a bare number is ms. */
 const durationMs = (value: number | string): number => {
@@ -49,16 +49,16 @@ export function readPerfBound(metric: string, bound: z.output<typeof PerfBoundSc
   const value = Number(match[2]);
   const unit = match[3];
   const kind = perfMetricKind(metric);
-  const stop = typeof bound === "object" ? bound.abortOnFail : undefined;
+  const stop = typeof bound === "object" ? bound.stopOnFail : undefined;
   const figure = kind === "percentage" ? value / 100 : kind === "time" ? value * (unit !== undefined && unit !== "%" ? MS[unit as keyof typeof MS] : 1) : value;
   return {
     metric,
     comparison,
     figure,
     text: typeof bound === "string" ? text.trim() : `< ${text.trim()}`,
-    abortOnFail: stop !== undefined && stop !== false,
-    delayMs: typeof stop === "object" && stop.delay !== undefined ? durationMs(stop.delay) : DEFAULT_ABORT_DELAY_MS,
-    holdMs: typeof stop === "object" && stop.hold !== undefined ? durationMs(stop.hold) : DEFAULT_ABORT_HOLD_MS,
+    stopOnFail: stop !== undefined && stop !== false,
+    delayMs: typeof stop === "object" && stop.delay !== undefined ? durationMs(stop.delay) : DEFAULT_STOP_DELAY_MS,
+    holdMs: typeof stop === "object" && stop.hold !== undefined ? durationMs(stop.hold) : DEFAULT_STOP_HOLD_MS,
   };
 }
 

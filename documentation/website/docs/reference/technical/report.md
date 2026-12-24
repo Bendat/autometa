@@ -249,7 +249,7 @@ A load may attach its summary to a run that has no scenarios. The report's **Ove
 From the top, the tab shows:
 
 - the **verdict**: passed, failed, stopped early, or no figures. A passing load with something to look at says `All 4 thresholds held · 1 scenario flagged`, and the count lists those scenarios;
-- the **failed threshold** furthest past its bound, with `and N more failed` to put another in its place. A load that `abortOnFail` stopped also says which bound stopped it, and after how long failing;
+- the **failed threshold** furthest past its bound, with `and N more failed` to put another in its place. A load that `stopOnFail` stopped also says which bound stopped it, and after how long failing;
 - **Thresholds**, **Scenarios**, **Errors** and **Run details**, each closed until you open it. With more than 12 scenarios, the list is open, shows the flagged ones first and has a search.
 
 A **flag** is a fact you can check against the figures: a failed threshold, errors, late starts, or a step with half or more of its time outside requests.

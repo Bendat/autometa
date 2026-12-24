@@ -52,7 +52,7 @@ export type LoadMainMessage =
   /** Every worker is ready: start the share now. */
   | { readonly type: "start" }
   /** Start no more iterations: a stop, a refused target, Ctrl-C. */
-  | { readonly type: "abort" };
+  | { readonly type: "stop" };
 
 export type LoadWorkerMessage =
   | { readonly type: "ready"; readonly version: number }

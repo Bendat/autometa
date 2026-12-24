@@ -4,7 +4,7 @@ import { keepsWithin, readPerfBound } from "../perf-bounds";
 
 describe("a perf bound, read", () => {
   it("gives a time in ms, a percentage as a fraction, a count and a rate as numbers", () => {
-    expect(readPerfBound("p95", "< 300ms")).toMatchObject({ comparison: "<", figure: 300, text: "< 300ms", abortOnFail: false });
+    expect(readPerfBound("p95", "< 300ms")).toMatchObject({ comparison: "<", figure: 300, text: "< 300ms", stopOnFail: false });
     expect(readPerfBound("p99", "<= 1.5s").figure).toBe(1500);
     expect(readPerfBound("max", "< 250").figure).toBe(250);
     expect(readPerfBound("errorRate", "< 1%").figure).toBeCloseTo(0.01);
@@ -13,21 +13,21 @@ describe("a perf bound, read", () => {
   });
 
   it("reads below as < with its stop rule: a 30s delay and a 10s hold by default (D-207)", () => {
-    expect(readPerfBound("errorRate", { below: "5%", abortOnFail: true })).toMatchObject({
+    expect(readPerfBound("errorRate", { below: "5%", stopOnFail: true })).toMatchObject({
       comparison: "<",
       figure: 0.05,
       text: "< 5%",
-      abortOnFail: true,
+      stopOnFail: true,
       delayMs: 30_000,
       holdMs: 10_000,
     });
-    expect(readPerfBound("p99", { below: "1s", abortOnFail: { delay: "1m", hold: "5s" } })).toMatchObject({
-      abortOnFail: true,
+    expect(readPerfBound("p99", { below: "1s", stopOnFail: { delay: "1m", hold: "5s" } })).toMatchObject({
+      stopOnFail: true,
       delayMs: 60_000,
       holdMs: 5000,
     });
-    expect(readPerfBound("p99", { below: "1s", abortOnFail: { hold: 2500 } })).toMatchObject({ delayMs: 30_000, holdMs: 2500 });
-    expect(readPerfBound("p99", { below: "1s", abortOnFail: false })).toMatchObject({ abortOnFail: false });
+    expect(readPerfBound("p99", { below: "1s", stopOnFail: { hold: 2500 } })).toMatchObject({ delayMs: 30_000, holdMs: 2500 });
+    expect(readPerfBound("p99", { below: "1s", stopOnFail: false })).toMatchObject({ stopOnFail: false });
   });
 
   it("compares a measured figure with it", () => {

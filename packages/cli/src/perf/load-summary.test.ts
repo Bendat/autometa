@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { HISTOGRAM_SCALE, LatencyHistogram } from "./histogram";
 import { loadSummaryOf } from "./load-summary";
 import type { LoadOutcome } from "./run-load";
-import { createAbortWatch, evaluateThresholds } from "./thresholds";
+import { createStopCheck, evaluateThresholds } from "./thresholds";
 
 const histogram = (...values: number[]) => {
   const recorded = new LatencyHistogram();
@@ -36,8 +36,8 @@ const outcome: Extract<LoadOutcome, { kind: "ran" }> = {
 };
 
 describe("the load-summary record", () => {
-  const thresholds = { run: { errorRate: { below: "5%", abortOnFail: { delay: "1s", hold: "1s" } }, p99: "< 1s" } };
-  const watch = createAbortWatch(thresholds);
+  const thresholds = { run: { errorRate: { below: "5%", stopOnFail: { delay: "1s", hold: "1s" } }, p99: "< 1s" } };
+  const watch = createStopCheck(thresholds);
   watch({ ...outcome, wallMs: 1000 });
   const stoppedBy = watch({ ...outcome, wallMs: 2000 });
   const record = loadSummaryOf({

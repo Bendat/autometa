@@ -2,7 +2,7 @@ import type { LoadSummaryModel, LoadSummaryRecord, LoadThresholdOutcome } from "
 
 import { HISTOGRAM_SCALE } from "./histogram";
 import type { LoadModel, LoadOutcome } from "./run-load";
-import type { AbortingThreshold, ThresholdResult } from "./thresholds";
+import type { StoppingThreshold, ThresholdResult } from "./thresholds";
 
 /** What a load's summary record is made from, beside what it measured. */
 export interface LoadSummaryInput {
@@ -14,7 +14,7 @@ export interface LoadSummaryInput {
   /** Each scenario's weight in the mix, by its full name. */
   readonly weights: ReadonlyMap<string, number>;
   readonly thresholds: readonly ThresholdResult[];
-  readonly stoppedBy?: AbortingThreshold;
+  readonly stoppedBy?: StoppingThreshold;
 }
 
 const modelOf = (model: LoadModel): LoadSummaryModel =>

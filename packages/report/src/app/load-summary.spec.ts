@@ -180,7 +180,7 @@ describe("the Load panel's words and charts", () => {
       verdictOf(cafeLoad({ stoppedBy: { ...bound, failingMs: 30_000 } }))
         .headline
     ).toBe(
-      "abortOnFail stopped the load at 1m: step “the order is ready within {int} minutes” p95 1.55 s against < 1s."
+      "stopOnFail stopped the load at 1m: step “the order is ready within {int} minutes” p95 1.55 s against < 1s."
     );
     expect(verdictOf(cafeLoad({ iterations: 0, thresholds: [] })).tone).toBe(
       "neutral"

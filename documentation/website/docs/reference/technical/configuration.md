@@ -534,7 +534,7 @@ export default defineConfig({
         thresholds: {
           run: { errorRate: "< 1%", dropped: "= 0" },
           steps: { "I place an order for {string}": { p95: "< 300ms" } },
-          operations: { createOrder: { p99: { below: "1s", abortOnFail: true } } },
+          operations: { createOrder: { p99: { below: "1s", stopOnFail: true } } },
         },
       },
     },
@@ -589,9 +589,9 @@ is crossed:
 | Key | Meaning |
 | --- | --- |
 | `perf.thresholds.run.<metric>.below` | **Required** in this form. The figure the metric must stay below: `"1s"`, `"5%"`. The same key is written under every target: `perf.thresholds.scenarios.<scenario>.<metric>.below`, `perf.thresholds.steps.<expression>.<metric>.below`, `perf.thresholds.operations.<operation>.<metric>.below`. |
-| `perf.thresholds.run.<metric>.abortOnFail` | Stop the load when the bound keeps failing. It is checked once a second on the figures so far, the ones the verdict at the end uses, once `delay` has passed, and it stops the load (exit code 8) only when the bound has failed on every check for `hold`: one slow second does not stop it, and a check it passes starts the count again. `true` takes a 30s delay and a 10s hold; `{ delay, hold }` sets them. Default `false`. Also `perf.thresholds.scenarios.<scenario>.<metric>.abortOnFail`, `perf.thresholds.steps.<expression>.<metric>.abortOnFail`, `perf.thresholds.operations.<operation>.<metric>.abortOnFail`. |
-| `perf.thresholds.run.<metric>.abortOnFail.delay` | How long into the load before the bound is checked: ms, or a figure with `ms`, `s`, `m` or `h`. Default `"30s"`. Also under every target: `perf.thresholds.scenarios.<scenario>.<metric>.abortOnFail.delay`, `perf.thresholds.steps.<expression>.<metric>.abortOnFail.delay`, `perf.thresholds.operations.<operation>.<metric>.abortOnFail.delay`. |
-| `perf.thresholds.run.<metric>.abortOnFail.hold` | How long the bound must fail on every check before the load stops, in the same units. Default `"10s"`. Also `perf.thresholds.scenarios.<scenario>.<metric>.abortOnFail.hold`, `perf.thresholds.steps.<expression>.<metric>.abortOnFail.hold`, `perf.thresholds.operations.<operation>.<metric>.abortOnFail.hold`. |
+| `perf.thresholds.run.<metric>.stopOnFail` | Stop the load when the bound keeps failing. It is checked once a second on the figures so far, the ones the verdict at the end uses, once `delay` has passed, and it stops the load (exit code 8) only when the bound has failed on every check for `hold`: one slow second does not stop it, and a check it passes starts the count again. `true` takes a 30s delay and a 10s hold; `{ delay, hold }` sets them. Default `false`. Also `perf.thresholds.scenarios.<scenario>.<metric>.stopOnFail`, `perf.thresholds.steps.<expression>.<metric>.stopOnFail`, `perf.thresholds.operations.<operation>.<metric>.stopOnFail`. |
+| `perf.thresholds.run.<metric>.stopOnFail.delay` | How long into the load before the bound is checked: ms, or a figure with `ms`, `s`, `m` or `h`. Default `"30s"`. Also under every target: `perf.thresholds.scenarios.<scenario>.<metric>.stopOnFail.delay`, `perf.thresholds.steps.<expression>.<metric>.stopOnFail.delay`, `perf.thresholds.operations.<operation>.<metric>.stopOnFail.delay`. |
+| `perf.thresholds.run.<metric>.stopOnFail.hold` | How long the bound must fail on every check before the load stops, in the same units. Default `"10s"`. Also `perf.thresholds.scenarios.<scenario>.<metric>.stopOnFail.hold`, `perf.thresholds.steps.<expression>.<metric>.stopOnFail.hold`, `perf.thresholds.operations.<operation>.<metric>.stopOnFail.hold`. |
 
 ## Multiple runner targets
 

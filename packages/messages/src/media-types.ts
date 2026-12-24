@@ -355,7 +355,7 @@ export interface LoadSummaryRecord {
     readonly overloaded: boolean;
     readonly cpuMs: number;
   };
-  /** The `abortOnFail` threshold that stopped the load, and how long it had been failing. */
+  /** The `stopOnFail` threshold that stopped the load, and how long it had been failing. */
   readonly stoppedBy?: Omit<LoadThresholdOutcome, "measured" | "passed"> & { readonly failingMs: number };
 }
 

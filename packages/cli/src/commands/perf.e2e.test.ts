@@ -281,7 +281,7 @@ export default defineConfig({
     expect(lines).toContain("1 of 3 thresholds failed.");
   });
 
-  it("stops the load once a bound with abortOnFail has failed for its hold, past its delay, and exits 8", { timeout: 60_000 }, async () => {
+  it("stops the load once a bound with stopOnFail has failed for its hold, past its delay, and exits 8", { timeout: 60_000 }, async () => {
     project(
       `Feature: The café under load
 
@@ -289,7 +289,7 @@ export default defineConfig({
   Scenario: Use the till
     When I use a flaky till
 `,
-      `{ targets: [process.env.PERF_TEST_CAFE as string], model: { kind: "closed", vus: 1, duration: "20s", pacing: "10ms" }, thresholds: { run: { errorRate: { below: "5%", abortOnFail: { delay: "1ms", hold: "1s" } } } } }`
+      `{ targets: [process.env.PERF_TEST_CAFE as string], model: { kind: "closed", vus: 1, duration: "20s", pacing: "10ms" }, thresholds: { run: { errorRate: { below: "5%", stopOnFail: { delay: "1ms", hold: "1s" } } } } }`
     );
     const started = Date.now();
     expect((await perf()).exitCode).toBe(8);

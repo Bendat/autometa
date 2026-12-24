@@ -152,7 +152,7 @@ export function runLoadWorker(channel: LoadWorkerChannel): void {
       run(message.init).then(() => process.exit(0), fail);
     } else if (message.type === "start") {
       start();
-    } else if (message.type === "abort") {
+    } else if (message.type === "stop") {
       stop.abort();
       start();
     }

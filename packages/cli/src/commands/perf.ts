@@ -35,13 +35,13 @@ import { summaryLines } from "../perf/summary";
 import { installTargetGuard, type TargetRefusal } from "../perf/targets";
 import {
   THRESHOLDS_FAILED_EXIT_CODE,
-  createAbortWatch,
-  abortsOnFail,
+  createStopCheck,
+  stopsOnFail,
   checkThresholdNames,
   describeResult,
   evaluateThresholds,
   thresholdLines,
-  type AbortingThreshold,
+  type StoppingThreshold,
 } from "../perf/thresholds";
 import { registerFeatures } from "../runtime/standalone-features";
 import { resolveFeatureFiles } from "../runtime/standalone-run";
@@ -56,7 +56,7 @@ export const AM3605 = "AM3605";
 /** The code of a load given more workers than it has virtual users. */
 export const AM3607 = "AM3607";
 
-/** How often a bound with `abortOnFail` is checked while the load runs. */
+/** How often a bound with `stopOnFail` is checked while the load runs. */
 const THRESHOLD_CHECK_MS = 1000;
 
 /** The exit code of a load whose smoke gate failed: like a run's failures. */
@@ -238,15 +238,15 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
       stop.abort();
     },
   });
-  // A bound with abortOnFail is checked once a second on the figures so far, past its delay, and stops the load once it
+  // A bound with stopOnFail is checked once a second on the figures so far, past its delay, and stops the load once it
   // has failed on every check for its hold (D-207).
-  let stoppedBy: AbortingThreshold | undefined;
-  const aborting = createAbortWatch(perf.thresholds);
-  const watch = abortsOnFail(perf.thresholds)
+  let stoppedBy: StoppingThreshold | undefined;
+  const stopping = createStopCheck(perf.thresholds);
+  const watch = stopsOnFail(perf.thresholds)
     ? {
         everyMs: THRESHOLD_CHECK_MS,
-        check: (soFar: Parameters<typeof aborting>[0]) => {
-          const failed = stop.signal.aborted ? undefined : aborting(soFar);
+        check: (soFar: Parameters<typeof stopping>[0]) => {
+          const failed = stop.signal.aborted ? undefined : stopping(soFar);
           if (failed !== undefined) {
             stoppedBy = failed;
             stop.abort();

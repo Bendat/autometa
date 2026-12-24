@@ -330,7 +330,7 @@ describe("a large mix, and a stopped load", () => {
     expect(section(document, "Load verdict")?.textContent).toContain(
       "Stopped early"
     );
-    expect(section(document, "Stopped by abortOnFail")?.textContent).toContain(
+    expect(section(document, "Stopped by stopOnFail")?.textContent).toContain(
       "1.55 s at the stop, failing for 30 s"
     );
     expect(section(document, "Threshold failed")).toBeUndefined();
@@ -351,7 +351,7 @@ describe("a large mix, and a stopped load", () => {
         stoppedBy: { ...bound, failingMs: 30_000 },
       })
     );
-    expect(section(document, "Stopped by abortOnFail")?.textContent).toContain(
+    expect(section(document, "Stopped by stopOnFail")?.textContent).toContain(
       "failing from 1m 48sstopped 2m 18splanned 5m"
     );
   });

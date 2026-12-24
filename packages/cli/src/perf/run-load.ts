@@ -31,7 +31,7 @@ export interface RunLoadOptions {
   readonly clock?: DriverClock;
   /** The step definitions a step event names (see `stepDefinitionsOf`). */
   readonly definitionOf?: LoadMeasurementsOptions["definitionOf"];
-  /** Once aborted, no iteration starts: a refused target or Ctrl-C. The figures so far are kept. */
+  /** Once the signal is cancelled, no iteration starts: a stop, a refused target or Ctrl-C. The figures so far are kept. */
   readonly signal?: AbortSignal;
   /** Called every `everyMs` while the load runs, with the figures so far: how a threshold stops a load that fails it. */
   readonly watch?: { readonly everyMs: number; readonly check: (soFar: RanLoad) => void };
@@ -79,7 +79,7 @@ export type LoadOutcome =
       readonly iterations: number;
       readonly arrivals?: OpenModelSummary;
       readonly seed: number;
-      /** The load was stopped before it ran its course (its signal was aborted). */
+      /** The load was stopped before it ran its course (its signal was cancelled). */
       readonly stopped: boolean;
       /** What the generator measured of itself over the load (PF25). */
       readonly generator?: GeneratorSummary;

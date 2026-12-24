@@ -1,7 +1,7 @@
 /**
  * A load driven by worker processes (design performance-mode PF38, PF26). The main process has run the set-up and the
  * smoke gate; it starts one worker per share, starts them together once all are ready, adds up what each sends every
- * second, and judges the load on the sum: the live line, a threshold's `abortOnFail`. It stops them all on a stop, a
+ * second, and judges the load on the sum: the live line, a threshold's `stopOnFail`. It stops them all on a stop, a
  * refused target or Ctrl-C, and the load's figures are the sum of theirs.
  */
 import { fork, type ChildProcess } from "node:child_process";
@@ -83,8 +83,8 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
   const now = () => performance.now();
   const soFar = (): RanLoad => ({ kind: "ran", figures, wallMs: began === 0 ? 0 : now() - began, iterations, seed: options.seed, stopped: false });
 
-  const onAbort = () => send({ type: "abort" });
-  options.signal?.addEventListener("abort", onAbort, { once: true });
+  const onStop = () => send({ type: "stop" });
+  options.signal?.addEventListener("abort", onStop, { once: true });
   const timers: ReturnType<typeof setInterval>[] = [];
   try {
     await new Promise<void>((resolve, reject) => {
@@ -92,7 +92,7 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
       let ended = 0;
       const stopAll = (error: Error): void => {
         failure ??= error;
-        send({ type: "abort" });
+        send({ type: "stop" });
       };
       for (let k = 0; k < workers; k += 1) {
         const number = k + 1;
@@ -117,7 +117,7 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
                   timers.push(setInterval(() => check(soFar()), everyMs));
                 }
               } else if (ready === workers) {
-                send({ type: "abort" });
+                send({ type: "stop" });
               }
               break;
             case "window":
@@ -132,7 +132,7 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
               break;
             case "refused":
               options.onRefused?.(reviveError(message.error));
-              send({ type: "abort" });
+              send({ type: "stop" });
               break;
             case "failed":
               finished = true;
@@ -161,7 +161,7 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
     });
   } finally {
     for (const timer of timers) clearInterval(timer);
-    options.signal?.removeEventListener("abort", onAbort);
+    options.signal?.removeEventListener("abort", onStop);
     for (const child of children) if (child.exitCode === null && child.signalCode === null) child.kill();
   }
   const arrivals = done.reduce<OpenModelSummary | undefined>(
