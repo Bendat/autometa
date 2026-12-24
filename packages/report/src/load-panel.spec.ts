@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 import type { Envelope } from "@cucumber/messages";
 import type { LoadSummaryRecord } from "@autometa/messages";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { fixtureEnvelopes } from "./__tests__/helpers.js";
 import {
@@ -793,17 +793,22 @@ describe("one disclosure idiom (D-218 L6)", () => {
     expect(titles).toEqual(["Operations", "Distribution"]);
     expect(step.querySelector(".seg")).toBeNull();
     must(step.querySelector<HTMLElement>(".ld-step-disc > .disc-btn")).click();
-    await tick();
-    const seg = [...step.querySelectorAll<HTMLElement>(".seg button")];
-    expect(seg.map((button) => [button.textContent, button.getAttribute("aria-pressed")])).toEqual([
-      ["Rows", "true"],
-      ["Table", "false"],
-    ]);
+    // Wait for what the click draws, not a fixed delay: a busy CI runner took longer than one.
+    const settled = { timeout: 5000, interval: 25 };
+    const seg = await vi.waitFor(() => {
+      const buttons = [...step.querySelectorAll<HTMLElement>(".seg button")];
+      expect(buttons.map((button) => [button.textContent, button.getAttribute("aria-pressed")])).toEqual([
+        ["Rows", "true"],
+        ["Table", "false"],
+      ]);
+      return buttons;
+    }, settled);
     expect(step.querySelectorAll(".ld-op")).toHaveLength(3);
     must(seg[1]).click();
-    await tick();
-    expect(step.querySelector(".ld-op")).toBeNull();
-    expect(step.querySelector("table")?.textContent).toContain("printReceipt");
+    await vi.waitFor(() => {
+      expect(step.querySelector(".ld-op")).toBeNull();
+      expect(step.querySelector("table")?.textContent).toContain("printReceipt");
+    }, settled);
   });
 });
 
