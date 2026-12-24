@@ -169,7 +169,6 @@ export async function runOpen<T, R>(options: OpenModelOptions<T, R>): Promise<Op
   const origin = clock.now();
   const free = Array.from({ length: options.maxVus }, (_, index) => options.maxVus - index);
   const queue: Array<(vu: number) => void> = [];
-  const running: Promise<void>[] = [];
   let arrived = 0;
   let dropped = 0;
 
@@ -177,6 +176,21 @@ export async function runOpen<T, R>(options: OpenModelOptions<T, R>): Promise<Op
     const next = queue.shift();
     if (next) next(vu);
     else free.push(vu);
+  };
+  // What is still to end is counted, not kept, so what is held does not grow with the arrivals.
+  let inFlight = 0;
+  let scheduled = false;
+  let end: () => void = () => undefined;
+  let fail: (error: unknown) => void = () => undefined;
+  const ended = new Promise<void>((resolve, reject) => {
+    end = resolve;
+    fail = reject;
+  });
+  // An iteration may fail while arrivals are still being scheduled: it is thrown once they have been.
+  ended.catch(() => undefined);
+  const settle = (): void => {
+    inFlight -= 1;
+    if (scheduled && inFlight === 0) end();
   };
 
   for (const dueAt of arrivalOffsets(options.stages)) {
@@ -197,17 +211,20 @@ export async function runOpen<T, R>(options: OpenModelOptions<T, R>): Promise<Op
     }
     const item = options.pick();
     const assigned = vu !== undefined ? Promise.resolve(vu) : new Promise<number>((resolve) => queue.push(resolve));
-    running.push(
-      assigned.then(async (taken) => {
+    inFlight += 1;
+    assigned
+      .then(async (taken) => {
         try {
           await timed(options, origin, item, taken, dueAt);
         } finally {
           release(taken);
         }
       })
-    );
+      .then(settle, fail);
   }
-  await Promise.all(running);
+  scheduled = true;
+  if (inFlight === 0) end();
+  await ended;
   return { arrived, dropped };
 }
 

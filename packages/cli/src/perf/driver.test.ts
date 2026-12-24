@@ -24,12 +24,56 @@ describe("the load driver", () => {
     const result = start.finally(() => {
       done = true;
     });
+    // One that rejects does so while the clock is advanced: it is handled from the start.
+    result.catch(() => undefined);
     while (!done) {
       // eslint-disable-next-line no-await-in-loop
       await vi.advanceTimersByTimeAsync(1);
     }
     return result;
   };
+
+  describe("an open model that is stopped, or fails", () => {
+    const stages = [{ durationMs: 1000, from: 10, to: 10 }];
+
+    it("returns only once every iteration it started has ended", async () => {
+      let ended = 0;
+      const summary = await settle(
+        runOpen({
+          clock,
+          stages,
+          maxVus: 20,
+          pick: () => "Order a drink",
+          iterate: () => clock.sleep(5000),
+          onIteration: () => void (ended += 1),
+        })
+      );
+      expect(ended).toBe(summary.arrived);
+      expect(ended).toBeGreaterThan(5);
+    });
+
+    it("rejects with what the first iteration to fail threw, once its arrivals are scheduled", async () => {
+      let started = 0;
+      await expect(
+        settle(
+          runOpen({
+            clock,
+            stages,
+            maxVus: 2,
+            pick: () => "Order a drink",
+            iterate: async () => {
+              started += 1;
+              const own = started;
+              await clock.sleep(50);
+              throw new Error(`iteration ${own} failed`);
+            },
+            onIteration: () => undefined,
+          })
+        )
+      ).rejects.toThrow("iteration 1 failed");
+      expect(started).toBeGreaterThan(5);
+    });
+  });
 
   describe("closed model", () => {
     it("runs each virtual user's iterations one after another", async () => {
