@@ -33,6 +33,10 @@
   --spark-held: #2a8fa1;
   --spark-no-verdict: #8a73cf;
   --data: #4b6584;
+  /* The lines of a load over time: hues clear of the status colours; the fourth is ink. */
+  --series-1: #257de0;
+  --series-2: #b83280;
+  --series-3: #4a3aa7;
   --add: #e3f3e8;
   --del: #fbe7e8;
   --shadow: 0 1px 2px rgba(20, 28, 45, 0.04), 0 2px 8px rgba(20, 28, 45, 0.05);
@@ -77,6 +81,9 @@
   --spark-held: #43a0b0;
   --spark-no-verdict: #9f8ddb;
   --data: #8fa9c8;
+  --series-1: #338ced;
+  --series-2: #d55cb0;
+  --series-3: #6f5cd0;
   --add: #1b2f23;
   --del: #3a2226;
   --shadow: none;
@@ -3886,4 +3893,126 @@ button.row-body:hover {
 }
 .ld-ops .ld-op .disc-btn code {
   font-size: 12px;
+}
+
+/* ---- a load over time (D-220) ------------------------------------------------------------------- */
+.ld-time {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  min-width: 0;
+}
+.ld-time-box {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+.ld-time svg {
+  display: block;
+  max-width: 100%;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.ld-time svg text {
+  fill: var(--fg);
+}
+.ld-time svg text.ld-faint,
+.ld-time svg text.ld-period-label,
+.ld-time svg text.ld-start-name,
+.ld-time svg text.ld-bound-name {
+  fill: var(--muted);
+}
+.ld-time svg text.ld-bound-name.failed {
+  fill: var(--failed);
+}
+.ld-time svg text.ld-panel-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+.ld-time svg text.ld-bound-name,
+.ld-time svg text.ld-faint {
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 3px;
+}
+.ld-s1 {
+  --line-colour: var(--series-1);
+}
+.ld-s2 {
+  --line-colour: var(--series-2);
+}
+.ld-s3 {
+  --line-colour: var(--series-3);
+}
+.ld-s4 {
+  --line-colour: var(--fg);
+}
+.ld-line,
+.ld-planned,
+.ld-key,
+.ld-leader {
+  fill: none;
+  stroke: var(--line-colour);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.ld-planned {
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+}
+.ld-leader {
+  stroke-width: 1;
+  stroke-dasharray: 1 4;
+}
+/* Past the fourth line the colours come round again, dotted. */
+.ld-cycled .ld-line,
+.ld-cycled .ld-key {
+  stroke-dasharray: 1 4;
+}
+.ld-dot {
+  fill: var(--line-colour);
+}
+.ld-grid {
+  stroke: var(--grid);
+}
+.ld-base {
+  stroke: var(--muted);
+}
+.ld-period {
+  fill: color-mix(in srgb, var(--fg) 5%, transparent);
+}
+.ld-start {
+  stroke: var(--muted);
+}
+/* A held bound is neutral; only a failed one is red (DL17). */
+.ld-bound {
+  stroke: var(--muted);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+}
+.ld-bound.failed {
+  stroke: var(--spark-failed);
+}
+.ld-tick {
+  fill: var(--spark-pending);
+}
+.ld-cursor {
+  stroke: var(--fg);
+  stroke-width: 1;
+  opacity: 0.5;
+}
+.ld-windows {
+  position: absolute;
+  display: flex;
+}
+.ld-windows span {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.ld-windows span:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
 }

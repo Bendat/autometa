@@ -61,6 +61,7 @@ import { hasGroups, run } from "../state.js";
 import { StepText } from "./bits.js";
 import { FlagMark, Icon, StatusMark } from "./icons.js";
 import { Chips, Disclosure, FoldList, GateLine, Row, VerdictCard } from "./language.js";
+import { OverTime } from "./LoadSeries.js";
 import { Picker } from "./Picker.js";
 import { StepFrame } from "./Scenario.js";
 
@@ -1372,6 +1373,7 @@ function Panel({ record }: { record: LoadSummaryRecord }) {
       <StoppedCard record={record} />
       {lead && !stoppedTheLoad(record, lead) && <FailCard record={record} outcome={lead} jump={jump} />}
       <Periods record={record} />
+      <OverTime record={record} />
       <Scenarios record={record} listing={listing} change={change} />
       <Errors record={record} />
       <Details record={record} />

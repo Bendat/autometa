@@ -18,6 +18,7 @@ import {
   type StepRun,
 } from "./__tests__/load-summary.js";
 import { ALONE, UNDER, cafeWithPeriods, periodOf } from "./__tests__/load-periods.js";
+import { cafeOverTime, cafeSeries } from "./__tests__/load-series.js";
 import { openReport } from "./__tests__/open.js";
 import { verdictOf } from "./app/load-summary.js";
 import type { ReportDocument } from "./__tests__/open.js";
@@ -1141,5 +1142,141 @@ describe("a load with periods (D-220)", () => {
     await press(document, "All thresholds");
     const targets = all(document, 'section[aria-label="Run details"] tbody td:nth-child(2)').map((cell) => cell.textContent);
     expect(targets).toContain("operationthe request, as the client timed it · in Under the feed");
+  });
+});
+
+describe("the load over time (D-220 PF58)", () => {
+  const overTime = async (record = cafeOverTime()) => {
+    const document = await open(record);
+    return { document, card: must(section(document, "Over time")) };
+  };
+  const within = (card: HTMLElement, selector: string): HTMLElement[] =>
+    [...card.querySelectorAll(selector)] as unknown as HTMLElement[];
+  const classes = (element: Element): string[] => (element.getAttribute("class") ?? "").split(" ");
+
+  it("sits after the lead card and the periods, open for two groups or a period", async () => {
+    const { document, card } = await overTime();
+    const labels = all(document, "section[aria-label]").map((each) => each.getAttribute("aria-label"));
+    expect(labels.indexOf("Over time")).toBe(labels.indexOf("Periods") + 1);
+    expect(labels.indexOf("Over time")).toBeLessThan(labels.indexOf("Scenarios"));
+    expect(card.querySelector(".disc-btn")?.getAttribute("aria-expanded")).toBe("true");
+    expect(within(card, ".ld-time svg")).toHaveLength(1);
+  });
+
+  it("is closed for a load of one group without periods, and absent without a series", async () => {
+    const base = cafeLoad();
+    const single = cafeLoad({
+      groups: [must(base.groups[0])],
+      series: {
+        windowMs: 1000,
+        points: [0, 1].map((at) => ({
+          t: at * 1000,
+          groups: [{ arrivals: 4, completed: 4, errors: 0, dropped: 0, activeUsers: 5 }],
+          p95: { thresholds: [null, 40, 50, 60], scenarios: [40, 20] },
+        })),
+      },
+    });
+    const { card, document } = await overTime(single);
+    expect(card.querySelector(".disc-btn")?.getAttribute("aria-expanded")).toBe("false");
+    expect(within(card, ".ld-time svg")).toHaveLength(0);
+    await press(document, /^Over time/);
+    expect(within(card, ".ld-time svg")).toHaveLength(1);
+    expect(section(await open(), "Over time")).toBeUndefined();
+  });
+
+  it("draws two panels, each with one scale of its own on the left: never two on one", async () => {
+    const { card } = await overTime();
+    const panels = within(card, "g.ld-panel");
+    expect(panels).toHaveLength(2);
+    for (const panel of panels) {
+      expect(within(panel, "g.ld-yaxis")).toHaveLength(1);
+      // Every figure of the scale is left of the plot.
+      const places = within(panel, "g.ld-yaxis text").map((text) => Number(text.getAttribute("x")));
+      expect(new Set(places).size).toBe(1);
+      expect(places[0]).toBeLessThan(46);
+    }
+  });
+
+  it("draws a line per group with its planned rate, and a line per gated target", async () => {
+    const { card } = await overTime();
+    const [rate, p95] = within(card, "g.ld-panel");
+    expect(within(must(rate), "path.ld-line")).toHaveLength(2);
+    expect(within(must(rate), "path.ld-planned")).toHaveLength(1);
+    expect(within(must(rate), "text.ld-name-at title").map((each) => each.textContent)).toEqual(["search", "feed"]);
+    expect(within(must(p95), "path.ld-line")).toHaveLength(2);
+    expect(within(must(p95), "text.ld-name-at title").map((each) => each.textContent)).toEqual([
+      "searchMenu",
+      "Read the menu",
+    ]);
+    // No legend: each line is named at its end, in a colour of its own.
+    const colours = within(card, "g.ld-panel g[class^='ld-s']").map((each) => classes(each)[0]);
+    expect(colours).toEqual(["ld-s1", "ld-s2", "ld-s3", "ld-s4"]);
+  });
+
+  it("draws a held bound neutral and a failed one red", async () => {
+    const { card } = await overTime();
+    const bounds = within(card, "line.ld-bound");
+    expect(bounds.map((bound) => classes(bound).includes("failed"))).toHaveLength(3);
+    expect(bounds.filter((bound) => classes(bound).includes("failed"))).toHaveLength(1);
+    const named = within(card, "text.ld-bound-name.failed title").map((each) => each.textContent);
+    expect(named).toEqual(["Read the menu < 80ms"]);
+  });
+
+  it("shades each period across both panels and names it, and marks each group's start", async () => {
+    const { card } = await overTime();
+    for (const panel of within(card, "g.ld-panel")) expect(within(panel, "rect.ld-period")).toHaveLength(2);
+    expect(within(card, "text.ld-period-label title").map((each) => each.textContent)).toEqual([
+      "Café alone",
+      "Under the feed",
+    ]);
+    expect(within(card, "line.ld-start")).toHaveLength(2);
+    expect(within(card, "text.ld-start-name").map((each) => each.textContent)).toEqual(["search", "feed"]);
+  });
+
+  it("ticks amber the windows with errors or dropped arrivals, and says what the ticks are", async () => {
+    const { card } = await overTime();
+    expect(within(card, "rect.ld-tick title").map((each) => each.textContent)).toEqual([
+      "3 errors at 0:30",
+      "2 dropped at 0:31",
+    ]);
+    expect(card.textContent).toContain("Amber ticks on the time axis mark windows with errors or dropped arrivals.");
+    const quiet = cafeSeries((point) => ({
+      ...point,
+      groups: point.groups.map((group) => ({ ...group, errors: 0, dropped: 0 })),
+    }));
+    const { card: clean } = await overTime(cafeOverTime({ series: quiet }));
+    expect(within(clean, "rect.ld-tick")).toHaveLength(0);
+    expect(clean.textContent).not.toContain("Amber ticks");
+  });
+
+  it("reads a window at a time from the keyboard: Tab to the chart, arrows, Home and End", async () => {
+    const { card } = await overTime();
+    const windows = within(card, ".ld-windows span");
+    expect(windows).toHaveLength(60);
+    expect(windows.filter((each) => each.getAttribute("tabIndex") === "0")).toHaveLength(1);
+    const read = (): string => card.querySelector("p.ld-read")?.textContent ?? "";
+    let focused: HTMLElement | undefined;
+    for (const each of windows) {
+      each.focus = () => {
+        focused = each;
+      };
+    }
+    const key = async (at: number, name: string): Promise<void> => {
+      const view = must(windows[0]).ownerDocument.defaultView as unknown as { Event: typeof Event };
+      const event = new view.Event("keydown", { bubbles: true });
+      Object.assign(event, { key: name });
+      must(windows[at]).dispatchEvent(event);
+      await tick();
+    };
+    await key(19, "ArrowRight");
+    expect(read()).toBe("0:20–0:21 · search 20 users · feed 201/s · searchMenu p95 470 ms · Read the menu p95 90 ms");
+    expect(must(windows[20]).getAttribute("aria-label")).toBe(read());
+    expect(focused).toBe(windows[20]);
+    expect(must(windows[20]).getAttribute("tabIndex")).toBe("0");
+    await key(20, "End");
+    expect(read()).toContain("0:59–1:00 · search 20 users · feed ended");
+    await key(59, "Home");
+    expect(read()).toContain("0:00–0:01 · search 20 users · feed not started");
+    expect(within(card, "line.ld-cursor")).toHaveLength(1);
   });
 });
