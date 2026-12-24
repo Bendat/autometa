@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { clearSecrets, defineEnv, e } from "@autometa/env";
 import { setStepMetadata, type HookLifecycleMetadata, type StepRuntimeMetadata } from "@autometa/executor";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SuiteTreeError, defineSuite, fixture, getRegistry, readNode, resetRegistry } from "../index";
 import { createTreeEnvironment } from "../executor";
@@ -136,7 +136,7 @@ describe("scenario.example", () => {
     let info: object = {};
     root.Given("a plain one", ({ scenario }: any) => { info = scenario; });
     await build(root).steps[0]?.handler({});
-    expect(Object.keys(info)).toEqual(["name", "tags"]);
+    expect(Object.keys(info)).toEqual(["name", "tags", "startedAt"]);
   });
 });
 
@@ -233,6 +233,42 @@ describe("AfterStep", () => {
   });
 });
 
+describe("scenario.startedAt", () => {
+  it("is when the scenario's first hook or step began: one moment for all of them, another for the next scenario", async () => {
+    const seen: Date[] = [];
+    const root = defineSuite({});
+    root.Before(({ scenario }: any) => { seen.push(scenario.startedAt); });
+    root.Given("a shelf", async ({ scenario }: any) => { seen.push(scenario.startedAt); });
+    const built = build(root);
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-05-01T10:00:00.000Z"));
+      const first = {};
+      await hookNamed(built, 0).handler({ world: first });
+      vi.setSystemTime(new Date("2026-05-01T10:00:05.000Z"));
+      await built.steps[0]?.handler(first);
+      // A scenario with no hook begins at its first step, before the step's body runs.
+      await built.steps[0]?.handler({});
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(seen.map((at) => at.toISOString())).toEqual(["2026-05-01T10:00:00.000Z", "2026-05-01T10:00:00.000Z", "2026-05-01T10:00:05.000Z"]);
+  });
+
+  it("is a new Date each time `scenario` is read, so a step that changes one changes nothing", async () => {
+    const root = defineSuite({});
+    let second = 0;
+    root.Given("a shelf", (world: any) => {
+      world.scenario.startedAt.setTime(0);
+      second = world.scenario.startedAt.getTime();
+    });
+    await build(root).steps[0]?.handler({});
+    expect(second).toBeGreaterThan(0);
+  });
+});
+
 describe("After", () => {
   const after = async (scenario: Partial<NonNullable<HookLifecycleMetadata["scenario"]>>, hook: "After" | "Before" = "After"): Promise<any> => {
     resetRegistry();
@@ -246,7 +282,7 @@ describe("After", () => {
 
   it("is told a scenario passed", async () => {
     const seen = await after({ status: "passed" });
-    expect(seen).toEqual({ name: "A scenario", tags: ["@a"], status: "passed" });
+    expect(seen).toEqual({ name: "A scenario", tags: ["@a"], status: "passed", startedAt: expect.any(Date) });
   });
 
   it("is told what a failed scenario threw: a failed step, or a Before hook", async () => {

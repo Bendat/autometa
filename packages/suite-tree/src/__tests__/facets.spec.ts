@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { SuiteTreeError, defineFacet, defineMatcher, defineSuite, getRegistry, readNode, resetRegistry } from "../index";
 import { createTreeEnvironment } from "../executor";
+import { endEpoch, epochOf } from "../fixture-runtime";
 import type { HookRegistration, NodeMeta, StepRegistration } from "../registry";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -385,5 +386,124 @@ describe("when the factory runs", () => {
     const { facet: second, calls: secondCalls } = counting();
     await inStep(({ ensure }) => ensure.one.ok(), { assertions: { facets: { one: first, two: second } } });
     expect([firstCalls(), secondCalls()]).toEqual([1, 0]);
+  });
+});
+
+describe("a facet's matchers and built-ins (D-212)", () => {
+  const toBeOnTheMenu = defineMatcher({ check: (drink: string) => ({ pass: drink === "Latte" }) });
+
+  it("has the node's matchers on its `ensure`, negated under `not`, and not on `always`", async () => {
+    const menu = defineFacet(({ ensure }) => ({
+      has: (drink: string) => void (ensure(drink) as any).toBeOnTheMenu(),
+      served: (drinks: string[]) => void (ensure(drinks) as any).toSatisfyAll((drink: any) => drink.toBeOnTheMenu()),
+      always: (drink: string) => void (ensure.always(drink) as any).toBeOnTheMenu(),
+    }));
+    const declaration = { assertions: { matchers: { toBeOnTheMenu }, facets: { menu } } };
+    await inStep(({ ensure }) => {
+      ensure.menu.has("Latte");
+      ensure.menu.served(["Latte"]);
+      ensure.not.menu.has("Tea");
+      ensure.not.menu.always("Latte");
+    }, declaration);
+    expect(await failure(() => inStep(({ ensure }) => ensure.not.menu.has("Latte"), declaration))).toBeInstanceOf(EnsureError);
+  });
+
+  it("is handed the world's built-ins, which it need not declare", async () => {
+    let seen: any;
+    let world: any;
+    const tools = defineFacet((context) => ({ take: () => (seen = context) }));
+    await inStep((given) => {
+      world = given;
+      given.ensure.tools.take();
+    }, { assertions: { facets: { tools } } });
+    for (const name of ["log", "attach", "unique", "run", "cleanup", "skip", "is"]) {
+      expect(seen[name], name).toBe(world[name]);
+    }
+    expect(seen.scenario).toEqual(world.scenario);
+    expect(seen.feature).toBe(world.feature);
+  });
+});
+
+describe("a facet read outside a scenario (D-212)", () => {
+  /** A `BeforeFeature` hook's world has no `attach`, `skip` or `scenario`, whatever a facet's context is typed as. */
+  const inFeatureHook = (body: (world: Record<string, any>) => unknown, tools: object): Promise<unknown> => {
+    resetRegistry();
+    const root = defineSuite({ assertions: { facets: { tools: tools as never } } });
+    root.BeforeFeature(body as never);
+    return Promise.resolve(build(root).hooks[0]?.handler({ world: {} }));
+  };
+
+  const tools = defineFacet(({ attach, skip, scenario, log }) => ({
+    nothing: () => void log("no scenario member is used"),
+    attach: () => attach("note", "text"),
+    skip: () => skip("later"),
+    name: () => scenario.name,
+    started: () => scenario.startedAt,
+    spread: () => ({ ...scenario }),
+  }));
+
+  it("is built, and works, while it uses none of them", async () => {
+    await inFeatureHook(({ ensure }) => ensure.tools.nothing(), tools);
+  });
+
+  it.each(["attach", "skip", "name", "started", "spread"])("says so when `%s` uses one, naming the facet and the member", async (method) => {
+    const member = method === "attach" || method === "skip" ? method : "scenario";
+    const error = await failure(() => inFeatureHook(({ ensure }) => ensure.tools[method](), tools));
+    expect(error).toBeInstanceOf(SuiteTreeError);
+    expect(error.code).toBe("AM2510");
+    expect(error.message).toContain(`The facet "tools" used \`${member}\` outside a scenario, in a feature-scoped hook or fixture`);
+  });
+});
+
+describe("a facet read in a process hook (D-212)", () => {
+  afterEach(async () => {
+    await endEpoch(epochOf()).catch(() => undefined);
+  });
+
+  const tools = defineFacet(({ attach, skip, scenario, feature, unique }) => ({
+    attach: () => attach("note", "text"),
+    skip: () => skip("later"),
+    scenario: () => scenario.name,
+    feature: () => feature.name,
+    spread: () => ({ ...feature }),
+    int: () => unique.int(),
+    id: () => unique.id("order"),
+  }));
+
+  /** `BeforeAll` and `BeforeRun` run ahead of the first feature, on worlds of worker and run scope. */
+  const inProcessHook = async (hook: "BeforeAll" | "BeforeRun", body: (world: Record<string, any>) => unknown): Promise<void> => {
+    resetRegistry();
+    const root = defineSuite({ assertions: { facets: { tools } } });
+    root[hook](body as never);
+    const built = build(root) as unknown as { environment: Record<string, any> };
+    const hooks = built.environment["getPlan"]().hooksById as Map<string, { type: string; handler: (context: unknown) => unknown }>;
+    for (const entry of hooks.values()) {
+      if (entry.type === "beforeFeature") {
+        await entry.handler({ world: {} });
+      }
+    }
+  };
+
+  it.each([
+    ["BeforeAll", "attach", "attach", "worker"],
+    ["BeforeAll", "skip", "skip", "worker"],
+    ["BeforeAll", "scenario", "scenario", "worker"],
+    ["BeforeAll", "feature", "feature", "worker"],
+    ["BeforeAll", "spread", "feature", "worker"],
+    ["BeforeRun", "attach", "attach", "run"],
+    ["BeforeRun", "skip", "skip", "run"],
+    ["BeforeRun", "scenario", "scenario", "run"],
+    ["BeforeRun", "feature", "feature", "run"],
+    ["BeforeRun", "int", "unique", "run"],
+    ["BeforeRun", "id", "unique", "run"],
+  ] as const)("in %s, `%s` says `%s` is not there, naming the %s scope", async (hook, method, member, scope) => {
+    const error = await failure(() => inProcessHook(hook, ({ ensure }) => ensure.tools[method]()));
+    expect(error.message).toContain(`AM2510: The facet "tools" used \`${member}\` outside a scenario, in a ${scope}-scoped hook or fixture`);
+  });
+
+  it("has `unique` in BeforeAll, as the worker's world does", async () => {
+    let id: unknown;
+    await inProcessHook("BeforeAll", ({ ensure }) => (id = ensure.tools.id()));
+    expect(typeof id).toBe("string");
   });
 });

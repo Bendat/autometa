@@ -398,6 +398,8 @@ That is also why `received` comes from `ensure.always`: the facet's own `ensure(
 
 ### A facet that needs the world
 
+The world's built-ins (`log`, `attach`, `unique`, `run`, ...) and its [matchers](./domain-matchers.md) are [on the facet's context](../../reference/api/suite-tree-api.md#definefacet), so the need names only what the suite adds.
+
 A facet reads what the running step's world holds through `world` in its context, typed by what you annotate the context with. Write only what the facet needs:
 
 ```ts title="src/support/response-facet.ts"

@@ -71,6 +71,14 @@ Expected: "closed"
 Received: "closed"
 ```
 
+When the chain or the matcher names the subject, the first line says the name, written as a built-in writes its call:
+
+```text
+ensure(the second reply).toBeRefusedWith(409, 'out_of_stock')
+```
+
+That is `ensure(reply).as("the second reply")`, `{ label: "the second reply" }` or the matcher's [`subject`](#name-what-the-matcher-checks).
+
 ## A paid order: a record and a table
 
 `assertionChecks.toMatchTable` compares the order's lines with the step's table, and fails with the same table diff as `ensure(lines).toMatchTable(table)`:
@@ -168,6 +176,19 @@ Then("the order is paid for", { table: tableOf() }, ({ table, state, ensure }) =
   ensure(state.order).toBePaidFor(table);
 });
 ```
+
+## On every element
+
+A domain matcher is on the chain a callback is given, so it judges a list as it judges one value, in `each`, `toSatisfyAll` and `toSatisfyAny`, and after `map`, `pluck` and `prop`:
+
+```ts title="src/steps/menu.steps.ts" file=none reason="calls of the toBeOnTheMenu matcher of the Cafe guide"
+Then("everything listed is on the menu", ({ state, ensure }) => {
+  ensure(state.menu.data).pluck("drink").toSatisfyAll((drink) => drink.toBeOnTheMenu());
+  ensure(state.menu.data).each((item) => item.prop("drink").toBeOnTheMenu());
+});
+```
+
+A matcher is offered only where the element fits its subject, as on any chain. The element's chain in `toSatisfyAll` and `toSatisfyAny` is hard and not negated, and an asynchronous matcher throws a `TypeError` there.
 
 ## A call a check cannot judge
 

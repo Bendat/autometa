@@ -14,6 +14,7 @@ export const {
   getPath,
   isA,
   iterableEquality,
+  pathAsArray,
   subsetEquality,
   typeEquality,
 } =

@@ -8,7 +8,7 @@ import {
   is as baseIs,
 } from "@autometa/assertions";
 
-import { invalid } from "./errors";
+import { facetMemberAbsent, invalid } from "./errors";
 import type { FacetRuntime } from "./define";
 
 /**
@@ -24,7 +24,7 @@ import type { FacetRuntime } from "./define";
  *   with the package's `EnsureError`, so a failure looks the same whoever defined the matcher.
  * - A facet the node declared (`defineFacet`) is a member of `ensure`, and again of `ensure.not`. Its factory runs the first
  *   time a polarity is read, once for this world, and is given that polarity's `ensure` (negated under `not`, in the node's
- *   mode), `isNot` and the world `ensure` belongs to. A chain made by that `ensure` is typed as one of either polarity
+ *   mode), `isNot`, the world `ensure` belongs to and that world's built-ins. A chain made by that `ensure` is typed as one of either polarity
  *   (`FacetChain`), so a facet method that returns it is typed truly under `ensure.not.<facet>` too.
  * - The node's assertion mode makes `ensure(subject)` the engine's `ensure.soft(subject)`, made in the scope the invocation
  *   collects in (`withStep` opens an `ensure.all` scope for a soft node's step or hook): a failure is collected there, and the
@@ -52,6 +52,8 @@ export interface AssertionsHost {
   collect<R>(fn: () => R): R;
   /** The world this `ensure` belongs to: what a facet's `world` is. Read when a facet is built, never before the world is. */
   world(): object;
+  /** The scope of that world (`scenario`, `feature`, `worker` or `run`), which a facet's error names. */
+  readonly scope: string;
 }
 
 export interface WorldAssertions {
@@ -67,6 +69,35 @@ export const PACKAGE_FACET_NAMES: readonly string[] = ["http"];
 
 /** Every name a facet declared on a node cannot take: `ensure`'s own members, and the names reserved for a package fixture's facets. */
 export const ENSURE_MEMBERS: readonly string[] = [...ENSURE_OWN_MEMBERS, ...PACKAGE_FACET_NAMES];
+
+/** The members of the world a facet's context hands it itself, beside `ensure`. */
+const FACET_BUILT_INS = ["is", "log", "attach", "skip", "unique", "run", "cleanup", "scenario", "feature"] as const;
+
+/** The members of the context's objects that a world may lack, each of which says so where it is used. */
+const ABSENT_MEMBERS = {
+  scenario: ["name", "tags", "startedAt", "example"],
+  feature: ["name", "tags", "uri"],
+  unique: ["int", "id"],
+} as const;
+
+/**
+ * What a facet's context has for a built-in its world does not: a stand-in that fails when it is used, not when the
+ * factory takes it from the context. The others are on every world.
+ */
+const absentFrom = (facet: string, builtIn: (typeof FACET_BUILT_INS)[number], scope: string): unknown => {
+  const fail = (member: Parameters<typeof facetMemberAbsent>[1]) => (): never => {
+    throw facetMemberAbsent(facet, member, scope);
+  };
+  if (builtIn === "attach" || builtIn === "skip") {
+    return fail(builtIn);
+  }
+  if (builtIn !== "scenario" && builtIn !== "feature" && builtIn !== "unique") {
+    return undefined;
+  }
+  // `unique`'s members are functions, so taking one is harmless and calling it fails; reading one of the others fails.
+  const member: PropertyDescriptor = builtIn === "unique" ? { value: fail(builtIn) } : { get: fail(builtIn) };
+  return Object.freeze(Object.defineProperties({}, Object.fromEntries(ABSENT_MEMBERS[builtIn].map((key) => [key, { enumerable: true, ...member }]))));
+};
 
 const JEST_ASYMMETRIC = Symbol.for("jest.asymmetricMatcher");
 
@@ -97,6 +128,16 @@ const shownOf = (outcome: unknown): { readonly actual?: unknown; readonly expect
 const show = (value: unknown): string => inspect(value, { depth: 3, breakLength: Infinity, maxArrayLength: 10 });
 const callOf = (name: string, args: readonly unknown[]): string => `${name}(${args.map(show).join(", ")})`;
 
+/**
+ * The subject of a failure's first line: written as a built-in writes its call, around the name the chain or the matcher
+ * gave. `expect(received)` where there is none, or where the name would make the line read as a built-in's own
+ * (`ensure(received)`), which `@autometa/http` takes to hold no argument of a matcher.
+ */
+const subjectOf = (label: string | undefined): string => {
+  const call = `ensure(${label?.replace(/\s+/g, " ").trim() ?? ""})`;
+  return call === "ensure()" || call.startsWith("ensure(received)") ? "expect(received)" : call;
+};
+
 /** The failure of a node's matcher, in the shape of the assertions package's own. */
 const failureOf = (
   name: string,
@@ -109,7 +150,7 @@ const failureOf = (
 ): EnsureError =>
   new EnsureError({
     matcher: name,
-    message: [`expect(received)${negated ? ".not" : ""}.${callOf(name, args)}`, reason ?? `Expected value ${negated ? "not " : ""}to pass ${callOf(name, args)}`].join("\n"),
+    message: [`${subjectOf(label)}${negated ? ".not" : ""}.${callOf(name, args)}`, reason ?? `Expected value ${negated ? "not " : ""}to pass ${callOf(name, args)}`].join("\n"),
     actual: "actual" in shown ? shown.actual : subject,
     ...("expected" in shown ? { expected: shown.expected } : {}),
     ...(label !== undefined ? { receivedLabel: label } : {}),
@@ -189,7 +230,13 @@ export const buildAssertions = (
         configurable: false,
         get: (): object => {
           if (built === undefined) {
-            const made = facet.factory(Object.freeze({ isNot, ensure: isNot ? negated : positive, world: host.world() }) as never);
+            const world = host.world() as Record<string, unknown>;
+            const context = { isNot, ensure: isNot ? negated : positive, world };
+            for (const builtIn of FACET_BUILT_INS) {
+              // Read when the factory takes it, as a step reads it from its world.
+              Object.defineProperty(context, builtIn, { enumerable: true, get: () => (builtIn in world ? world[builtIn] : absentFrom(name, builtIn, host.scope)) });
+            }
+            const made = facet.factory(Object.freeze(context) as never);
             if ((typeof made !== "object" && typeof made !== "function") || made === null) {
               throw invalid(`The facet "${name}" returned ${show(made)}: its factory returns an object of checks, defineFacet((ctx) => ({ ...methods })).`);
             }

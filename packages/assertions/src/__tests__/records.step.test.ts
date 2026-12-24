@@ -566,6 +566,92 @@ describe("rendering a recorded value", () => {
   });
 });
 
+describe("what a passing record compares", () => {
+  const orders = [{ id: "ord_1", note: "a long document" }];
+
+  it("is the length for toHaveLength, not the whole value", async () => {
+    const { rows } = await step(async () => {
+      ensure(orders).toHaveLength(1);
+      ensure(orders).not.toHaveLength(2);
+      ensure("Latte").toHaveLength({ min: 1 });
+      ensure(7).not.toHaveLength(1);
+      await ensure(Promise.resolve(orders)).resolves.toHaveLength(1);
+    });
+    expect(rows.map((row) => row.compared)).toEqual([{ actual: "1" }, { actual: "1" }, { actual: "5" }, undefined, { actual: "1" }]);
+    expect(JSON.stringify(rows)).not.toContain("a long document");
+  });
+
+  it("runs no `length` getter of a typed array's own to record it", async () => {
+    let reads = 0;
+    class Counted extends Uint8Array {
+      override get length(): number {
+        reads += 1;
+        return 2;
+      }
+    }
+    const cups = new Counted(2);
+    // What the matcher itself reads, with nothing recorded: the record may add no read to it.
+    reads = 0;
+    unrecorded(() => ensure(cups).toHaveLength(2));
+    const matched = reads;
+    reads = 0;
+    const { rows } = await step(() => {
+      ensure(cups).toHaveLength(2);
+    });
+    expect(rows).toMatchObject([{ matcher: "toHaveLength", passed: true }]);
+    expect(rows[0]?.compared).toBeUndefined();
+    expect(reads).toBe(matched);
+  });
+
+  it("is the length of a typed array and a Buffer, by the language's own accessor", async () => {
+    const { rows } = await step(() => {
+      ensure(new Uint16Array(3)).toHaveLength(3);
+      ensure(Buffer.from("tea")).toHaveLength(3);
+    });
+    expect(rows.map((row) => row.compared)).toEqual([{ actual: "3" }, { actual: "3" }]);
+  });
+
+  it("is the property for toHaveProperty, and nothing when there is none", async () => {
+    const order = { customer: { name: "Ada" }, note: "a long document", lines: [{ cups: 2 }] };
+    const { rows } = await step(() => {
+      ensure(order).toHaveProperty("customer.name");
+      ensure(order).toHaveProperty(["lines", 0, "cups"], 2);
+      ensure(order).toHaveProperty("lines[0].cups");
+      ensure(order).not.toHaveProperty("customer.name", "Grace");
+      ensure(order).not.toHaveProperty("missing.path");
+    });
+    expect(rows.map((row) => row.compared)).toEqual([{ actual: "'Ada'" }, { actual: "2" }, { actual: "2" }, { actual: "'Ada'" }, undefined]);
+    expect(JSON.stringify(rows)).not.toContain("a long document");
+  });
+
+  it("masks a property that a credential's name leads to, and a declared secret", async () => {
+    const reply = { headers: { Authorization: "Bearer abc" }, till: { pin: "correct-horse-battery" } };
+    const { rows } = await step(() => {
+      ensure(reply).toHaveProperty("headers.Authorization");
+      ensure(reply.headers).toHaveProperty("Authorization");
+      ensure(reply).toHaveProperty("till.pin");
+    });
+    expect(rows.map((row) => row.masked)).toEqual([true, true, true]);
+    expect(JSON.stringify(rows)).not.toContain("Bearer abc");
+    expect(JSON.stringify(rows)).not.toContain("correct-horse");
+  });
+
+  it("calls no getter to read the property again", async () => {
+    let reads = 0;
+    const cup = {
+      get size() {
+        reads += 1;
+        return "large";
+      },
+    };
+    const { rows } = await step(() => {
+      ensure(cup).toHaveProperty("size");
+    });
+    expect(rows[0]?.compared).toEqual({ actual: "[Getter]" });
+    expect(reads).toBe(1);
+  });
+});
+
 describe("a poll whose values are withheld", () => {
   it("says only which matcher did not pass, not what it was asked for", async () => {
     let asked = 0;

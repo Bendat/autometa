@@ -297,7 +297,7 @@ describe("the rest of the world", () => {
       seen = { scenario, step, table, docString };
     });
     await build(root).steps[0]?.handler({});
-    expect(seen).toEqual({ scenario: { name: "", tags: [] }, step: { text: "", keyword: "", type: "unknown", line: 0 }, table: undefined, docString: undefined });
+    expect(seen).toEqual({ scenario: { name: "", tags: [], startedAt: expect.any(Date) }, step: { text: "", keyword: "", type: "unknown", line: 0 }, table: undefined, docString: undefined });
   });
 
   it("`log` and `attach` take text, bytes and data, and do nothing outside a running step", async () => {

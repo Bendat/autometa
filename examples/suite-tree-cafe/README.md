@@ -33,6 +33,7 @@ src/
     api.feature
     example/{node.ts, example.steps.ts, ordering.feature, rules.feature}     module api/example: rule hooks too
     other/{node.ts, other.steps.ts, ordering.feature}         module api/other
+    timing/{node.ts, timing.steps.ts, timing.feature, menu.ts}   module api/timing: `scenario.startedAt`, and a facet
     orders/{node.ts, orders.steps.ts, receipt.ts, orders.feature}   module api/orders: state slots
     orders/{data.steps.ts, note.ts}                          the same module's steps that declare a table and a doc string
     orders/refunds/{node.ts, refunds.steps.ts, refunds.feature}     submodule api/orders/refunds: three levels down
@@ -77,6 +78,8 @@ A feature at a node sees that node's steps, its group's and the root's. Both mod
 | A parameter type declared on the root is used in a group | `the api group serves a {drink}` |
 | A matcher declared on the root, as `ensure(x).toBeOnTheMenu()` and as `is.toBeOnTheMenu()` inside `toEqual` | `groups/api/api.steps.ts` |
 | The world's `ensure` is the whole assertion library (`.not`, `toBeGreaterThan`, ...), with the node's matchers added | `groups/loyalty/loyalty.steps.ts` |
+| `scenario.startedAt`: a `Before` hook and a later step read one moment; a feature-scoped fixture collects each scenario's, and `AfterFeature` checks no two are alike | `groups/api/timing/timing.steps.ts` |
+| A facet whose context names the root's matcher, used on every item of a list, negated too | `groups/api/timing/menu.ts` |
 | Two modules, one step text, no clash | `example.steps.ts`, `other.steps.ts` |
 | A module's `state`: `response<PlacedOrder>("Place Order")` and `slot<number>()`, written and read with property syntax by steps of one scenario | `groups/api/orders/node.ts`, `orders.steps.ts` |
 | A group's slot, given a default by a `Before` hook and seen by the modules below | `groups/api/node.ts`, `api.steps.ts` |

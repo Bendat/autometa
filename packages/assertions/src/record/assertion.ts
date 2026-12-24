@@ -5,7 +5,7 @@ import { EnsureAggregateError } from "../soft/failures";
 import type { AssertionEntry } from "./entry";
 import { recordMode, unrecorded } from "./modes";
 import { Fold, folding, isFolding, isRecording, record, wantsPass } from "./recorder";
-import { comparedValue, diffSides, expectedText, messageText, redactText, tableCompared, watchingMasks } from "./render";
+import { comparedLength, comparedProperty, comparedValue, diffSides, expectedText, messageText, redactText, tableCompared, watchingMasks } from "./render";
 
 /** The matchers whose passing record may say what they compared: the ones that compare values (`assertionChecks`). */
 const COMPARING = new Set([
@@ -98,7 +98,14 @@ function comparedOf(call: MatcherCall): AssertionEntry["compared"] {
   if (TABLE.has(call.name)) {
     return tableCompared(call.args[0], call.subject());
   }
-  return COMPARING.has(call.name) ? comparedValue(call.subject()) : undefined;
+  if (!COMPARING.has(call.name)) {
+    return undefined;
+  }
+  // What the matcher read, where that is one aspect of the value: the whole value is neither cheap nor wanted.
+  if (call.name === "toHaveLength") {
+    return comparedLength(call.subject());
+  }
+  return call.name === "toHaveProperty" ? comparedProperty(call.subject(), call.args[0]) : comparedValue(call.subject());
 }
 
 /** What a passing row says it expected. A table is shown by `compared` instead. */
