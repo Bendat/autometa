@@ -8,6 +8,7 @@ const toBeOnTheMenu = defineMatcher({ check: (drink: string) => ({ pass: drink !
 const toBeEven = defineMatcher({ check: (n: number) => ({ pass: n % 2 === 0 }) });
 type Matchers = { readonly toBeOnTheMenu: typeof toBeOnTheMenu; readonly toBeEven: typeof toBeEven };
 declare const menu: { readonly data: readonly { readonly drink: string; readonly price: number; readonly tags: string[] }[] };
+declare const price: number;
 
 defineSuite({ assertions: { matchers: { toBeOnTheMenu, toBeEven } } }).Then('callbacks', ({ ensure }) => {
   ensure(menu.data).pluck('drink').toSatisfyAll((d) => d.toBeOnTheMenu());
@@ -33,9 +34,9 @@ defineSuite({ assertions: { matchers: { toBeOnTheMenu, toBeEven } } }).Then('cal
   // the array keeps its own type after `each`
   const after = ensure([1, 2]).each((n) => n.toBeEven()).value;
   type _after = Assert<Equal<typeof after, number[]>>;
-  // an optional property that is not an array has no `each`
-  // @ts-expect-error  `price` is a number
-  ensure(menu.data[0]!.price).each(() => undefined);
+  // a subject that is not an array has no `each`
+  // @ts-expect-error  a price is a number
+  ensure(price).each(() => undefined);
 
   // @ts-expect-error  toBeEven takes a number: not offered on a drink's name
   ensure(menu.data).pluck('drink').toSatisfyAll((d) => d.toBeEven());
