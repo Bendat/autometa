@@ -956,7 +956,7 @@ export interface PerfThresholdsInput extends PerfPeriodThresholdsInput {
   /**
    * Bounds on a period of `perf.periods`, by its name, each with the shape of the load's own (`run`, `scenarios`,
    * `steps`, `operations`) and judged on that period's figures only. With `stopOnFail`, a bound is checked only while its
-   * period is open. A period in which nothing was measured fails its bounds. Unset by default.
+   * period is open, and its `delay` is counted from the period's start. A period in which nothing was measured fails its bounds. Unset by default.
    *
    * @example
    * environments: {

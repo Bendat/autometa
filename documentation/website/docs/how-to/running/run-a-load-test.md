@@ -622,7 +622,7 @@ Thresholds
 
 - A `rate` in a period is over the part of the period that was measured, and `dropped` counts the arrivals due in it.
 - A period that nothing was due in, because the load was stopped before it opened, leaves its bounds not measured, which fails them.
-- A `stopOnFail` bound in a period is checked only while the period is open, so a bound on a later period never stops the load early.
+- A `stopOnFail` bound in a period is checked only while the period is open, so a bound on a later period never stops the load early. Its `delay` is counted from the period's start, not the load's: with a period from `1m` and a `delay` of `30s`, the bound is first checked a minute and a half in.
 - A name that `perf.periods` does not declare is refused before the load starts ([AM3606](../../reference/technical/error-codes.md#am3606)).
 
 ### Read the periods in the terminal

@@ -640,7 +640,7 @@ and `perf.thresholds.periods.<name>.run.<metric>.stopOnFail.hold`, and likewise
 `perf.thresholds.periods.<name>.operations.<operation>.<metric>.stopOnFail`,
 `perf.thresholds.periods.<name>.operations.<operation>.<metric>.stopOnFail.delay` and
 `perf.thresholds.periods.<name>.operations.<operation>.<metric>.stopOnFail.hold`. A period's `stopOnFail` is checked only
-while its period is open.
+while its period is open, and its `delay` is counted from the period's start.
 
 ## Multiple runner targets
 
