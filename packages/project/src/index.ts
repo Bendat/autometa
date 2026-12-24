@@ -217,4 +217,13 @@ export {
   type StepId,
   type StepInput,
   type StepKeyword,
+  AM3604,
+  PERF_GRAMMAR_TEXT,
+  PERF_TAG,
+  PERF_TAG_PREFIX,
+  PERF_WEIGHT_PREFIX,
+  isPerfTag,
+  perfValueAdvice,
+  readPerfTag,
+  type PerfTagReading,
 } from "./pure";
