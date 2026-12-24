@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
@@ -136,6 +136,43 @@ describe("vitest plugin transform", () => {
       const alt = await transformFrom(dir, feature);
       expect(base).not.toEqual(alt);
       expect(alt).toContain("alt");
+    });
+  });
+
+  describe("strings written into the generated module", () => {
+    // Strings that would end a script element or a line if written into the generated source as they are.
+    const hostile = "</script><script>alert(1)</script>\u2028\u2029\"'`${x}";
+    const feature = `Feature: ${hostile}\n  Scenario: S\n    Given a step\n`;
+
+    const generate = async (dir: string, featurePath: string): Promise<string> => {
+      const plugin = autometa() as unknown as Hooks;
+      await plugin.configResolved({ root: dir });
+      return (await plugin.transform(feature, featurePath))?.code ?? "";
+    };
+    const literal = (code: string, key: string): unknown =>
+      JSON.parse(new RegExp(`^\\s*${key}: (".*"),$`, "mu").exec(code)?.[1] ?? "null");
+
+    it("keeps the feature's text and path inside their literals, with the same values", async () => {
+      const dir = materializeProject(project("resolution/named-config"), join(scratch, "hostile-feature"));
+      const featurePath = join(dir, "features", "a<b\u2028c.feature").replace(/\\/gu, "/");
+      const code = await generate(dir, featurePath);
+      expect(code).not.toMatch(/[<\u2028\u2029]/u);
+      expect(literal(code, "source")).toBe(feature);
+      expect(literal(code, "feature")).toBe(featurePath);
+    });
+
+    it("keeps a step file's path inside its loader's literals", async () => {
+      const dir = materializeProject(project("resolution/named-config"), join(scratch, "hostile-step"));
+      // Windows refuses `<` in a name.
+      const name = process.platform === "win32" ? "a\u2028b.steps.ts" : "a<b\u2028c.steps.ts";
+      writeFileSync(join(dir, "steps", name), "export {};\n");
+      const code = await generate(dir, join(dir, "features", "named.feature"));
+      expect(code).toContain("steps.ts");
+      expect(code).not.toMatch(/[<\u2028\u2029]/u);
+      const line = code.split("\n").find((candidate) => candidate.includes("\\u2028c") || candidate.includes("\\u2028b"));
+      const [, key, specifier] = /^\s*(".*"): \(\) => import\((".*")\)/u.exec(line ?? "") ?? [];
+      expect(JSON.parse(key ?? "null")).toBe(join(dir, "steps", name).replace(/\\/gu, "/"));
+      expect(JSON.parse(specifier ?? "null")).toBe(`../steps/${name}`);
     });
   });
 
