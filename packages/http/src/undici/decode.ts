@@ -2,7 +2,7 @@
  * Decodes a response body by its `Content-Encoding`, as `fetch` does: `request()` hands over the bytes as they were
  * sent.
  */
-import { Duplex, pipeline, Readable, type Transform } from "node:stream";
+import { Duplex, pipeline, type Readable, type Transform } from "node:stream";
 import * as zlib from "node:zlib";
 
 /** As fetch and curl: what arrived of a body that was cut short is read, not refused. */
@@ -21,28 +21,52 @@ const createZstdDecompress = Number.parseInt(process.versions["undici"] ?? "", 1
   : undefined;
 
 /**
- * `deflate` is sent both with and without its zlib header, so the first byte says which inflater to use. Pulled through
- * an async generator, it reads the body only as fast as its reader does, as the other decoders do.
+ * `deflate` is sent both with and without its zlib header, so the first byte says which inflater to use. The inflater
+ * is paused while the reader is behind and resumed when it reads, so a highly compressed body is not inflated whole
+ * into memory; destroying this destroys the inflater, so a cancelled read lets the response go, as the other decoders
+ * do.
  */
-const inflate = (): Duplex =>
-  Duplex.from(async function* (source: AsyncIterable<Buffer>) {
-    const chunks = source[Symbol.asyncIterator]();
-    let first = await chunks.next();
-    while (first.done !== true && first.value.length === 0) first = await chunks.next();
-    if (first.done === true) return;
-    const head: Buffer = first.value;
-    const inflater = ((head[0] ?? 0) & 0x0f) === 0x08 ? zlib.createInflate(INFLATE) : zlib.createInflateRaw(INFLATE);
-    async function* body(): AsyncGenerator<Buffer> {
-      yield head;
-      for (let next = await chunks.next(); next.done !== true; next = await chunks.next()) yield next.value;
+class Inflate extends Duplex {
+  private inflater?: Transform;
+
+  override _write(chunk: Buffer, _encoding: BufferEncoding, callback: (error?: Error | null) => void): void {
+    if (chunk.length === 0) return callback();
+    const inflater = (this.inflater ??= this.start(chunk));
+    if (inflater.write(chunk)) callback();
+    else inflater.once("drain", () => callback());
+  }
+
+  override _final(callback: (error?: Error | null) => void): void {
+    if (this.inflater === undefined) {
+      this.push(null);
+      return callback();
     }
-    // A failure in either reaches the generator, and so whoever reads the stream it feeds.
-    yield* pipeline(Readable.from(body(), { objectMode: false }), inflater, () => undefined);
-  });
+    this.inflater.end(callback);
+  }
+
+  override _read(): void {
+    this.inflater?.resume();
+  }
+
+  override _destroy(error: Error | null, callback: (error?: Error | null) => void): void {
+    this.inflater?.destroy();
+    callback(error);
+  }
+
+  private start(first: Buffer): Transform {
+    const inflater = ((first[0] ?? 0) & 0x0f) === 0x08 ? zlib.createInflate(INFLATE) : zlib.createInflateRaw(INFLATE);
+    inflater.on("data", (data: Buffer) => {
+      if (!this.push(data)) inflater.pause();
+    });
+    inflater.on("end", () => this.push(null));
+    inflater.on("error", (error) => this.destroy(error));
+    return inflater;
+  }
+}
 
 const decoderFor = (coding: string): Duplex | undefined => {
   if (coding === "gzip" || coding === "x-gzip") return zlib.createGunzip(INFLATE);
-  if (coding === "deflate") return inflate();
+  if (coding === "deflate") return new Inflate();
   if (coding === "br") return zlib.createBrotliDecompress(BROTLI);
   if (coding === "zstd") return createZstdDecompress?.();
   return undefined;
