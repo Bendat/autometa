@@ -171,6 +171,17 @@ describe("the schedule of a load with groups (PF48)", () => {
     // The picks are those of the plain seed, as a load with one model has always made them.
     expect(log.filter((each) => each.timed)[0]?.at).toBe(300);
   });
+
+  it("waits out a load's whole warm-up when its last warm-up arrival is done early", async () => {
+    const log: Ran[] = [];
+    const mix = [{ scenario: scenario("search"), weight: 1 }];
+    // Two a second: the warm-up's 300 ms holds one arrival, at 0, which ends at once.
+    const model = { kind: "open", maxVus: 1, stages: [{ durationMs: 1000, from: 2, to: 2 }] } as const;
+    const outcome = await run({ mix, model, warmUpMs: 300 }, log);
+    expect(outcome.groups[0]?.startMs).toBe(300);
+    expect(log.filter((each) => !each.timed).map((each) => each.at)).toEqual([0]);
+    expect(log.filter((each) => each.timed)[0]?.at).toBe(300);
+  });
 });
 
 describe("the duration ceiling on a load that counts iterations (PF36)", () => {

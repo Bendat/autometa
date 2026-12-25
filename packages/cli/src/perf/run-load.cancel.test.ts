@@ -127,6 +127,61 @@ describe("a load stopped before it starts", () => {
   });
 });
 
+describe("a load stopped while it gets ready", () => {
+  const twoScenarios = [
+    { scenario: scenario("Search the menu"), weight: 1 },
+    { scenario: scenario("Order a drink"), weight: 1 },
+  ];
+
+  it("runs no smoke pass and starts no load when it is stopped during the set-up", async () => {
+    const load = fakeLoad();
+    const controller = new AbortController();
+    load.setUp.mockImplementation(async () => controller.abort());
+    const drive = vi.fn();
+    const phases: LoadPhase[] = [];
+    const { state } = start({
+      load: load as unknown as LoadRuntime,
+      mix: twoScenarios,
+      model: { kind: "closed", vus: 1, iterations: 1 },
+      smoke: true,
+      drive,
+      signal: controller.signal,
+      onPhase: (phase) => void phases.push(phase),
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(load.iterate).not.toHaveBeenCalled();
+    expect(drive).not.toHaveBeenCalled();
+    expect(phases).toEqual(["set-up", "tear-down"]);
+    expect(load.tearDown).toHaveBeenCalledTimes(1);
+    expect(state.outcome).toMatchObject({ kind: "ran", iterations: 0, stopped: true });
+  });
+
+  it("runs no more of the smoke pass and starts no load when it is stopped during it", async () => {
+    const load = fakeLoad();
+    const controller = new AbortController();
+    load.iterate.mockImplementation(async (run: LoadScenario, begun: { vu: number; timed: boolean }) => {
+      controller.abort();
+      return { iteration: { ...begun, scenario: run.fullName } };
+    });
+    const drive = vi.fn();
+    const phases: LoadPhase[] = [];
+    const { state } = start({
+      load: load as unknown as LoadRuntime,
+      mix: twoScenarios,
+      model: { kind: "closed", vus: 1, iterations: 1 },
+      smoke: true,
+      drive,
+      signal: controller.signal,
+      onPhase: (phase) => void phases.push(phase),
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(load.iterate).toHaveBeenCalledTimes(1);
+    expect(drive).not.toHaveBeenCalled();
+    expect(phases).toEqual(["set-up", "smoke", "tear-down"]);
+    expect(state.outcome).toMatchObject({ kind: "ran", iterations: 0, stopped: true });
+  });
+});
+
 describe("a load's figures so far", () => {
   it("are worked out once a second, for the live line and the checks alike", async () => {
     const ticked: RanLoad[] = [];
