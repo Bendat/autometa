@@ -325,6 +325,8 @@ export class LoadMeasurements {
           const calls = this.callsInStep.get(iteration);
           this.callsInStep.delete(iteration);
           if (!iteration.timed) return;
+          // A skipped step did not run (one after a failed step is skipped): its 0 ms is no sample of the step's time.
+          if (event.metadata?.status === "skipped") return;
           const failed = event.metadata?.status === "failed";
           const where = `${iteration.scenario} › ${event.step.keyword.trim()} ${event.step.text}`;
           if (failed && !this.failedSteps.has(iteration)) this.failedSteps.set(iteration, where);
