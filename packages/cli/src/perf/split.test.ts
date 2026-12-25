@@ -2,17 +2,15 @@ import { describe, expect, it } from "vitest";
 
 import type { LoadModel } from "./model";
 import { arrivalOffsets } from "./schedule";
-import { mostWorkers, shareOf, splitGroup, splitModel, type ModelShare } from "./split";
+import { mostWorkers, shareOf, splitGroup, splitModel } from "./split";
 
 describe("sharing a load between workers (PF38)", () => {
   it("splits a closed model's users as evenly as can be, and nothing else", () => {
     const model: LoadModel = { kind: "closed", vus: 5, iterations: 20, pacingMs: 100 };
-    const shares = [0, 1].map((k) => splitModel(model, 2, k));
-    expect(shares.map((share) => share.model)).toEqual([
+    expect([0, 1].map((k) => splitModel(model, 2, k))).toEqual([
       { kind: "closed", vus: 3, iterations: 20, pacingMs: 100 },
       { kind: "closed", vus: 2, iterations: 20, pacingMs: 100 },
     ]);
-    expect(shares.map((share) => share.offsetMs)).toEqual([0, 0]);
     expect([0, 1, 2].map((k) => shareOf(7, 3, k))).toEqual([3, 2, 2]);
   });
 
@@ -27,14 +25,13 @@ describe("sharing a load between workers (PF38)", () => {
       maxQueued: 4,
     };
     // The whole schedule on each worker, of which the second takes arrivals 1, 3, 5 and so on.
-    expect(splitModel(model, 2, 1)).toEqual({ model: { ...model, maxVus: 4, maxQueued: 2, share: { of: 2, index: 1 } }, offsetMs: 0 });
-    expect(splitModel(model, 2, 0).model.share).toEqual({ of: 2, index: 0 });
+    expect(splitModel(model, 2, 1)).toEqual({ ...model, maxVus: 4, maxQueued: 2, share: { of: 2, index: 1 } });
+    expect(splitModel(model, 2, 0)).toMatchObject({ share: { of: 2, index: 0 } });
   });
 
   // What the workers send together is the load's own schedule, arrival for arrival: a ramp split by dividing its rate
   // would send a burst from every worker at each arrival its share reaches at once.
-  const due = (share: ModelShare): number[] =>
-    share.model.kind === "open" ? [...arrivalOffsets(share.model.stages, share.model.share)].map((at) => at + share.offsetMs) : [];
+  const due = (share: LoadModel): number[] => (share.kind === "open" ? [...arrivalOffsets(share.stages, share.share)] : []);
 
   it.each([
     ["a ramp from nothing", [{ durationMs: 10_000, from: 0, to: 20 }]],
@@ -55,8 +52,8 @@ describe("sharing a load between workers (PF38)", () => {
 
   it("splits a share again into shares of the whole schedule", () => {
     const model: LoadModel = { kind: "open", stages: [{ durationMs: 1_000, from: 12, to: 12 }], maxVus: 12 };
-    const half = splitModel(model, 2, 1).model;
-    expect(splitModel(half, 3, 2).model).toMatchObject({ share: { of: 6, index: 5 } });
+    const half = splitModel(model, 2, 1);
+    expect(splitModel(half, 3, 2)).toMatchObject({ share: { of: 6, index: 5 } });
   });
 
   it("refuses a share that is not one", () => {
@@ -71,15 +68,15 @@ describe("sharing a group between workers (PF49)", () => {
   it("puts one user on each of the first workers when a closed group has fewer users than workers", () => {
     const model: LoadModel = { kind: "closed", vus: 2, durationMs: 1000 };
     expect([0, 1, 2].map((k) => splitGroup(model, 3, k))).toEqual([
-      { model: { kind: "closed", vus: 1, durationMs: 1000 }, offsetMs: 0 },
-      { model: { kind: "closed", vus: 1, durationMs: 1000 }, offsetMs: 0 },
+      { kind: "closed", vus: 1, durationMs: 1000 },
+      { kind: "closed", vus: 1, durationMs: 1000 },
       undefined,
     ]);
   });
 
   it("gives an open group's rate to the workers that have a user for it, so no arrival is left without one", () => {
     const model: LoadModel = { kind: "open", stages: [{ durationMs: 1000, from: 20, to: 20 }], maxVus: 1 };
-    expect(splitGroup(model, 2, 0)).toEqual({ model, offsetMs: 0 });
+    expect(splitGroup(model, 2, 0)).toEqual(model);
     expect(splitGroup(model, 2, 1)).toBeUndefined();
   });
 

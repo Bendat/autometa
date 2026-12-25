@@ -9,31 +9,23 @@ import type { LoadModel } from "./model";
 export const shareOf = (total: number, workers: number, k: number): number =>
   Math.floor(total / workers) + (k < total % workers ? 1 : 0);
 
-/** Worker `k`'s share of a load (from 0), and how long after the others' start its schedule starts. */
-export interface ModelShare {
-  readonly model: LoadModel;
-  readonly offsetMs: number;
-}
-
-export function splitModel(model: LoadModel, workers: number, k: number): ModelShare {
+/** Worker `k`'s share of a load (from 0): a model it runs from the same start as the others. */
+export function splitModel(model: LoadModel, workers: number, k: number): LoadModel {
   if (!Number.isInteger(workers) || workers < 1 || !Number.isInteger(k) || k < 0 || k >= workers) {
     throw new RangeError(`worker ${String(k)} of ${String(workers)} is not a share of a load`);
   }
   if (model.kind === "closed") {
-    return { model: { ...model, vus: shareOf(model.vus, workers, k) }, offsetMs: 0 };
+    return { ...model, vus: shareOf(model.vus, workers, k) };
   }
-  if (workers === 1) return { model, offsetMs: 0 };
+  if (workers === 1) return model;
   // Every worker keeps the whole schedule and sends its turn of the arrivals, so together they send the load's own
   // schedule, a ramp's included. A share split again is a turn of the whole schedule too.
   const { of, index } = model.share ?? { of: 1, index: 0 };
   return {
-    model: {
-      ...model,
-      maxVus: shareOf(model.maxVus, workers, k),
-      ...(model.maxQueued !== undefined ? { maxQueued: shareOf(model.maxQueued, workers, k) } : {}),
-      share: { of: of * workers, index: index + of * k },
-    },
-    offsetMs: 0,
+    ...model,
+    maxVus: shareOf(model.maxVus, workers, k),
+    ...(model.maxQueued !== undefined ? { maxQueued: shareOf(model.maxQueued, workers, k) } : {}),
+    share: { of: of * workers, index: index + of * k },
   };
 }
 
@@ -45,7 +37,7 @@ export const mostWorkers = (model: LoadModel): number => (model.kind === "closed
  * than there are workers goes to the first workers, one user each, and an open one's rate is divided among those alone,
  * so no arrival lands where there is no user for it.
  */
-export function splitGroup(model: LoadModel, workers: number, k: number): ModelShare | undefined {
+export function splitGroup(model: LoadModel, workers: number, k: number): LoadModel | undefined {
   const carriers = Math.min(workers, mostWorkers(model));
   return k < carriers ? splitModel(model, carriers, k) : undefined;
 }
