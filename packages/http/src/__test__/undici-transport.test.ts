@@ -353,13 +353,16 @@ describe("a compressed response", () => {
 
   it.each(["gzip", "deflate", "raw deflate", "br"])("lets go of the connection when a decoded %s stream is cancelled", async (kind) => {
     const closed = new Promise<void>((resolve) => (closedEarly = resolve));
-    const agent = new Agent();
-    const response = await undiciFetch(agent)(`${url}/${encodeURIComponent(`endless ${kind}`)}`);
-    const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+    // One connection to the origin: a cancelled response that kept it would stall the request after it.
+    const transport = createUndiciTransport({ connections: 1 });
+    const http = HTTP.create({ transport }).url(url);
+    const response = await http.route(`endless ${kind}`).asStream().get();
+    const reader = (response.data as ReadableStream<Uint8Array>).getReader();
     expect(Buffer.from((await reader.read()).value ?? []).toString()).toBe("espresso");
     await reader.cancel();
     await closed;
-    await agent.close();
+    expect((await http.route("gzip").get()).data).toEqual(JSON.parse(order));
+    await transport.close();
   }, 3000);
 });
 
