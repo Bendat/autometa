@@ -28,10 +28,12 @@ import {
   figuresOf,
   flaggedScenarios,
   formatFigure,
+  gateOf,
   overshootOf,
   percentileOf,
   scenarioFlagList,
   scenarioFlags,
+  stoppedTheLoad,
   stepFlagList,
   stepFlags,
   stepsOf,
@@ -495,5 +497,34 @@ describe("the verdict's context and planned end, by groups (D-220)", () => {
     expect(headline({ ...stopped, wallMs: 361_000, groups: [search] })).toBe(
       "Worker 2 ended before its share was done, which stopped the load at 6m of 6m."
     );
+  });
+});
+
+describe("the gate and the stop, when nothing finished or names are shared", () => {
+  it("keeps a measured failure in the gate though no iteration completed, and leaves the unmeasured ones out", () => {
+    // Every arrival was dropped: nothing completed, and the dropped bound was still measured and failed.
+    const starved = cafeLoad({
+      iterations: 0,
+      thresholds: [
+        { target: "run", metric: "dropped", bound: "= 0", comparison: "=", figure: 0, measured: 4, passed: false },
+        { target: "run", metric: "p95", bound: "< 1s", comparison: "<", figure: 1000, passed: false },
+      ],
+    });
+    expect(verdictOf(starved)).toMatchObject({ tone: "fail", label: "Failed" });
+    expect(gateOf(starved).failed).toHaveLength(1);
+    expect(gateOf(starved).failed[0]?.outcome).toMatchObject({ metric: "dropped", measured: 4 });
+  });
+
+  it("names the stopping threshold by its feature file too, when two features share a scenario's name", () => {
+    const bound = { target: "scenario", name: "Order a coffee", metric: "p95", bound: "< 1s", comparison: "<", figure: 1000, passed: false } as const;
+    const inFront = { ...bound, uri: "features/front.feature", measured: 1200 };
+    const inBack = { ...bound, uri: "features/back.feature", measured: 1500 };
+    const record = cafeLoad({
+      stopped: true,
+      thresholds: [inFront, inBack],
+      stoppedBy: { target: "scenario", name: "Order a coffee", uri: "features/back.feature", metric: "p95", bound: "< 1s", comparison: "<", figure: 1000, failingMs: 30_000 },
+    });
+    expect(stoppedTheLoad(record, inFront)).toBe(false);
+    expect(stoppedTheLoad(record, inBack)).toBe(true);
   });
 });

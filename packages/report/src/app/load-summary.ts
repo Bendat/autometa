@@ -558,6 +558,8 @@ export const stoppedTheLoad = (record: LoadSummaryRecord, outcome: LoadThreshold
     by !== undefined &&
     by.target === outcome.target &&
     by.name === outcome.name &&
+    // Two features may share a scenario's full name: its file tells their thresholds apart (AM3609).
+    by.uri === outcome.uri &&
     by.metric === outcome.metric &&
     by.bound === outcome.bound &&
     by.period === outcome.period
@@ -754,8 +756,10 @@ export function runFlags(record: LoadSummaryRecord): Flag[] {
 
 /** The gate line: the failed thresholds worst first, the held ones, and the run's flags (D-218 L3, DL19 to DL21). */
 export function gateOf(record: LoadSummaryRecord): Gate {
-  const measured = record.iterations > 0;
-  const failed = measured ? failedWorstFirst(record.thresholds) : [];
+  // With nothing finished, a bound fails unmeasured and the gate leaves it out; one still measured (dropped) stays.
+  const failed = failedWorstFirst(record.thresholds).filter(
+    (outcome) => record.iterations > 0 || outcome.measured !== undefined
+  );
   const held = record.thresholds.filter((outcome) => outcome.passed);
   const measures = [...new Set(held.map((outcome) => `${LEVEL[outcome.target]} ${outcome.metric}`))];
   return {
