@@ -138,13 +138,6 @@ describe("the schedule of a load with groups (PF48)", () => {
     expect(outcome).toMatchObject({ iterations: 0, groups: [] });
   });
 
-  it("starts a worker's share of a group later by its stagger", async () => {
-    const log: Ran[] = [];
-    await run({ groups: [{ ...late, offsetMs: 50 }] }, log);
-    expect(log[0]?.at).toBe(550);
-    expect(log.find((each) => each.timed)?.at).toBe(850);
-  });
-
   it("picks each group from a stream of its own, so changing one group never changes another's sequence (PF50)", async () => {
     const mix = ["a", "b", "c"].map((name) => ({ scenario: scenario(name), weight: 1 }));
     const picker: RunGroup = { name: "picker", model: { kind: "closed", vus: 1, iterations: 12 }, startAtMs: 0, warmUpMs: 0, mix };

@@ -27,8 +27,6 @@ export interface LoadWorkerGroup {
   readonly model: LoadModel;
   readonly startAtMs: number;
   readonly warmUpMs: number;
-  /** How long after the group's start the worker's share of it starts. */
-  readonly offsetMs: number;
   /** The group's scenarios by identity, and their weights within it. */
   readonly mix: readonly { readonly scenario: string; readonly weight: number }[];
 }
@@ -52,11 +50,10 @@ export interface LoadWorkerInit {
   readonly assertionRecords?: "all";
   /** The scenarios of the load by identity (`loadScenarioId`), and their weights: the worker finds the same ones. */
   readonly mix: readonly { readonly scenario: string; readonly weight: number }[];
-  /** The worker's share of the model, and how long after the start its schedule starts; absent with `loadGroups`. */
+  /** The worker's share of the model; absent with `loadGroups`. */
   readonly model?: LoadModel;
   /** The worker's share of each group it carries any of; present for a load with groups, and then maybe empty. */
   readonly loadGroups?: readonly LoadWorkerGroup[];
-  readonly offsetMs: number;
   /** The ceiling on the load's length (PF36), for a share with no length of its own. */
   readonly limitMs?: number;
   readonly seed: number;

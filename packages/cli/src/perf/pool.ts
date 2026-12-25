@@ -37,10 +37,10 @@ import { splitGroup, splitModel } from "./split";
 export const AM3608 = "AM3608";
 
 /** What every worker is given: the same project and load, each with its own share. */
-export type LoadPoolInit = Omit<LoadWorkerInit, "number" | "model" | "loadGroups" | "offsetMs" | "seed">;
+export type LoadPoolInit = Omit<LoadWorkerInit, "number" | "model" | "loadGroups" | "seed">;
 
 /** A group of the whole load, as the pool shares it out. */
-export type PoolGroup = Omit<LoadWorkerGroup, "offsetMs">;
+export type PoolGroup = LoadWorkerGroup;
 
 export interface LoadPoolOptions {
   readonly workers: number;
@@ -80,16 +80,15 @@ export interface LoadPoolOptions {
 export type PooledLoad = Omit<RanLoad, "kind" | "seed" | "stopped">;
 
 /** Worker `k`'s part of the load: its share of the model, or of each group it carries any of. */
-function shareFor(options: LoadPoolOptions, k: number): Pick<LoadWorkerInit, "model" | "loadGroups" | "offsetMs"> {
+function shareFor(options: LoadPoolOptions, k: number): Pick<LoadWorkerInit, "model" | "loadGroups"> {
   if (options.groups) {
     const groups = options.groups.flatMap((group) => {
       const share = splitGroup(group.model, options.workers, k);
-      return share ? [{ ...group, model: share.model, offsetMs: share.offsetMs }] : [];
+      return share ? [{ ...group, model: share }] : [];
     });
-    return { loadGroups: groups, offsetMs: 0 };
+    return { loadGroups: groups };
   }
-  const share = splitModel(options.model as LoadModel, options.workers, k);
-  return { model: share.model, offsetMs: share.offsetMs };
+  return { model: splitModel(options.model as LoadModel, options.workers, k) };
 }
 
 /** When a group's measured schedule is due to begin, on the load's clock. */

@@ -153,7 +153,7 @@ export function runLoadWorker(channel: LoadWorkerChannel): void {
         load,
         exemplars,
         beforeTearDown: sendFigures,
-        ...(loadGroups ? { groups: loadGroups } : { mix, ...(init.model ? { model: init.model } : {}), warmUpMs: init.warmUpMs, offsetMs: init.offsetMs }),
+        ...(loadGroups ? { groups: loadGroups } : { mix, ...(init.model ? { model: init.model } : {}), warmUpMs: init.warmUpMs }),
         seed: init.seed,
         ...(periods ? { periods } : {}),
         ...(init.limitMs !== undefined ? { limitMs: init.limitMs } : {}),

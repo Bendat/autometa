@@ -84,7 +84,6 @@ describe("a load's worker", () => {
         featureFiles: [join(dir, "src", "features", "bakery.feature")],
         mix: [{ scenario: "src/features/bakery.feature#The bakery under load › Buy a loaf", weight: 1 }],
         model: { kind: "closed", vus: 1, iterations: 1 },
-        offsetMs: 0,
         seed: 1,
         warmUpMs: 0,
         beforeRun: [],

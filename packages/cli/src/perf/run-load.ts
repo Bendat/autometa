@@ -29,8 +29,6 @@ export interface RunGroup {
   readonly startAtMs: number;
   /** How long it runs its model unmeasured from its start; its measured schedule begins after it. */
   readonly warmUpMs: number;
-  /** A worker's stagger of this group (PF49), added to its start. */
-  readonly offsetMs?: number;
   readonly mix: ReadonlyArray<{ readonly scenario: LoadScenario; readonly weight: number }>;
 }
 
@@ -46,7 +44,7 @@ export interface RunLoadOptions {
   /** The load's one model. A load with `groups` has none. */
   readonly model?: LoadModel;
   /**
-   * The load's groups (PF45), instead of `model`, `warmUpMs` and `offsetMs`: each runs side by side with the others,
+   * The load's groups (PF45), instead of `model` and `warmUpMs`: each runs side by side with the others,
    * from its own start, picking from its own stream (the seed and its name). A worker's share may hold none.
    */
   readonly groups?: readonly RunGroup[];
@@ -74,8 +72,6 @@ export interface RunLoadOptions {
    * process has run the gate once, for the whole load.
    */
   readonly smoke?: boolean;
-  /** How long after the set-up the model starts, in ms: a worker's share starts staggered so arrivals interleave. */
-  readonly offsetMs?: number;
   /**
    * Called once a second during the measured load with what was measured since the last call, which is then forgotten
    * here: how a worker sends its figures to the main process (PF26). With it, the outcome's figures and iterations are
@@ -161,7 +157,6 @@ interface Plan {
   readonly model: LoadModel;
   readonly startAtMs: number;
   readonly warmUpMs: number;
-  readonly offsetMs: number;
   readonly seed: number;
   readonly mix: RunGroup["mix"];
 }
@@ -211,10 +206,10 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
   }
   let plans: Plan[];
   if (options.groups) {
-    plans = options.groups.map((group) => ({ ...group, offsetMs: group.offsetMs ?? 0, seed: groupSeed(seed, group.name) }));
+    plans = options.groups.map((group) => ({ ...group, seed: groupSeed(seed, group.name) }));
   } else if (options.model) {
     const whole = { name: DEFAULT_GROUP, model: options.model, mix, seed, startAtMs: 0 };
-    plans = [{ ...whole, warmUpMs: options.warmUpMs ?? 0, offsetMs: options.offsetMs ?? 0 }];
+    plans = [{ ...whole, warmUpMs: options.warmUpMs ?? 0 }];
   } else {
     throw new RangeError("A load needs a model or groups");
   }
@@ -403,8 +398,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
     let warming = false;
     const run = async (plan: Plan): Promise<void> => {
       const weighted = plan.mix.map(({ scenario, weight }) => ({ item: scenario, weight }));
-      const startsAt = plan.startAtMs + plan.offsetMs;
-      if (startsAt > 0) await waitUntil(clock, loadStart + startsAt, signal);
+      if (plan.startAtMs > 0) await waitUntil(clock, loadStart + plan.startAtMs, signal);
       // The warm-up: the model's first stretch, untimed and unmeasured. It picks from its own sequence, so the measured
       // load picks the same scenarios for a seed however many warm-up iterations ran.
       if (plan.warmUpMs > 0) {
@@ -424,7 +418,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
         else await runOpen({ ...warmUp, ...model });
         // The measured schedule begins when the warm-up's time is up, not when its last iteration happens to end: for a
         // load with one model as for each group.
-        await waitUntil(clock, loadStart + startsAt + plan.warmUpMs, signal);
+        await waitUntil(clock, loadStart + plan.startAtMs + plan.warmUpMs, signal);
       }
       // A load stopped before its measured schedule begins measures nothing.
       const skipped = signal?.aborted === true;

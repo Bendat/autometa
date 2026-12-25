@@ -85,15 +85,13 @@ describe("a load with groups over workers (PF49)", () => {
       {
         ...groups[0],
         model: { kind: "open", stages: [{ durationMs: 1000, from: 20, to: 20 }], maxVus: 4, share: { of: 2, index: 0 } },
-        offsetMs: 0,
       },
-      { ...groups[1], offsetMs: 0 },
+      groups[1],
     ]);
     expect(workers.inits[1]?.loadGroups).toEqual([
       {
         ...groups[0],
         model: { kind: "open", stages: [{ durationMs: 1000, from: 20, to: 20 }], maxVus: 4, share: { of: 2, index: 1 } },
-        offsetMs: 0,
       },
     ]);
   });
