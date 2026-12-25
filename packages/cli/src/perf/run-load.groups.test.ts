@@ -110,7 +110,8 @@ describe("the schedule of a load with groups (PF48)", () => {
     expect(outcome.figures.scenarios.find((each) => each.scenario === "feed")?.latency.max).toBeLessThan(20);
     expect(outcome.groups).toEqual([
       { name: "steady", scenarios: [loadScenarioId({ fullName: "search" })], startMs: 0, endMs: 2000 },
-      { name: "late", scenarios: [loadScenarioId({ fullName: "feed" })], startMs: 800, endMs: 1710 },
+      // The feed's schedule is a second long from 800 ms: it is measured to 1800, though its last arrival ends at 1710.
+      { name: "late", scenarios: [loadScenarioId({ fullName: "feed" })], startMs: 800, endMs: 1800 },
     ]);
     // The load ends when the last group ends.
     expect(outcome.wallMs).toBe(2000);
@@ -118,8 +119,8 @@ describe("the schedule of a load with groups (PF48)", () => {
 
   it("measures the load from the first group to start being measured", async () => {
     const outcome = await run({ groups: [late] }, []);
-    expect(outcome.wallMs).toBe(910);
-    expect(outcome.groups?.[0]).toMatchObject({ startMs: 800, endMs: 1710 });
+    expect(outcome.wallMs).toBe(1000);
+    expect(outcome.groups?.[0]).toMatchObject({ startMs: 800, endMs: 1800 });
   });
 
   it("does not wait out a group's start once the load is stopped", async () => {
@@ -181,6 +182,36 @@ describe("the schedule of a load with groups (PF48)", () => {
     expect(outcome.groups[0]?.startMs).toBe(300);
     expect(log.filter((each) => !each.timed).map((each) => each.at)).toEqual([0]);
     expect(log.filter((each) => each.timed)[0]?.at).toBe(300);
+  });
+
+  it("measures an open load to the end of its schedule, though its last arrival is done early", async () => {
+    const mix = [{ scenario: scenario("search"), weight: 1 }];
+    // Two a second for a second: the last arrival is due at 500 ms and done at 510.
+    const model = { kind: "open", maxVus: 1, stages: [{ durationMs: 1000, from: 2, to: 2 }] } as const;
+    const outcome = await run({ mix, model }, []);
+    expect(outcome.groups[0]).toMatchObject({ startMs: 0, endMs: 1000 });
+    expect(outcome.wallMs).toBe(1000);
+  });
+
+  it("gives onTick and the checks the second just sent to onWindow, not the empty figures after it", async () => {
+    const mix = [{ scenario: scenario("search"), weight: 1 }];
+    const model = { kind: "closed", vus: 1, durationMs: 2500, pacingMs: 100 } as const;
+    const sent: number[] = [];
+    const ticked: number[] = [];
+    const checked: number[] = [];
+    await run(
+      {
+        mix,
+        model,
+        onWindow: (window) => void sent.push(window.figures.scenarios[0]?.latency.count ?? 0),
+        onTick: (soFar) => void ticked.push(soFar.figures.scenarios[0]?.latency.count ?? 0),
+        watch: { everyMs: 1000, check: (soFar) => void checked.push(soFar.figures.scenarios[0]?.latency.count ?? 0) },
+      },
+      []
+    );
+    expect(sent).toEqual([10, 10]);
+    expect(ticked).toEqual(sent);
+    expect(checked).toEqual(sent);
   });
 });
 

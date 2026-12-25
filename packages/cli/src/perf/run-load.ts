@@ -360,6 +360,8 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
           await Promise.race([clock.sleep(HEALTH_WINDOW_MS, over.signal), done]);
           if (finished) return;
           measured.tick();
+          // With onWindow, the live line and the checks see the second just sent: draining leaves nothing after it.
+          let window: LoadFigures | undefined;
           if (options.onWindow) {
             const arrived = live
               ? { arrived: live.arrived - sentArrivals.arrived, dropped: live.dropped - sentArrivals.dropped }
@@ -367,8 +369,9 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
             const slots = livePaced
               ? { arrived: livePaced.arrived - sentPaced.arrived, dropped: livePaced.dropped - sentPaced.dropped }
               : undefined;
+            window = measurements.drain();
             options.onWindow({
-              figures: measurements.drain(),
+              figures: window,
               iterations: iterations - sent,
               series: series?.drain() ?? [],
               ...(arrived ? { arrivals: arrived } : {}),
@@ -381,7 +384,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
             options.series?.builder?.add(series.drain());
           }
           let figures: RanLoad | undefined;
-          const current = (): RanLoad => (figures ??= soFar());
+          const current = (): RanLoad => (figures ??= window ? { ...soFar(), figures: window } : soFar());
           options.onTick?.(current());
           alongside?.check(current());
         }
@@ -466,7 +469,10 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
           arrivals = addArrivals(arrivals, ran);
         }
       } else {
+        const from = clock.now();
         arrivals = addArrivals(arrivals, await runOpen({ ...driver, ...plan.model, onDrop }));
+        // The measured schedule lasts its stages, though its last arrival is done early: a rate is over the whole of it.
+        await waitUntil(clock, from + plan.model.stages.reduce((sum, stage) => sum + stage.durationMs, 0), signal);
       }
       const span = spans.get(plan.name);
       if (span) span.endMs = clock.now() - loadStart;
