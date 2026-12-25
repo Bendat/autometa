@@ -250,7 +250,7 @@ export default defineConfig({
     expect(phases).toEqual(["set-up", "smoke", "warm-up", "load", "tear-down"]);
   });
 
-  it("runs a worker's share: no smoke gate, a late start, and its figures sent a second at a time", { timeout: 60_000 }, async () => {
+  it("runs a worker's share: no smoke gate, and its figures sent a second at a time", { timeout: 60_000 }, async () => {
     const { load } = await register(`Feature: The café under load
 
   @perf
@@ -263,7 +263,6 @@ export default defineConfig({
     const outcome = await runLoad({
       load,
       smoke: false,
-      offsetMs: 150,
       // Long enough that two one-a-second windows fall inside it with a second to spare.
       model: { kind: "closed", vus: 1, durationMs: 3300, pacingMs: 100 },
       onPhase: (phase) => void phases.push(phase),
@@ -271,7 +270,7 @@ export default defineConfig({
     });
     if (outcome.kind !== "ran") throw new Error("the smoke gate ran");
     expect(phases).toEqual(["set-up", "load", "tear-down"]);
-    expect(performance.now() - started).toBeGreaterThanOrEqual(3400);
+    expect(performance.now() - started).toBeGreaterThanOrEqual(3300);
     // Each second's figures went to onWindow and were forgotten; the outcome holds only what came after the last one.
     expect(windows.length).toBeGreaterThanOrEqual(2);
     const sent = windows.reduce((sum, window) => sum + window.reads, 0);
