@@ -136,6 +136,17 @@ for (const pkg of packages) {
   overrides[pkg.manifest.name] = `file:${tarballFor(pkg.manifest.name)}`;
   dependencies[pkg.manifest.name] = `file:${tarballFor(pkg.manifest.name)}`;
 }
+// A consumer imports every entry, and one behind an optional peer (`@autometa/http/undici` needs `undici`) only compiles
+// with that peer installed, as it would in a project that uses the entry. So the optional third-party peers are installed
+// too, at the range each package asks for.
+for (const pkg of packages) {
+  const peers = pkg.manifest.peerDependencies ?? {};
+  for (const [name, meta] of Object.entries(pkg.manifest.peerDependenciesMeta ?? {})) {
+    if (meta?.optional && peers[name] !== undefined && !name.startsWith("@autometa/") && dependencies[name] === undefined) {
+      dependencies[name] = peers[name];
+    }
+  }
+}
 writeFileSync(
   join(consumerRoot, "package.json"),
   JSON.stringify(

@@ -223,14 +223,15 @@ function* namedBareImports(source) {
  * Node (and loaders like Playwright's) only expose the names of a CommonJS dependency they can
  * detect statically, so `import { getPath } from "cjs-pkg"` can pass in plain Node and still fail
  * elsewhere ("Named export 'getPath' not found"). Flag every named import from a CommonJS-only
- * dependency in the built ES module files; use a default import and destructure instead.
+ * dependency in the built ES module files, those in dist's subfolders included (a subpath's bundle can sit in one:
+ * `@autometa/http/undici` does); use a default import and destructure instead.
  */
 function checkCommonJsNamedImports(pkg, cwd) {
   const problems = [];
   const distDir = join(cwd, "dist");
   if (pkg.type !== "module" || !existsSync(distDir)) return problems;
   const manifests = new Map();
-  for (const file of readdirSync(distDir)) {
+  for (const file of readdirSync(distDir, { recursive: true }).map(String).sort()) {
     if (!file.endsWith(".js")) continue;
     for (const { specifier, names } of namedBareImports(readFileSync(join(distDir, file), "utf8"))) {
       const parts = specifier.split("/");
@@ -239,7 +240,7 @@ function checkCommonJsNamedImports(pkg, cwd) {
       const manifest = manifests.get(name);
       if (manifest && isCommonJsOnly(manifest)) {
         problems.push(
-          `${pkg.name}: dist/${file} imports { ${names.join(", ")} } from "${specifier}", which is CommonJS; use a default import and destructure it`
+          `${pkg.name}: dist/${toPosix(file)} imports { ${names.join(", ")} } from "${specifier}", which is CommonJS; use a default import and destructure it`
         );
       }
     }

@@ -75,6 +75,28 @@
         "default": "./dist/envelopes/index.cjs"
       },
       "default": "./dist/envelopes/index.js"
+    },
+    "./internal": {
+      "import": {
+        "types": "./dist/internal.d.ts",
+        "default": "./dist/internal.js"
+      },
+      "require": {
+        "types": "./dist/internal.d.cts",
+        "default": "./dist/internal.cjs"
+      },
+      "default": "./dist/internal.js"
+    },
+    "./undici": {
+      "import": {
+        "types": "./dist/undici/index.d.ts",
+        "default": "./dist/undici/index.js"
+      },
+      "require": {
+        "types": "./dist/undici/index.d.cts",
+        "default": "./dist/undici/index.cjs"
+      },
+      "default": "./dist/undici/index.js"
     }
   },
   "license": "MIT",
@@ -90,7 +112,8 @@
   "peerDependencies": {
     "@autometa/env": "workspace:*",
     "@autometa/openapi": "workspace:^",
-    "@autometa/suite-tree": "workspace:*"
+    "@autometa/suite-tree": "workspace:*",
+    "undici": "^7.0.0"
   },
   "peerDependenciesMeta": {
     "@autometa/env": {
@@ -100,6 +123,9 @@
       "optional": true
     },
     "@autometa/suite-tree": {
+      "optional": true
+    },
+    "undici": {
       "optional": true
     }
   },
@@ -121,6 +147,7 @@
     "tsup": "^8.5.1",
     "tsup-config": "workspace:*",
     "typescript": "^5.9.3",
+    "undici": "7.30.5",
     "vitest": "4.1.12"
   },
   "typesVersions": {
@@ -134,8 +161,14 @@
       "envelopes": [
         "dist/envelopes/index.d.ts"
       ],
+      "internal": [
+        "dist/internal.d.ts"
+      ],
       "*": [
         "dist/index.d.ts"
+      ],
+      "undici": [
+        "dist/undici/index.d.ts"
       ]
     }
   }
