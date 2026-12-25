@@ -254,13 +254,22 @@ describe("a compressed response", () => {
   beforeAll(async () => {
     compressing = createServer((request, response) => {
       const name = decodeURIComponent((request.url ?? "/").slice(1));
-      if (name === "endless") {
+      if (name.startsWith("endless ")) {
+        // A response that sends a flushed first chunk and then stays open, in the coding the name gives.
+        const kind = name.slice("endless ".length);
         response.on("close", () => closedEarly());
-        response.writeHead(200, { "content-encoding": "gzip" });
-        const gzip = zlib.createGzip();
-        gzip.pipe(response);
-        gzip.write("espresso");
-        return gzip.flush();
+        response.writeHead(200, { "content-encoding": kind === "raw deflate" ? "deflate" : kind });
+        const compressor =
+          kind === "gzip"
+            ? zlib.createGzip()
+            : kind === "br"
+              ? zlib.createBrotliCompress()
+              : kind === "deflate"
+                ? zlib.createDeflate()
+                : zlib.createDeflateRaw();
+        compressor.pipe(response);
+        compressor.write("espresso");
+        return compressor.flush();
       }
       if (name === "corrupt") {
         response.writeHead(200, { "content-encoding": "gzip" });
@@ -342,16 +351,16 @@ describe("a compressed response", () => {
     }
   });
 
-  it("lets go of the connection when a decoded stream is cancelled", async () => {
+  it.each(["gzip", "deflate", "raw deflate", "br"])("lets go of the connection when a decoded %s stream is cancelled", async (kind) => {
     const closed = new Promise<void>((resolve) => (closedEarly = resolve));
     const agent = new Agent();
-    const response = await undiciFetch(agent)(`${url}/endless`);
+    const response = await undiciFetch(agent)(`${url}/${encodeURIComponent(`endless ${kind}`)}`);
     const reader = (response.body as ReadableStream<Uint8Array>).getReader();
     expect(Buffer.from((await reader.read()).value ?? []).toString()).toBe("espresso");
     await reader.cancel();
     await closed;
     await agent.close();
-  });
+  }, 3000);
 });
 
 describe("a streamed upload", () => {
