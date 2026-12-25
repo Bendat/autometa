@@ -146,6 +146,13 @@ export async function runClosed<T, R>(options: ClosedModelOptions<T, R>): Promis
         options.onCut?.();
         return;
       }
+      // A slot at or after the duration is never run, so it is not waited for: the user waits out the duration only.
+      if (paced !== undefined && options.durationMs !== undefined && paced >= options.durationMs) {
+        const left = options.durationMs - elapsed();
+        // eslint-disable-next-line no-await-in-loop -- the user's last wait, to the end of the duration
+        if (left > 0) await clock.sleep(left, options.signal);
+        return;
+      }
       const waits = paced !== undefined && paced > elapsed();
       if (waits) {
         // eslint-disable-next-line no-await-in-loop -- a VU waits for its next slot
