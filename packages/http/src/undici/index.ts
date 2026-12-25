@@ -16,6 +16,7 @@ import { arrayBuffer } from "node:stream/consumers";
 import undici, { type Dispatcher } from "undici";
 
 import { createFetchTransport, type FetchLike, type FetchRequestOptions, type FetchResponseLike } from "../fetch-transport";
+import { REDIRECT_STATUSES } from "../redirects";
 import type { HTTPTransport } from "../transport";
 import { codingsOf, decoded } from "./decode";
 
@@ -56,7 +57,8 @@ export function undiciFetch(dispatcher: Dispatcher): FetchLike {
       if (signal?.aborted) throw signal.reason;
       throw fetchFailed(error);
     }
-    if (init.redirect === "error" && response.statusCode >= 300 && response.statusCode < 400 && response.headers.location) {
+    // As fetch: only a redirect status is one (a 300 or a 304 with a Location is answered as it is).
+    if (init.redirect === "error" && REDIRECT_STATUSES.has(response.statusCode) && response.headers.location) {
       // Destroying an unread body emits an abort error: with nothing listening, it would be thrown out of the process.
       response.body.on("error", () => undefined).destroy();
       throw fetchFailed(new Error("unexpected redirect"));
