@@ -20,6 +20,15 @@ beforeAll(async () => {
     let body = "";
     request.on("data", (chunk) => (body += chunk));
     request.on("end", () => {
+      if (request.url === "/reset") {
+        // A 205 that carries a body anyway: a MiB of it.
+        response.writeHead(205, { "content-length": String(1024 * 1024) });
+        return response.end(Buffer.alloc(1024 * 1024, "x"));
+      }
+      if (request.url === "/no-content") {
+        response.writeHead(204);
+        return response.end();
+      }
       if (request.url === "/choices" || request.url === "/unchanged") {
         response.writeHead(request.url === "/choices" ? 300 : 304, { location: "/menu" });
         return response.end();
@@ -108,6 +117,24 @@ describe("the undici transport (D-210)", () => {
       await agent.close();
     }
   });
+
+  it.each([
+    ["a 205 that carries a body", "reset", 205],
+    ["a 204", "no-content", 204],
+    ["a 304", "unchanged", 304],
+  ])("answers %s with no body, as fetch does, and frees the connection", async (_kind, path, status) => {
+    // One connection to the origin: a body nobody reads that held it would stall the request after it.
+    const transport = createUndiciTransport({ connections: 1 });
+    try {
+      const http = HTTP.create({ transport }).url(base);
+      const response = await http.route(path).get();
+      expect(response.status).toBe(status);
+      expect(response.data ?? null).toBeNull();
+      expect((await http.route("menu").get<{ items: string[] }>()).data.items).toEqual(["espresso", "latte"]);
+    } finally {
+      await transport.close();
+    }
+  }, 3000);
 
   it("rejects an aborted request with the signal's reason, as fetch does", async () => {
     const agent = new Agent();
