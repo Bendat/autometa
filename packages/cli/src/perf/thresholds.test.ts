@@ -45,6 +45,18 @@ describe("a load's thresholds", () => {
     expect(judged(undefined)).toEqual([["run", undefined, "< 1%", false, 0.2]]);
   });
 
+  it("judge the dropped arrivals of a load in which no iteration completed", () => {
+    // Every arrival dropped for want of a user: nothing completed, and what was dropped is still counted.
+    const starved: Extract<LoadOutcome, { kind: "ran" }> = {
+      ...outcome,
+      iterations: 0,
+      arrivals: { arrived: 4, dropped: 4 },
+      figures: { scenarios: [], steps: [], operations: [], errors: {}, unattributed: 0 },
+    };
+    const [dropped] = evaluateThresholds({ run: { dropped: "= 0" } }, starved);
+    expect(dropped).toMatchObject({ target: "run", passed: false, measured: 4 });
+  });
+
   it("judge the run, a scenario, a step pooled by its definition and an operation", () => {
     const results = judged({
       run: { rate: ">= 5", dropped: "= 0", p50: "< 200ms" },

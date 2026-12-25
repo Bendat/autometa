@@ -57,7 +57,10 @@ interface Measured {
 const PERCENTILES: Readonly<Record<string, number>> = { p50: 50, p90: 90, p95: 95, p99: 99, "p99.9": 99.9 };
 
 const figureOf = (metric: string, measured: Measured | undefined): number | undefined => {
-  if (measured === undefined || measured.count === 0) return undefined;
+  if (measured === undefined) return undefined;
+  // Arrivals dropped are counted whether or not any iteration completed: a load that dropped them all dropped them.
+  if (metric === "dropped") return measured.dropped;
+  if (measured.count === 0) return undefined;
   const percentile = PERCENTILES[metric];
   if (percentile !== undefined) return measured.latency.percentile(percentile);
   switch (metric) {
@@ -71,8 +74,6 @@ const figureOf = (metric: string, measured: Measured | undefined): number | unde
       return measured.errors / measured.count;
     case "rate":
       return measured.rate;
-    case "dropped":
-      return measured.dropped ?? 0;
     default:
       return undefined;
   }
@@ -180,7 +181,8 @@ function onePeriod(name: string, outcome: Ran, window: LoadPeriod | undefined): 
         count,
         errors: scenarios.reduce((sum, scenario) => sum + scenario.errors, 0),
         rate: rateOf(count, outcome.groups ?? []),
-        dropped: figures?.dropped ?? 0,
+        // A period nothing was due in has no figures: it measured no drops either.
+        ...(figures ? { dropped: figures.dropped } : {}),
       };
     },
     scenario: (named) => {
