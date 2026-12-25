@@ -336,6 +336,25 @@ describe("a period's thresholds (PF55)", () => {
     ]);
   });
 
+  it("leave a period the load stopped before unmeasured, though the load kept an empty entry for it", () => {
+    // The load keeps an entry for every declared period from the start: one it never reached holds nothing, drops included.
+    const untouched = { name: "never", scenarios: [], steps: [], operations: [], dropped: 0 };
+    const stoppedEarly = { ...overPeriods, figures: { ...overPeriods.figures, periods: [...(overPeriods.figures.periods ?? []), untouched] } };
+    const [never] = evaluateThresholds({ periods: { never: { run: { dropped: "= 0" } } } }, stoppedEarly, windows);
+    expect(never).toMatchObject({ period: "never", passed: false });
+    expect(never?.measured).toBeUndefined();
+  });
+
+  it("judge the drops of a period the load reached, though no iteration in it completed", () => {
+    const starved = { name: "busy", scenarios: [], steps: [], operations: [], dropped: 3 };
+    const [busy] = evaluateThresholds(
+      { periods: { busy: { run: { dropped: "= 0" } } } },
+      { ...overPeriods, figures: { ...overPeriods.figures, periods: [starved] } },
+      windows
+    );
+    expect(busy).toMatchObject({ period: "busy", passed: false, measured: 3 });
+  });
+
   it("say their period in the summary's line", () => {
     const lines = thresholdLines(
       evaluateThresholds(

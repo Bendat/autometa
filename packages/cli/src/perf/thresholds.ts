@@ -181,8 +181,11 @@ function onePeriod(name: string, outcome: Ran, window: LoadPeriod | undefined): 
         count,
         errors: scenarios.reduce((sum, scenario) => sum + scenario.errors, 0),
         rate: rateOf(count, outcome.groups ?? []),
-        // A period nothing was due in has no figures: it measured no drops either.
-        ...(figures ? { dropped: figures.dropped } : {}),
+        // A period's drops are measured once the load reached it: the load keeps an entry for every declared period from
+        // the start, so an entry alone does not say so. One the load stopped before measured nothing, drops included.
+        ...(figures && (figures.dropped > 0 || (window !== undefined && secondsWithin(window, outcome.groups ?? []) > 0))
+          ? { dropped: figures.dropped }
+          : {}),
       };
     },
     scenario: (named) => {
