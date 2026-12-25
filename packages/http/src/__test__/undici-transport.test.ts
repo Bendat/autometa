@@ -20,6 +20,10 @@ beforeAll(async () => {
     let body = "";
     request.on("data", (chunk) => (body += chunk));
     request.on("end", () => {
+      if (request.url === "/choices" || request.url === "/unchanged") {
+        response.writeHead(request.url === "/choices" ? 300 : 304, { location: "/menu" });
+        return response.end();
+      }
       if (request.url === "/old-menu") {
         response.writeHead(302, { location: "/menu" });
         return response.end("moved");
@@ -84,6 +88,22 @@ describe("the undici transport (D-210)", () => {
       await expect(undiciFetch(agent)(`${base}/old-menu`, { redirect: "error" })).rejects.toThrow("fetch failed");
       // The abort error of the body let go comes a moment later: vitest fails the run on one nobody handled.
       await new Promise((resolve) => setTimeout(resolve, 100));
+    } finally {
+      await agent.close();
+    }
+  });
+
+  it.each([
+    ["a 300", "choices", 300],
+    ["a 304", "unchanged", 304],
+  ])("answers %s with a Location when redirects are refused, as fetch does", async (_kind, path, status) => {
+    const agent = new Agent();
+    try {
+      const fetched = await fetch(`${base}/${path}`, { redirect: "error" });
+      const response = await undiciFetch(agent)(`${base}/${path}`, { redirect: "error" });
+      expect(fetched.status).toBe(status);
+      expect(response.status).toBe(status);
+      await response.text();
     } finally {
       await agent.close();
     }
