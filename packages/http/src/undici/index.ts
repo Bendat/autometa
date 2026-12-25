@@ -33,6 +33,26 @@ export interface UndiciTransport extends HTTPTransport<FetchRequestOptions> {
 }
 
 /** The fetch-shaped call the fetch transport makes, sent with `request()`. */
+/** The statuses fetch gives no body, whatever the server sent. */
+const NULL_BODY_STATUSES: ReadonlySet<number> = new Set([101, 103, 204, 205, 304]);
+
+/** A body is drained when it is at most this big, and destroyed when it is bigger. */
+const DRAIN_LIMIT = 64 * 1024;
+/** And when it has not ended by then. */
+const DRAIN_TIMEOUT_MS = 1000;
+
+/**
+ * Lets go of a body the transport does not hand to the caller: a null-body status's, a HEAD's, a refused redirect's, one
+ * whose coding fails the request. Every such body goes through here, so none holds its connection. A small one is read
+ * to its end, which keeps the connection for the next request; one that is bigger, or has not ended in a second, is
+ * destroyed, which closes it. The abort error a destroyed body emits is listened for, or it would be thrown out of the
+ * process.
+ */
+function release(body: Dispatcher.ResponseData["body"]): void {
+  body.on("error", () => undefined);
+  body.dump({ limit: DRAIN_LIMIT, signal: AbortSignal.timeout(DRAIN_TIMEOUT_MS) }).catch(() => undefined);
+}
+
 export function undiciFetch(dispatcher: Dispatcher): FetchLike {
   return async (input, init = {}) => {
     const signal = init.signal;
@@ -59,23 +79,19 @@ export function undiciFetch(dispatcher: Dispatcher): FetchLike {
     }
     // As fetch: only a redirect status is one (a 300 or a 304 with a Location is answered as it is).
     if (init.redirect === "error" && REDIRECT_STATUSES.has(response.statusCode) && response.headers.location) {
-      // Destroying an unread body emits an abort error: with nothing listening, it would be thrown out of the process.
-      response.body.on("error", () => undefined).destroy();
+      release(response.body);
       throw fetchFailed(new Error("unexpected redirect"));
     }
-    // As fetch: a response that can have no body has none, whatever the server sent. Its body is let go here, so the
-    // connection is not held by a body nobody will read: a 204, a 304 or a HEAD's is empty by the protocol, so it is
-    // drained and the connection kept; a 205 can carry one, so it is destroyed.
-    if (method === "HEAD" || method === "CONNECT" || [204, 205, 304].includes(response.statusCode)) {
-      if (response.statusCode === 205) response.body.on("error", () => undefined).destroy();
-      else response.body.dump().catch(() => undefined);
+    // As fetch: a response that can have no body has none, whatever the server sent.
+    if (method === "HEAD" || method === "CONNECT" || NULL_BODY_STATUSES.has(response.statusCode)) {
+      release(response.body);
       return emptyResponseOf(response);
     }
     let codings: readonly string[];
     try {
       codings = codingsOf(response.headers["content-encoding"]);
     } catch (error) {
-      response.body.on("error", () => undefined).destroy();
+      release(response.body);
       throw fetchFailed(error);
     }
     return responseOf(response, codings, signal);
