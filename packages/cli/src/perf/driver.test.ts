@@ -33,6 +33,27 @@ describe("the load driver", () => {
     return result;
   };
 
+  it("waits for no paced slot that falls after the duration", async () => {
+    // One iteration an hour for a second: the second slot is past the duration, so the user stops after the first.
+    let ended = false;
+    const running = runClosed({
+      clock,
+      vus: 1,
+      durationMs: 1000,
+      pacingMs: 3_600_000,
+      pick: () => "Order a drink",
+      iterate: () => undefined,
+      onIteration: () => undefined,
+    }).then((summary) => {
+      ended = true;
+      return summary;
+    });
+    await vi.advanceTimersByTimeAsync(1001);
+    expect(ended).toBe(true);
+    expect(await running).toEqual({ arrived: 1, dropped: 0 });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("starts no paced iteration whose wait woke after the ceiling, and says the ceiling cut it", async () => {
     // A timer that wakes 60 ms late: the third slot, due at 200 ms, is woken at 260 ms, past a ceiling at 250 ms.
     const late: DriverClock = { now: clock.now, sleep: (ms) => clock.sleep(ms + 60) };
