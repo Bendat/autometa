@@ -115,6 +115,40 @@ describe("what a load measures", () => {
     ]);
   });
 
+  it("takes no sample of a step that was skipped, as one after a failed step is", async () => {
+    const dispatcher = EventDispatcher.create();
+    const measurements = new LoadMeasurements({ definitionOf });
+    const stop = measurements.listen(dispatcher);
+    let attempt = 0;
+    const { load, scenario } = scenarioSending(dispatcher, () =>
+      (attempt += 1) === 1
+        ? [stepCompleted(0, "When ", "I order an espresso", "order", 9), stepCompleted(1, "Then ", "the order can be looked up", "lookup", 4)]
+        : [
+            stepCompleted(0, "When ", "I order an espresso", "order", 5, "failed"),
+            stepCompleted(1, "Then ", "the order can be looked up", "lookup", 0, "skipped"),
+          ]
+    );
+    await load.iterate(scenario, { vu: 1, timed: true });
+    await load.iterate(scenario, { vu: 1, timed: true });
+    stop();
+    // The look-up ran once: its skip is no 0 ms sample, and no error.
+    const lookup = measurements.figures().steps.find((step) => step.definition === "the order can be looked up");
+    expect(lookup).toMatchObject({ latency: expect.objectContaining({ count: 1, min: 4 }), errors: 0 });
+  });
+
+  it("makes no entry for a step that was only ever skipped", async () => {
+    const dispatcher = EventDispatcher.create();
+    const measurements = new LoadMeasurements({ definitionOf });
+    const stop = measurements.listen(dispatcher);
+    const { load, scenario } = scenarioSending(dispatcher, [
+      stepCompleted(0, "When ", "I order an espresso", "order", 5, "failed"),
+      stepCompleted(1, "Then ", "the order can be looked up", "lookup", 0, "skipped"),
+    ]);
+    await load.iterate(scenario, { vu: 1, timed: true });
+    stop();
+    expect(measurements.figures().steps.map((step) => step.definition)).toEqual(["I order an {word}"]);
+  });
+
   it("leaves a set-up step's HTTP calls out of the operations", async () => {
     const dispatcher = EventDispatcher.create();
     const measurements = new LoadMeasurements({ definitionOf });
