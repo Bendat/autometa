@@ -20,15 +20,6 @@ beforeAll(async () => {
     let body = "";
     request.on("data", (chunk) => (body += chunk));
     request.on("end", () => {
-      if (request.url === "/reset") {
-        // A 205 that carries a body anyway: a MiB of it.
-        response.writeHead(205, { "content-length": String(1024 * 1024) });
-        return response.end(Buffer.alloc(1024 * 1024, "x"));
-      }
-      if (request.url === "/no-content") {
-        response.writeHead(204);
-        return response.end();
-      }
       if (request.url === "/choices" || request.url === "/unchanged") {
         response.writeHead(request.url === "/choices" ? 300 : 304, { location: "/menu" });
         return response.end();
@@ -91,17 +82,6 @@ describe("the undici transport (D-210)", () => {
     await agent.close();
   });
 
-  it("refuses a redirect when asked to, without throwing out of the process when its body is let go", async () => {
-    const agent = new Agent();
-    try {
-      await expect(undiciFetch(agent)(`${base}/old-menu`, { redirect: "error" })).rejects.toThrow("fetch failed");
-      // The abort error of the body let go comes a moment later: vitest fails the run on one nobody handled.
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    } finally {
-      await agent.close();
-    }
-  });
-
   it.each([
     ["a 300", "choices", 300],
     ["a 304", "unchanged", 304],
@@ -117,24 +97,6 @@ describe("the undici transport (D-210)", () => {
       await agent.close();
     }
   });
-
-  it.each([
-    ["a 205 that carries a body", "reset", 205],
-    ["a 204", "no-content", 204],
-    ["a 304", "unchanged", 304],
-  ])("answers %s with no body, as fetch does, and frees the connection", async (_kind, path, status) => {
-    // One connection to the origin: a body nobody reads that held it would stall the request after it.
-    const transport = createUndiciTransport({ connections: 1 });
-    try {
-      const http = HTTP.create({ transport }).url(base);
-      const response = await http.route(path).get();
-      expect(response.status).toBe(status);
-      expect(response.data ?? null).toBeNull();
-      expect((await http.route("menu").get<{ items: string[] }>()).data.items).toEqual(["espresso", "latte"]);
-    } finally {
-      await transport.close();
-    }
-  }, 3000);
 
   it("rejects an aborted request with the signal's reason, as fetch does", async () => {
     const agent = new Agent();
@@ -505,4 +467,84 @@ describe("a decoder with no reader", () => {
     for await (const chunk of stream) total += (chunk as Buffer).length;
     expect(total).toBe(plain.length);
   }, 20000);
+});
+
+describe("a body the transport does not hand on", () => {
+  // Each route sends a body the client will not read: in full, or a first part and then nothing, the response kept open.
+  // On one connection to the origin, a body that held it would stall the request after it, and closing would hang.
+  let holding: Server;
+  let url: string;
+  const MIB = Buffer.alloc(1024 * 1024, "receipt line\n");
+
+  const open = (response: import("node:http").ServerResponse, status: number, headers: Record<string, string> = {}): void => {
+    response.writeHead(status, headers);
+    response.write("a first part, and then nothing");
+  };
+
+  beforeAll(async () => {
+    holding = createServer((request, response) => {
+      request.resume();
+      switch (decodeURIComponent((request.url ?? "/").slice(1))) {
+        case "205 with a MiB":
+          response.writeHead(205, { "content-length": String(MIB.length) });
+          return response.end(MIB);
+        case "205 kept open":
+          return open(response, 205);
+        case "204":
+          response.writeHead(204);
+          return response.end();
+        case "304":
+          response.writeHead(304, { etag: '"v1"' });
+          return response.end();
+        case "HEAD":
+          response.writeHead(200, { "content-type": "text/plain", "content-length": "11" });
+          return response.end();
+        case "refused redirect with a MiB":
+          response.writeHead(302, { location: "/menu", "content-length": String(MIB.length) });
+          return response.end(MIB);
+        case "refused redirect kept open":
+          return open(response, 302, { location: "/menu" });
+        case "followed redirect kept open":
+          return open(response, 302, { location: "/menu" });
+        case "too many codings, kept open":
+          return open(response, 200, { "content-encoding": "gzip, gzip, gzip, gzip, gzip, gzip" });
+        default:
+          response.writeHead(200, { "content-type": "application/json" });
+          return response.end(JSON.stringify({ items: ["espresso", "latte"] }));
+      }
+    });
+    await new Promise<void>((resolve) => holding.listen(0, "127.0.0.1", resolve));
+    url = `http://127.0.0.1:${(holding.address() as AddressInfo).port}`;
+  });
+
+  afterAll(async () => {
+    holding.closeAllConnections();
+    await new Promise<void>((resolve) => holding.close(() => resolve()));
+  });
+
+  type Send = (http: ReturnType<typeof HTTP.create>) => Promise<unknown>;
+  const answered = (status: number, data: unknown = null) => (response: unknown) =>
+    expect(response).toMatchObject({ status, ...(data === null ? {} : { data }) });
+  // The client reports the transport's refusal as its own error, naming the request.
+  const refused = (error: unknown) => expect(String(error)).toMatch(/^HTTPTransportError: GET .* failed: /);
+
+  const cases: [string, Send, (outcome: unknown) => void][] = [
+    ["205 with a MiB", (http) => http.route("205 with a MiB").get(), answered(205)],
+    ["205 kept open", (http) => http.route("205 kept open").get(), answered(205)],
+    ["204", (http) => http.route("204").get(), answered(204)],
+    ["304", (http) => http.route("304").get(), answered(304)],
+    ["HEAD", (http) => http.route("HEAD").head(), answered(200)],
+    ["refused redirect with a MiB", (http) => http.route("refused redirect with a MiB").get({ redirect: "error" }).catch((e: unknown) => e), refused],
+    ["refused redirect kept open", (http) => http.route("refused redirect kept open").get({ redirect: "error" }).catch((e: unknown) => e), refused],
+    ["followed redirect kept open", (http) => http.route("followed redirect kept open").get(), answered(200, { items: ["espresso", "latte"] })],
+    ["too many codings, kept open", (http) => http.route("too many codings, kept open").get().catch((e: unknown) => e), refused],
+  ];
+
+  it.each(cases)("lets go of the body of a %s, so the next request is answered and close resolves", async (_name, send, check) => {
+    const transport = createUndiciTransport({ connections: 1 });
+    const http = HTTP.create({ transport }).url(url);
+    check(await send(http));
+    expect((await http.route("menu").get<{ items: string[] }>()).data.items).toEqual(["espresso", "latte"]);
+    await transport.close();
+  }, 5000);
 });
