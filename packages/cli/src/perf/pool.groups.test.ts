@@ -79,20 +79,21 @@ describe("a load with groups over workers (PF49)", () => {
     await runPooledLoad({ readRunFixture, workers: 2, init, groups, seed: 3, start: workers.start });
     expect(workers.inits.map((each) => each.seed)).toEqual([3, 4]);
     expect(workers.inits.map((each) => each.model)).toEqual([undefined, undefined]);
+    // 20 a second in all: each worker keeps the whole schedule and sends every other arrival; the search's one user is
+    // the first's.
     expect(workers.inits[0]?.loadGroups).toEqual([
       {
         ...groups[0],
-        model: { kind: "open", stages: [{ durationMs: 1000, from: 10, to: 10 }], maxVus: 4 },
+        model: { kind: "open", stages: [{ durationMs: 1000, from: 20, to: 20 }], maxVus: 4, share: { of: 2, index: 0 } },
         offsetMs: 0,
       },
       { ...groups[1], offsetMs: 0 },
     ]);
-    // 20 a second in all, so the second worker's arrivals start 50 ms later; the search's one user is the first's.
     expect(workers.inits[1]?.loadGroups).toEqual([
       {
         ...groups[0],
-        model: { kind: "open", stages: [{ durationMs: 1000, from: 10, to: 10 }], maxVus: 4 },
-        offsetMs: 50,
+        model: { kind: "open", stages: [{ durationMs: 1000, from: 20, to: 20 }], maxVus: 4, share: { of: 2, index: 1 } },
+        offsetMs: 0,
       },
     ]);
   });

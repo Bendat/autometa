@@ -7,12 +7,19 @@ import { perfDurationMs, type PerfConfig } from "@autometa/config";
 import { DiagnosticError } from "@autometa/errors";
 
 import { UsageError } from "../commands/run";
-import type { Stage } from "./schedule";
+import type { ArrivalShare, Stage } from "./schedule";
 
 /** A model as the driver runs it: a closed model's users, or an open model's stages, in milliseconds. */
 export type LoadModel =
   | { readonly kind: "closed"; readonly vus: number; readonly iterations?: number; readonly durationMs?: number; readonly pacingMs?: number }
-  | { readonly kind: "open"; readonly stages: readonly Stage[]; readonly maxVus: number; readonly maxQueued?: number };
+  | {
+      readonly kind: "open";
+      readonly stages: readonly Stage[];
+      readonly maxVus: number;
+      readonly maxQueued?: number;
+      /** A worker's part of a load shared between workers: which of the schedule's arrivals it sends (PF38). */
+      readonly share?: ArrivalShare;
+    };
 
 /** The load asks for more than its limits allow. Exit code 2. */
 export const AM3602 = "AM3602";

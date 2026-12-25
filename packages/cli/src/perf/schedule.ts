@@ -31,8 +31,25 @@ const timeOfArrival = (stage: Stage, n: number): number => {
   return ((-stage.from + Math.sqrt(Math.max(0, discriminant))) / slope) * 1000;
 };
 
-/** The offsets, in order, at which an open model's iterations are due over `stages`. */
-export function* arrivalOffsets(stages: readonly Stage[]): Generator<number> {
+/** Arrivals `index`, `index + of`, `index + 2 × of` and so on of a schedule, counted from 0: one worker's turn of `of`. */
+export interface ArrivalShare {
+  readonly of: number;
+  readonly index: number;
+}
+
+/**
+ * The offsets, in order, at which an open model's iterations are due over `stages`: all of them, or a worker's turn of
+ * them when the load is shared (`share`).
+ */
+export function* arrivalOffsets(stages: readonly Stage[], share?: ArrivalShare): Generator<number> {
+  let n = 0;
+  for (const offset of everyArrival(stages)) {
+    if (share === undefined || n % share.of === share.index) yield offset;
+    n += 1;
+  }
+}
+
+function* everyArrival(stages: readonly Stage[]): Generator<number> {
   let stageStart = 0;
   // Arrivals are numbered across the whole load; the k-th is due when the integral of the rate reaches k.
   let due = 0;
