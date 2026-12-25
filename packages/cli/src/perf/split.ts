@@ -1,7 +1,7 @@
 /**
  * A load shared between worker processes (design performance-mode PF38): each drives its share with its own clock.
- * A closed model's virtual users are split as evenly as can be; an open model's rate, users and queue are divided, and
- * each worker starts a little later than the one before, so their arrivals interleave rather than land together.
+ * A closed model's virtual users are split as evenly as can be. An open model's arrivals are dealt out in turn, so the
+ * workers together send its schedule as one process would; its users and queue are divided.
  */
 import type { LoadModel } from "./model";
 
@@ -22,17 +22,18 @@ export function splitModel(model: LoadModel, workers: number, k: number): ModelS
   if (model.kind === "closed") {
     return { model: { ...model, vus: shareOf(model.vus, workers, k) }, offsetMs: 0 };
   }
-  const stages = model.stages.map((stage) => ({ ...stage, from: stage.from / workers, to: stage.to / workers }));
-  // The whole load's first rate: worker k starts k arrivals' worth of it late.
-  const rate = model.stages.map((stage) => stage.from || stage.to).find((each) => each > 0) ?? 0;
+  if (workers === 1) return { model, offsetMs: 0 };
+  // Every worker keeps the whole schedule and sends its turn of the arrivals, so together they send the load's own
+  // schedule, a ramp's included. A share split again is a turn of the whole schedule too.
+  const { of, index } = model.share ?? { of: 1, index: 0 };
   return {
     model: {
       ...model,
-      stages,
       maxVus: shareOf(model.maxVus, workers, k),
       ...(model.maxQueued !== undefined ? { maxQueued: shareOf(model.maxQueued, workers, k) } : {}),
+      share: { of: of * workers, index: index + of * k },
     },
-    offsetMs: rate > 0 ? (1000 * k) / rate : 0,
+    offsetMs: 0,
   };
 }
 

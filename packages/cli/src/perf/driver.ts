@@ -5,7 +5,7 @@
  *
  * The driver knows nothing of scenarios or the executor: `pick` chooses what to run and `iterate` runs it.
  */
-import { arrivalOffsets, type Stage } from "./schedule";
+import { arrivalOffsets, type ArrivalShare, type Stage } from "./schedule";
 
 /** Where the driver reads the time and waits. Real code passes `performance.now` and `setTimeout`; tests a fake. */
 export interface DriverClock {
@@ -68,6 +68,8 @@ export interface ClosedModelOptions<T, R> extends DriverOptions<T, R> {
 
 export interface OpenModelOptions<T, R> extends DriverOptions<T, R> {
   readonly stages: readonly Stage[];
+  /** This driver's turn of the arrivals, when the load is shared between workers. Default: all of them. */
+  readonly share?: ArrivalShare;
   readonly maxVus: number;
   /** How many arrivals may wait for a free virtual user before one is dropped. Default: `maxVus`. */
   readonly maxQueued?: number;
@@ -152,6 +154,11 @@ export async function runClosed<T, R>(options: ClosedModelOptions<T, R>): Promis
       if (options.signal?.aborted) {
         return;
       }
+      // And again after it: a timer can wake past the ceiling, which no iteration starts after.
+      if (waits && options.until !== undefined && clock.now() >= options.until) {
+        options.onCut?.();
+        return;
+      }
       // A user that waited for its slot runs it if it was due in time, however late its timer woke it.
       if (options.durationMs !== undefined && (waits ? paced : elapsed()) >= options.durationMs) {
         drop(n);
@@ -197,7 +204,7 @@ export async function runOpen<T, R>(options: OpenModelOptions<T, R>): Promise<Op
     if (scheduled && inFlight === 0) end();
   };
 
-  for (const dueAt of arrivalOffsets(options.stages)) {
+  for (const dueAt of arrivalOffsets(options.stages, options.share)) {
     const wait = dueAt - (clock.now() - origin);
     if (wait > 0) {
       // eslint-disable-next-line no-await-in-loop -- arrivals keep to their schedule

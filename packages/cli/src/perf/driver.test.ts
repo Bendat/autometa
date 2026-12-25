@@ -33,6 +33,29 @@ describe("the load driver", () => {
     return result;
   };
 
+  it("starts no paced iteration whose wait woke after the ceiling, and says the ceiling cut it", async () => {
+    // A timer that wakes 60 ms late: the third slot, due at 200 ms, is woken at 260 ms, past a ceiling at 250 ms.
+    const late: DriverClock = { now: clock.now, sleep: (ms) => clock.sleep(ms + 60) };
+    const t0 = clock.now();
+    const started: number[] = [];
+    let cuts = 0;
+    await settle(
+      runClosed({
+        clock: late,
+        vus: 1,
+        iterations: 5,
+        pacingMs: 100,
+        until: t0 + 250,
+        onCut: () => (cuts += 1),
+        pick: () => "Order a drink",
+        iterate: () => void started.push(clock.now() - t0),
+        onIteration: () => undefined,
+      })
+    );
+    expect(started).toEqual([0, 160]);
+    expect(cuts).toBe(1);
+  });
+
   describe("an open model that is stopped, or fails", () => {
     const stages = [{ durationMs: 1000, from: 10, to: 10 }];
 
@@ -259,6 +282,24 @@ describe("the load driver", () => {
   });
 
   describe("open model", () => {
+    it("sends only its turn of the arrivals when the load is shared", async () => {
+      const started: number[] = [];
+      const summary = await settle(
+        runOpen({
+          clock,
+          stages: [{ durationMs: 1000, from: 10, to: 10 }],
+          share: { of: 3, index: 1 },
+          maxVus: 5,
+          pick: () => "Order a drink",
+          iterate: () => void started.push(clock.now()),
+          onIteration: () => undefined,
+        })
+      );
+      // Ten arrivals a second, at 0, 100, 200 ms and on: this driver's are the second, the fifth and the eighth.
+      expect(summary.arrived).toBe(3);
+      expect(started).toEqual([100, 400, 700]);
+    });
+
     it("starts iterations as they arrive, on as many virtual users as are free", async () => {
       const done: CompletedIteration<string>[] = [];
       const summary = await settle(
