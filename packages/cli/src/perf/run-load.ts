@@ -229,20 +229,22 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
     );
   };
   const loaded = async (): Promise<LoadOutcome> => {
-    // A load stopped before it starts sets nothing up, so it runs no smoke pass and starts no worker either.
-    const cancelled: boolean = signal?.aborted === true;
+    // The stop is read again at each step of getting ready: a load stopped before it starts sets nothing up, one stopped
+    // during its set-up runs no smoke pass, and one stopped during the smoke pass runs no more of it. None starts a worker.
+    const stopped = (): boolean => signal?.aborted === true;
     // Inside what is torn down: a set-up hook that throws still has what was set up before it ended.
-    if (!cancelled) {
+    if (!stopped()) {
       options.onPhase?.("set-up");
       setUpBegun = true;
       await load.setUp();
     }
-    if (!cancelled && options.smoke !== false) {
+    if (!stopped() && options.smoke !== false) {
       options.onPhase?.("smoke");
       // The smoke gate: each scenario once, untimed. One that fails here would fail every iteration.
       const failures = await onTheTerminal(async () => {
         const failed: SmokeFailure[] = [];
         for (const { scenario } of mix) {
+          if (stopped()) break;
           // eslint-disable-next-line no-await-in-loop -- one at a time, before any load
           const result = await load.iterate(scenario, { vu: 0, timed: false });
           if ("error" in result) failed.push({ scenario: scenario.fullName, error: result.error });
@@ -253,7 +255,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
         return { kind: "smoke-failed", failures };
       }
     }
-    if (!cancelled && options.drive) {
+    if (!stopped() && options.drive) {
       options.onPhase?.("load");
       const driven = await options.drive();
       return { kind: "ran", ...driven, seed, stopped: signal?.aborted === true || driven.cutAtLimit === true };
@@ -417,8 +419,9 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
         const model = warmUpModel(plan.model, plan.warmUpMs);
         if (model.kind === "closed") await runClosed({ ...warmUp, ...model });
         else await runOpen({ ...warmUp, ...model });
-        // A group's measured schedule begins when its warm-up's time is up, not when its last iteration happens to end.
-        if (grouped) await waitUntil(clock, loadStart + startsAt + plan.warmUpMs, signal);
+        // The measured schedule begins when the warm-up's time is up, not when its last iteration happens to end: for a
+        // load with one model as for each group.
+        await waitUntil(clock, loadStart + startsAt + plan.warmUpMs, signal);
       }
       // A load stopped before its measured schedule begins measures nothing.
       const skipped = signal?.aborted === true;
