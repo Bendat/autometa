@@ -63,11 +63,17 @@ export function undiciFetch(dispatcher: Dispatcher): FetchLike {
       response.body.on("error", () => undefined).destroy();
       throw fetchFailed(new Error("unexpected redirect"));
     }
-    // As fetch: a response that can have no body is not decoded, whatever its headers say.
-    const hasBody = method !== "HEAD" && method !== "CONNECT" && ![204, 205, 304].includes(response.statusCode);
+    // As fetch: a response that can have no body has none, whatever the server sent. Its body is let go here, so the
+    // connection is not held by a body nobody will read: a 204, a 304 or a HEAD's is empty by the protocol, so it is
+    // drained and the connection kept; a 205 can carry one, so it is destroyed.
+    if (method === "HEAD" || method === "CONNECT" || [204, 205, 304].includes(response.statusCode)) {
+      if (response.statusCode === 205) response.body.on("error", () => undefined).destroy();
+      else response.body.dump().catch(() => undefined);
+      return emptyResponseOf(response);
+    }
     let codings: readonly string[];
     try {
-      codings = hasBody ? codingsOf(response.headers["content-encoding"]) : [];
+      codings = codingsOf(response.headers["content-encoding"]);
     } catch (error) {
       response.body.on("error", () => undefined).destroy();
       throw fetchFailed(error);
@@ -150,6 +156,28 @@ async function bodyOf(body: unknown): Promise<EncodedBody> {
   };
 }
 
+/** The response's headers as the client reads them, a list joined with commas. */
+const headersView = (headers: Dispatcher.ResponseData["headers"]): FetchResponseLike["headers"] => ({
+  forEach(callback) {
+    for (const [name, value] of Object.entries(headers)) {
+      if (value === undefined) continue;
+      callback(Array.isArray(value) ? value.join(", ") : value, name);
+    }
+  },
+});
+
+/** The status and headers of a response with no body, as fetch gives one: empty to read, and no stream. */
+function emptyResponseOf(response: Dispatcher.ResponseData): FetchResponseLike {
+  return {
+    status: response.statusCode,
+    statusText: STATUS_CODES[response.statusCode] ?? "",
+    headers: headersView(response.headers),
+    arrayBuffer: async () => new ArrayBuffer(0),
+    text: async () => "",
+    body: null,
+  };
+}
+
 function responseOf(
   response: Dispatcher.ResponseData,
   codings: readonly string[],
@@ -172,14 +200,7 @@ function responseOf(
   return {
     status: response.statusCode,
     statusText: STATUS_CODES[response.statusCode] ?? "",
-    headers: {
-      forEach(callback) {
-        for (const [name, value] of Object.entries(headers)) {
-          if (value === undefined) continue;
-          callback(Array.isArray(value) ? value.join(", ") : value, name);
-        }
-      },
-    },
+    headers: headersView(headers),
     arrayBuffer: read,
     text: async () => (codings.length === 0 ? response.body.text() : new TextDecoder().decode(await read())),
     // A web stream, as fetch gives: what a streamed response hands on, and what a redirect's body is cancelled by.
