@@ -1,5 +1,39 @@
 # @autometa/cli
 
+## 1.1.1
+
+### Patch Changes
+
+- 0fa1bc2d5: Paths and feature text written into generated code now have `<`, U+2028 and U+2029 escaped. The values they hold are
+  unchanged.
+- b4167bb62: Paths and feature text written into generated modules now have `<`, U+2028 and U+2029 escaped. The values they hold
+  are unchanged.
+- 0fa1bc2d5: Trimming trailing slashes from module group roots and ledger paths, and trailing newlines from a report's log
+  entries, now takes linear time.
+- 9d2f91eba: Part of performance mode (`autometa perf`, landing in stages): the load engine's model, schedule and driver,
+  its runtime, example iterations and generator health, internal and reachable from no command yet. The cli now
+  depends on `@autometa/assertions`.
+- 51892816c: Part of performance mode (`autometa perf`, landing in stages): internal seams for a load, with no change to an
+  ordinary run. The suite tree keeps a store per virtual user and says which fixture or hook a failed tear-down
+  belonged to; the executor lets two runs of one scenario be open in one process; the cli's standalone run shares its
+  set-up. The suite tree's shared epoch moves to version 2, so a process that loads two copies of `@autometa/suite-tree`
+  from different releases is refused with AM1021 rather than failing a fixture's cleanup.
+- Updated dependencies [4c055bf79]
+- Updated dependencies [584027fe0]
+- Updated dependencies [d6abd7fce]
+- Updated dependencies [0fa1bc2d5]
+- Updated dependencies [75a7b0c4e]
+- Updated dependencies [75a7b0c4e]
+- Updated dependencies [51892816c]
+- Updated dependencies [51892816c]
+  - @autometa/suite-tree@1.1.0
+  - @autometa/assertions@1.1.0
+  - @autometa/http@3.0.0
+  - @autometa/config@1.2.0
+  - @autometa/messages@1.2.0
+  - @autometa/project@1.1.0
+  - @autometa/executor@1.0.2
+
 ## 1.1.0
 
 ### Minor Changes

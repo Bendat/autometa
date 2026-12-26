@@ -1,5 +1,42 @@
 # @autometa/suite-tree
 
+## 1.1.0
+
+### Minor Changes
+
+- 4c055bf79: Assertion ergonomics:
+
+  - A facet's `ensure` is typed with the domain matchers its context names:
+    `FacetContext<Need, { toBeOnTheMenu: typeof toBeOnTheMenu }>`.
+  - A facet's context hands it the world's built-ins (`log`, `attach`, `skip`, `unique`, `run`,
+    `cleanup`, `scenario`, `feature`, `is`), so its need says only what the suite adds.
+  - `scenario.startedAt` says when the scenario began.
+  - A facet that uses `attach`, `skip`, `scenario`, `feature` or `unique` where the world has none
+    fails with `AM2510`, naming the member and the scope.
+  - A node matcher's failure names its subject in its first line, `ensure(cups).toBeEven()`, when the
+    chain or the matcher names one.
+  - A passing assertion record compares what the matcher read: `toHaveLength` keeps the length and
+    `toHaveProperty` the property, not the whole received value.
+  - A node's domain matchers are typed on the chains `each`, `toSatisfyAll` and `toSatisfyAny` give
+    their callbacks, and after `as`, `map`, `pluck` and `prop`.
+
+  `ScenarioInfo` gains `startedAt`, and `FacetContext` gains `is`, `log`, `attach`, `skip`, `unique`,
+  `run`, `cleanup`, `scenario` and `feature`. Code that builds either object itself, such as a test
+  double, has to add them.
+
+### Patch Changes
+
+- 51892816c: Part of performance mode (`autometa perf`, landing in stages): internal seams for a load, with no change to an
+  ordinary run. The suite tree keeps a store per virtual user and says which fixture or hook a failed tear-down
+  belonged to; the executor lets two runs of one scenario be open in one process; the cli's standalone run shares its
+  set-up. The suite tree's shared epoch moves to version 2, so a process that loads two copies of `@autometa/suite-tree`
+  from different releases is refused with AM1021 rather than failing a fixture's cleanup.
+- Updated dependencies [4c055bf79]
+- Updated dependencies [51892816c]
+  - @autometa/assertions@1.1.0
+  - @autometa/executor@1.0.2
+  - @autometa/runner@1.0.2
+
 ## 1.0.1
 
 ### Patch Changes

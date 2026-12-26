@@ -1,5 +1,21 @@
 # @autometa/playwright-loader
 
+## 1.0.2
+
+### Patch Changes
+
+- 0fa1bc2d5: Paths and feature text written into generated code now have `<`, U+2028 and U+2029 escaped. The values they hold are
+  unchanged.
+- Updated dependencies [4c055bf79]
+- Updated dependencies [75a7b0c4e]
+- Updated dependencies [51892816c]
+- Updated dependencies [51892816c]
+  - @autometa/suite-tree@1.1.0
+  - @autometa/messages@1.2.0
+  - @autometa/project@1.1.0
+  - @autometa/playwright-executor@1.0.2
+  - @autometa/runner@1.0.2
+
 ## 1.0.1
 
 ### Patch Changes

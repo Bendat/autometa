@@ -1,5 +1,13 @@
 # @autometa/runner
 
+## 1.0.2
+
+### Patch Changes
+
+- Updated dependencies [51892816c]
+  - @autometa/executor@1.0.2
+  - @autometa/coordinator@1.0.2
+
 ## 1.0.1
 
 ### Patch Changes

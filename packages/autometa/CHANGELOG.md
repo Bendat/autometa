@@ -1,5 +1,35 @@
 # @autometa/core
 
+## 1.1.0
+
+### Minor Changes
+
+- 584027fe0: `@autometa/http/undici` (and `@autometa/autometa/http/undici`): `createUndiciTransport`, an `HTTPTransport` over
+  undici's `request()` on keep-alive connections. It is the fetch transport with undici underneath, so redirects, masking,
+  the ledger and transport errors behave the same, at about half the CPU a request. `undici` is an optional peer
+  dependency.
+
+### Patch Changes
+
+- Updated dependencies [4c055bf79]
+- Updated dependencies [0fa1bc2d5]
+- Updated dependencies [b4167bb62]
+- Updated dependencies [584027fe0]
+- Updated dependencies [d6abd7fce]
+- Updated dependencies [0fa1bc2d5]
+- Updated dependencies [75a7b0c4e]
+- Updated dependencies [9d2f91eba]
+- Updated dependencies [51892816c]
+- Updated dependencies [51892816c]
+  - @autometa/suite-tree@1.1.0
+  - @autometa/assertions@1.1.0
+  - @autometa/cli@1.1.1
+  - @autometa/http@3.0.0
+  - @autometa/config@1.2.0
+  - @autometa/project@1.1.0
+  - @autometa/executor@1.0.2
+  - @autometa/runner@1.0.2
+
 ## 1.0.1
 
 ### Patch Changes
