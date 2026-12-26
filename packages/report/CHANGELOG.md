@@ -1,5 +1,19 @@
 # @autometa/report
 
+## 1.0.2
+
+### Patch Changes
+
+- 0fa1bc2d5: Trimming trailing slashes from module group roots and ledger paths, and trailing newlines from a report's log
+  entries, now takes linear time.
+- Updated dependencies [d6abd7fce]
+- Updated dependencies [75a7b0c4e]
+- Updated dependencies [75a7b0c4e]
+- Updated dependencies [51892816c]
+  - @autometa/config@1.2.0
+  - @autometa/messages@1.2.0
+  - @autometa/project@1.1.0
+
 ## 1.0.1
 
 ### Patch Changes

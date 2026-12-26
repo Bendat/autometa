@@ -1,5 +1,16 @@
 # @autometa/jest-transformer
 
+## 1.0.2
+
+### Patch Changes
+
+- 0fa1bc2d5: Paths and feature text written into generated code now have `<`, U+2028 and U+2029 escaped. The values they hold are
+  unchanged.
+- Updated dependencies [51892816c]
+  - @autometa/project@1.1.0
+  - @autometa/jest-executor@1.0.2
+  - @autometa/runner@1.0.2
+
 ## 1.0.1
 
 ### Patch Changes

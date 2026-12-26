@@ -1,5 +1,23 @@
 # @autometa/http
 
+## 3.0.0
+
+### Minor Changes
+
+- 584027fe0: `@autometa/http/undici` (and `@autometa/autometa/http/undici`): `createUndiciTransport`, an `HTTPTransport` over
+  undici's `request()` on keep-alive connections. It is the fetch transport with undici underneath, so redirects, masking,
+  the ledger and transport errors behave the same, at about half the CPU a request. `undici` is an optional peer
+  dependency.
+
+### Patch Changes
+
+- 0fa1bc2d5: Trimming trailing slashes from module group roots and ledger paths, and trailing newlines from a report's log
+  entries, now takes linear time.
+- Updated dependencies [4c055bf79]
+- Updated dependencies [51892816c]
+  - @autometa/suite-tree@1.1.0
+  - @autometa/assertions@1.1.0
+
 ## 2.0.1
 
 ### Patch Changes

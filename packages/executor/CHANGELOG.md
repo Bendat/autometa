@@ -1,5 +1,20 @@
 # @autometa/executor
 
+## 1.0.2
+
+### Patch Changes
+
+- 51892816c: Part of performance mode (`autometa perf`, landing in stages): internal seams for a load, with no change to an
+  ordinary run. The suite tree keeps a store per virtual user and says which fixture or hook a failed tear-down
+  belonged to; the executor lets two runs of one scenario be open in one process; the cli's standalone run shares its
+  set-up. The suite tree's shared epoch moves to version 2, so a process that loads two copies of `@autometa/suite-tree`
+  from different releases is refused with AM1021 rather than failing a fixture's cleanup.
+- Updated dependencies [d6abd7fce]
+- Updated dependencies [75a7b0c4e]
+- Updated dependencies [51892816c]
+  - @autometa/config@1.2.0
+  - @autometa/project@1.1.0
+
 ## 1.0.1
 
 ### Patch Changes
