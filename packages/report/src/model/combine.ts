@@ -104,7 +104,10 @@ function checkLoads(shards: readonly Shard[]): void {
   );
   const [one, two] = loads;
   if (one && two) {
-    throw new CombineError(`a load summary is in "${one.label}" and another in "${two.label}": a report shows one load`);
+    throw new CombineError(
+      `a load summary is in "${one.label}" and another in "${two.label}": a report shows one load, so build a report ` +
+        "from each load's stream on its own"
+    );
   }
 }
 

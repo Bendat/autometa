@@ -304,7 +304,7 @@ describe("streams of several loads", () => {
     await refusal(
       readReport({ messages }),
       AM3413,
-      'a load summary is in "load-1.ndjson" and another in "load-2.ndjson": a report shows one load'
+      'a load summary is in "load-1.ndjson" and another in "load-2.ndjson": a report shows one load, so build a report from each load\'s stream on its own'
     );
   });
 
