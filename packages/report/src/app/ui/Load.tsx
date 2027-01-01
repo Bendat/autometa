@@ -6,6 +6,7 @@ import {
   generatorBottleneckText,
   groupText,
   mainProcessLagText,
+  metricKind,
   PERIOD_ROWS_SHOWN,
   teardownText,
 } from "@autometa/messages/internal";
@@ -48,6 +49,7 @@ import {
   wallLineOf,
   type EvidenceGroup,
   tailVsTypicalOf,
+  worstPlaceOf,
   type TailVsTypical,
   thresholdStop,
   workerStop,
@@ -354,12 +356,14 @@ function FailCard({
   openExample: (example: Example) => void;
 }) {
   const lead = leadOf(record, outcome);
-  // A failed step's slow iterations against its typical ones (D-216), beside its evidence.
-  const step =
-    outcome.target === "step"
-      ? record.steps.find((each) => !each.setUp && each.definition !== undefined && each.definition === outcome.name)
+  // A failed step's slow iterations against its typical ones (D-216), beside its evidence: of the place the lead ranks
+  // worst, so a fast caller never explains another's failure. A set-up step is untimed, so it has none.
+  const worst = worstPlaceOf(record, outcome);
+  const mix = worst && !worst.step.setUp ? tailVsTypicalOf(worst.step) : undefined;
+  const place =
+    worst && worst.of > 1
+      ? { scenario: worst.step.scenario, words: `the ${metricKind(outcome.metric) === "time" ? "slowest" : "worst"} of ${worst.of} places` }
       : undefined;
-  const mix = step ? tailVsTypicalOf(step) : undefined;
   return (
     <section class="sheet ld-lead" aria-label="Threshold failed">
       <div>
@@ -392,7 +396,7 @@ function FailCard({
           <EvidenceList key={group.title} group={group} jump={jump} />
         ))}
       </div>
-      {mix && <PartsMix mix={mix} />}
+      {mix && <PartsMix mix={mix} place={place} />}
     </section>
   );
 }
@@ -795,9 +799,14 @@ function OperationTable({ record, step }: { record: LoadSummaryRecord; step: Ste
  * What the slow iterations of a step spend their time on, against the typical ones (D-216): two bars on one time
  * scale, a part a segment, each part named with its time beside the bar, so no colour has to be told apart.
  */
-function PartsMix({ mix }: { mix: TailVsTypical }) {
+function PartsMix({ mix, place }: { mix: TailVsTypical; place?: { scenario: string; words: string } | undefined }) {
   return (
     <figure class="ld-parts">
+      {place && (
+        <p class="note ld-parts-place">
+          In <em>{place.scenario}</em> ({place.words})
+        </p>
+      )}
       <figcaption class="note">
         What the {mix.tail.label === "Over the bound" ? "iterations over the bound" : "slowest 5%"} spend their time on,
         against typical iterations · mean times, one time scale
@@ -859,7 +868,8 @@ function LoadStep({
       ((outcome.target === "step" && step.definition !== undefined && outcome.name === step.definition) ||
         (outcome.target === "operation" && step.operations.some((call) => call.key === outcome.name)))
   );
-  const state = step.setUp ? "passed" : failed ? "failed" : flags.length > 0 ? "flagged" : "passed";
+  // A set-up step is left out of timing only: its status and errors read as any step's do.
+  const state = failed ? "failed" : flags.length > 0 ? "flagged" : "passed";
   const figures = figuresOf(step.latency, record.histogram);
   const breakdown = roundedBreakdown(step);
   const keyword = step.keyword.trim();
@@ -885,7 +895,13 @@ function LoadStep({
         </>
       }
       under={
-        !step.setUp && (
+        step.setUp ? (
+          flags.length > 0 && (
+            <span class="ld-codes">
+              <Flags flags={flags} />
+            </span>
+          )
+        ) : (
           <>
             <p class="ld-wall">
               <span class="muted">The step's wall time, mean</span> <strong>{count(breakdown.meanMs)} ms</strong>

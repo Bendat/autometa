@@ -1048,13 +1048,42 @@ const dropEvidence = (record: LoadSummaryRecord, outcome: LoadThresholdOutcome):
   return items.length > 0 ? [{ title: "Dropped arrivals, by group", items }] : [];
 };
 
+/** The steps a step threshold's definition ran, in record order: its places. */
+const placesOf = (record: LoadSummaryRecord, outcome: LoadThresholdOutcome): Step[] =>
+  record.steps.filter((step) => step.definition !== undefined && step.definition === outcome.name);
+
+/** What a step bound measures of one place: the time its metric reads, or its errors. */
+const boundFigureOf = (record: LoadSummaryRecord, outcome: LoadThresholdOutcome, step: Step): number =>
+  metricKind(outcome.metric) === "time" ? statOf(step.latency, record.histogram, outcome.metric) ?? 0 : step.errors;
+
+/** A step bound's places worst first by what the bound measures, so the one it failed on leads. */
+const placesWorstFirst = (record: LoadSummaryRecord, outcome: LoadThresholdOutcome, steps: readonly Step[]): Step[] =>
+  [...steps].sort((a, b) => boundFigureOf(record, outcome, b) - boundFigureOf(record, outcome, a));
+
+/** The place a failed step bound is worst in, as the lead ranks it, and how many places there are. */
+export interface WorstPlace {
+  readonly step: Step;
+  readonly of: number;
+}
+
+/**
+ * The place a failed step bound is worst in (D-216): the one its lead ranks first, whose slow iterations explain the
+ * failure. `undefined` when two places tie for worst, rather than guess, and when the threshold is not a step's.
+ */
+export function worstPlaceOf(record: LoadSummaryRecord, outcome: LoadThresholdOutcome): WorstPlace | undefined {
+  if (outcome.target !== "step") return undefined;
+  const places = placesOf(record, outcome);
+  const [worst, next] = placesWorstFirst(record, outcome, places);
+  if (!worst) return undefined;
+  if (next && boundFigureOf(record, outcome, next) === boundFigureOf(record, outcome, worst)) return undefined;
+  return { step: worst, of: places.length };
+}
+
 function stepLead(record: LoadSummaryRecord, outcome: LoadThresholdOutcome, steps: readonly Step[]) {
   const [step] = steps;
   if (!step || steps.length > 1) {
     // Its places worst first by what the bound measures, so the one it failed on is among those shown.
-    const timed = metricKind(outcome.metric) === "time";
-    const figureOf = (each: Step): number => (timed ? statOf(each.latency, record.histogram, outcome.metric) ?? 0 : each.errors);
-    const worst = [...steps].sort((a, b) => figureOf(b) - figureOf(a));
+    const worst = placesWorstFirst(record, outcome, steps);
     return {
       name: outcome.name as string,
       context: `Step in ${plural(steps.length, "place")} · ${MEASURES.step}`,
@@ -1275,11 +1304,7 @@ export function leadOf(record: LoadSummaryRecord, outcome: LoadThresholdOutcome)
   const { measured, figure } = outcome;
   const body =
     outcome.target === "step"
-      ? stepLead(
-          record,
-          outcome,
-          record.steps.filter((step) => step.definition !== undefined && step.definition === outcome.name)
-        )
+      ? stepLead(record, outcome, placesOf(record, outcome))
       : outcome.target === "scenario"
       ? scenarioLead(record, outcome)
       : outcome.target === "operation"
