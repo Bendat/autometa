@@ -620,7 +620,7 @@ export function verdictOf(record: LoadSummaryRecord): Verdict {
     flagged,
     line,
     ...(abandoned ? { abandoned } : {}),
-    ...(ended ? { ended } : {}),
+    ...(ended && ended !== headline ? { ended } : {}),
   });
   const { reached, planned } = reachedOfPlanned(record);
   const at = planned === undefined ? reached : `${reached} of ${planned}`;
@@ -671,6 +671,9 @@ export function verdictOf(record: LoadSummaryRecord): Verdict {
     );
   }
   if (shown.length > 0) return verdict("fail", "Failed", worstOf(shown));
+  // A worker the grace ended fails the run (exit 1) when nothing else did: it lost its last figures, or did not
+  // finish its tear-down.
+  if (ended) return verdict("fail", "Failed", ended);
   const teardown = record.teardownFailures !== undefined;
   if (record.iterations === 0) {
     if (unmeasured.length > 0) {

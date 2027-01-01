@@ -1574,11 +1574,11 @@ describe("a load that abandoned iterations after its grace (D-228)", () => {
   });
 
   it("names the workers the grace ended beneath it, and none when it ended none", async () => {
-    const ended = await open(cafeLoad({ stopped: true, workers: 2, abandoned: 1, endedWorkers: [2] }));
+    const ended = await open(cafeLoad({ stopped: true, workers: 2, abandoned: 1, endedWorkers: [{ worker: 2, during: "load" }] }));
     const lines = [...must(section(ended, "Load verdict")).querySelectorAll("p.t-failed")].map((line) => line.textContent);
     expect(lines).toEqual([
       "At least 1 iteration was still running when the 30 s grace ran out, and was abandoned.",
-      "Worker 2 was ended after the 30 s grace; its teardown did not finish.",
+      "Worker 2 was ended after the 30 s grace with iterations still running: its figures since its last report are lost, and its teardown did not run.",
     ]);
     expect(section(await open(cafeLoad({ stopped: true })), "Load verdict")?.textContent).not.toContain("was ended");
   });

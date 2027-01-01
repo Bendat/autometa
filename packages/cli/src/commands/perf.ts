@@ -13,7 +13,7 @@ import { dirname, resolve } from "node:path";
 import { DiagnosticError } from "@autometa/errors";
 import { redact, registerEnvironmentSecrets } from "@autometa/env";
 import { loadSummaryAttachment, type LoadTeardownFailure } from "@autometa/messages";
-import { teardownText } from "@autometa/messages/internal";
+import { figuresComplete, teardownText } from "@autometa/messages/internal";
 import { NOT_A_DURATION_CODE, notADuration, parsePerfDuration } from "@autometa/config";
 import { releaseConsoleCapture } from "@autometa/executor/internal";
 import { installDefaultTransport } from "@autometa/http/internal";
@@ -54,7 +54,6 @@ import { stepDefinitionsOf, stepExpressionsOf } from "../perf/step-definitions";
 import { summaryLines } from "../perf/summary";
 import { installTargetGuard, type TargetRefusal } from "../perf/targets";
 import {
-  THRESHOLDS_FAILED_EXIT_CODE,
   createStopCheck,
   stopsOnFail,
   checkThresholdNames,
@@ -69,7 +68,8 @@ import { resolveFeatureFiles } from "../runtime/standalone-run";
 import { buildCatalogue, DEFAULT_MESSAGES_PATH } from "../utils/messages-output";
 import { cliVersion } from "../version";
 import { reportCommandError } from "../utils/report-command-error";
-import { INTERRUPTED_EXIT_CODE, UsageError } from "./run";
+import { loadExitCode } from "./perf-exit-code";
+import { UsageError } from "./run";
 
 /** The environment declares no load. Exit code 2. */
 export const AM3603 = "AM3603";
@@ -83,8 +83,6 @@ const THRESHOLD_CHECK_MS = 1000;
 
 /** The exit code of a load whose smoke gate failed: like a run's failures. */
 const SMOKE_FAILED_EXIT_CODE = 1;
-/** A worker ended before its share was done, and every threshold held (D-214). */
-const LOAD_FAILED_EXIT_CODE = 1;
 
 export interface PerfCommandOptions extends ModelOverrides {
   readonly cwd?: string;
@@ -526,7 +524,7 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
     }
     const teardownFailures = record.teardownFailures ?? [];
     // A worker lost before its share was done took figures with it.
-    writeTeardownFailures(write, teardownFailures, { figuresComplete: lostWorker === undefined });
+    writeTeardownFailures(write, teardownFailures, { figuresComplete: figuresComplete(record) });
     write("");
     for (const line of thresholdLines(results)) write(line);
     const passed =
@@ -535,6 +533,7 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
       !limited &&
       !interrupt.signal.aborted &&
       teardownFailures.length === 0 &&
+      record.endedWorkers.length === 0 &&
       teardownRefusal === undefined &&
       results.every((result) => result.passed);
     if (outputs.json.length > 0 || stream) {
@@ -553,20 +552,16 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
     if (teardownRefusal !== undefined) {
       throw teardownRefusal;
     }
-    if (interrupt.signal.aborted) {
-      return { exitCode: INTERRUPTED_EXIT_CODE };
-    }
-    const thresholdsHeld = results.every((result) => result.passed);
-    if (lostWorker !== undefined || limited) {
-      // A load that did not run its course, for a lost worker or a ceiling, fails; a threshold that failed as well
-      // says more, and gives its own code.
-      return { exitCode: thresholdsHeld ? LOAD_FAILED_EXIT_CODE : THRESHOLDS_FAILED_EXIT_CODE };
-    }
-    if (stoppedBy !== undefined || !thresholdsHeld) {
-      return { exitCode: THRESHOLDS_FAILED_EXIT_CODE };
-    }
-    // The load passed; what it left behind, such as a user still signed in, did not.
-    return { exitCode: teardownFailures.length > 0 ? LOAD_FAILED_EXIT_CODE : 0 };
+    return {
+      exitCode: loadExitCode({
+        interrupted: interrupt.signal.aborted,
+        thresholdsHeld: results.every((result) => result.passed),
+        stoppedOnFail: stoppedBy !== undefined,
+        incomplete: lostWorker !== undefined || limited,
+        teardownFailed: teardownFailures.length > 0,
+        endedWorkers: record.endedWorkers.length,
+      }),
+    };
   } finally {
     stream?.finish({ success: streamSuccess, attachments: streamAttachments });
     interrupt.signal.removeEventListener("abort", onInterrupt);

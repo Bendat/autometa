@@ -204,11 +204,11 @@ describe("the load-summary record", () => {
 
   it("keeps the load's grace, 30 s unless it had another, and the workers the grace ended, none normally (D-228)", () => {
     expect(record).toMatchObject({ graceMs: 30_000, endedWorkers: [] });
-    const ended = loadSummaryOf({ ...input, graceMs: 5000, outcome: { ...outcome, abandoned: 3, endedWorkers: [2, 3] } });
-    expect(ended).toMatchObject({ graceMs: 5000, abandoned: 3, endedWorkers: [2, 3] });
+    const ended = loadSummaryOf({ ...input, graceMs: 5000, outcome: { ...outcome, abandoned: 3, endedWorkers: [{ worker: 2, during: "load" }, { worker: 3, during: "teardown" }] } });
+    expect(ended).toMatchObject({ graceMs: 5000, abandoned: 3, endedWorkers: [{ worker: 2, during: "load" }, { worker: 3, during: "teardown" }] });
     const read = JSON.parse(JSON.stringify(ended)) as typeof ended;
     expect(validateRecord(LOAD_SUMMARY_SCHEMA, read)).toEqual([]);
-    expect(read).toMatchObject({ graceMs: 5000, endedWorkers: [2, 3] });
+    expect(read).toMatchObject({ graceMs: 5000, endedWorkers: [{ worker: 2, during: "load" }, { worker: 3, during: "teardown" }] });
   });
 
   it("is valid against its schema, as JSON", () => {

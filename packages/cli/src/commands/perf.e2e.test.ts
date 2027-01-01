@@ -618,15 +618,18 @@ export default defineConfig({
     const { exitCode } = await perf({ formats: ["json:reports/load.json"] });
     // The schedule's end, the grace and the moment a worker has to report: not the 30 s default.
     expect(Date.now() - began).toBeLessThan(30_000);
-    expect(lines).toContain("Worker 2 was ended after the 1 s grace; its teardown did not finish.");
+    expect(lines).toContain(
+      "Worker 2 was ended after the 1 s grace with iterations still running: its figures since its last report are lost, and its teardown did not run."
+    );
     expect(lines.find((line) => line.startsWith("At least "))).toMatch(
       /^At least \d+ iterations? (was|were) still running when the 1 s grace ran out, and (was|were) abandoned\.$/u
     );
     const record = JSON.parse(readFileSync(join(dir, "reports", "load.json"), "utf8")) as LoadSummaryRecord;
     expect(validateRecord(LOAD_SUMMARY_SCHEMA, record)).toEqual([]);
-    expect(record).toMatchObject({ workers: 2, graceMs: 1000, endedWorkers: [2] });
+    expect(record).toMatchObject({ workers: 2, graceMs: 1000, endedWorkers: [{ worker: 2, during: "load" }] });
     expect(record.abandoned).toBeGreaterThan(0);
-    expect({ exitCode }).toEqual({ exitCode: 0 });
+    // Its last figures are lost, as a lost worker's are: the load did not run its course.
+    expect({ exitCode }).toEqual({ exitCode: 1 });
   });
 
   it("refuses more workers than the load has virtual users", { timeout: 60_000 }, async () => {

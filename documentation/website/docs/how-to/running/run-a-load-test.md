@@ -403,13 +403,23 @@ environments: {
   iterations its grace abandoned on the line after it.
 
 With [workers](./scale-a-load-test.md#carry-more-users-with-workers), each worker has the grace, and a second more to
-report. One still waiting then, on its iterations or its tear-down, is ended. Its iterations are counted as its last
-report saw them, so the count is at least that many, and the record lists the worker in `endedWorkers`:
+report. One still waiting then, on its iterations or its tear-down, is ended, and the record lists it in
+`endedWorkers`. One still waiting on its iterations had not sent its last figures: its iterations are counted as its
+last report saw them, so the count is at least that many, and what it measured since then is lost:
 
 ```text
 At least 3 iterations were still running when the 10 s grace ran out, and were abandoned.
+Worker 2 was ended after the 10 s grace with iterations still running: its figures since its last report are lost, and its teardown did not run.
+```
+
+One ended in its tear-down had sent its figures, so only its tear-down is said:
+
+```text
 Worker 2 was ended after the 10 s grace; its teardown did not finish.
 ```
+
+A worker ended this way fails the load: the command exits with `1`, or `8` when a threshold failed, or `130` when it
+was stopped with Ctrl-C. The report's verdict says `Failed` with the line above.
 
 A short grace ends a stopped load sooner, and abandons more. `grace: 0` abandons whatever is running at once.
 
@@ -418,7 +428,7 @@ A short grace ends a stopped load sooner, and abandons more. `grace: 0` abandons
 | Code | When |
 | --- | --- |
 | 0 | The load ran its course and met its thresholds. |
-| 1 | A scenario failed its untimed run, or a feature could not be loaded: the load did not start. Or the load did not run its course, and no threshold failed: a worker ended early, or the duration limit stopped it. Or the load ran and something [failed to tear down](#sign-in-once-per-virtual-user) after it. |
+| 1 | A scenario failed its untimed run, or a feature could not be loaded: the load did not start. Or the load did not run its course, and no threshold failed: a worker ended early, the grace ended a worker, or the duration limit stopped it. Or the load ran and something [failed to tear down](#sign-in-once-per-virtual-user) after it. |
 | 2 | The command could not run as asked: no `perf` in the environment ([AM3603](../../reference/technical/error-codes.md#am3603)), nothing tagged ([AM3605](../../reference/technical/error-codes.md#am3605)), a limit ([AM3602](../../reference/technical/error-codes.md#am3602)), a threshold on something the load has not ([AM3606](../../reference/technical/error-codes.md#am3606)), a scenario no group or two groups select ([AM3610](../../reference/technical/error-codes.md#am3610)), periods the load cannot keep ([AM3611](../../reference/technical/error-codes.md#am3611)), or a request outside the targets ([AM3601](../../reference/technical/error-codes.md#am3601)). |
 | 8 | A threshold failed. |
 | 130 | Stopped with Ctrl-C. The figures so far are printed, once the [grace](#when-a-load-ends-with-iterations-still-running) is over. |

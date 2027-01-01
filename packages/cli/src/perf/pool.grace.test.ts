@@ -121,7 +121,7 @@ describe("a stopped load's workers, past the grace (D-228)", () => {
     expect(children[0]?.killed).toEqual([]);
     // At least what it had in flight: 3, beside worker 1's own count.
     expect(pooled.abandoned).toBe(4);
-    expect(pooled.endedWorkers).toEqual([2]);
+    expect(pooled.endedWorkers).toEqual([{ worker: 2, during: "load" }]);
     // Ended by the grace, not lost: nothing failed in its tear-down, which never ran.
     expect(pooled.teardownFailures).toBeUndefined();
     expect(onLost).not.toHaveBeenCalled();
@@ -138,7 +138,7 @@ describe("a stopped load's workers, past the grace (D-228)", () => {
     expect(took).toBeGreaterThanOrEqual(GRACE_MS);
     expect(took).toBeLessThan(GRACE_MS + WORKER_REPORT_MS + 500);
     expect(pooled.abandoned).toBe(4);
-    expect(pooled.endedWorkers).toEqual([1, 2]);
+    expect(pooled.endedWorkers).toEqual([{ worker: 1, during: "load" }, { worker: 2, during: "load" }]);
   });
 
   it("tells every worker the grace, so a worker's own bound is the load's", async () => {
@@ -176,7 +176,7 @@ describe("a stopped load's workers, past the grace (D-228)", () => {
     const pooled = await runPooledLoad(poolOf(start, undefined, onLost));
     const took = performance.now() - (doneAt[0] as number);
     expect(children[0]?.killed).toEqual(["SIGKILL"]);
-    expect(pooled.endedWorkers).toEqual([1]);
+    expect(pooled.endedWorkers).toEqual([{ worker: 1, during: "teardown" }]);
     // Its figures were in: nothing of it is abandoned, and its tear-down is not a failure.
     expect(pooled.abandoned).toBeUndefined();
     expect(pooled.teardownFailures).toBeUndefined();
@@ -212,7 +212,7 @@ describe("a stopped load's workers, past the grace (D-228)", () => {
     const pooled = await runPooledLoad(poolOf(start, undefined, vi.fn(), short));
     const took = performance.now() - began;
     expect(children[1]?.killed).toEqual(["SIGKILL"]);
-    expect(pooled.endedWorkers).toEqual([2]);
+    expect(pooled.endedWorkers).toEqual([{ worker: 2, during: "load" }]);
     expect(pooled.abandoned).toBe(2);
     expect(took).toBeGreaterThanOrEqual(200 + GRACE_MS);
     expect(took).toBeLessThan(200 + GRACE_MS + WORKER_REPORT_MS + 500);
@@ -248,7 +248,7 @@ describe("a stopped load's workers, past the grace (D-228)", () => {
       expect(pids).toHaveLength(2);
       for (const pid of pids) expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
       expect(pooled.abandoned).toBe(2);
-      expect(pooled.endedWorkers).toEqual([1, 2]);
+      expect(pooled.endedWorkers).toEqual([{ worker: 1, during: "load" }, { worker: 2, during: "load" }]);
     } finally {
       // A failed run of this test leaves no spinning process behind it either.
       for (const child of started) if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");

@@ -3,7 +3,7 @@
  * groups' spans, its series and the iterations kept as examples. `run-load` makes it; the summary and the thresholds
  * read it.
  */
-import type { LoadTeardownFailure } from "@autometa/messages";
+import type { LoadEndedWorker, LoadTeardownFailure } from "@autometa/messages";
 
 import type { OpenModelSummary } from "./driver";
 import type { ExemplarCandidate } from "./exemplars";
@@ -53,10 +53,10 @@ export type LoadOutcome =
        */
       readonly abandoned?: number;
       /**
-       * The workers the main process ended after the grace (D-228), waiting on their iterations or in their tear-down:
-       * their tear-down did not run to its end, and their counts are at least what they had said.
+       * The workers the main process ended after the grace (D-228), waiting on their iterations (`load`, their counts
+       * at least what they had said) or in their tear-down (`teardown`): their tear-down did not run to its end.
        */
-      readonly endedWorkers?: readonly number[];
+      readonly endedWorkers?: readonly LoadEndedWorker[];
       /** What the generator measured of itself over the load (PF25). */
       readonly generator?: GeneratorSummary;
       /** When each group was measured; a load with one model is one group, named `default`. */

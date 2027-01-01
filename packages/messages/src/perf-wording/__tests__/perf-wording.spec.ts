@@ -9,6 +9,7 @@ import {
   abandonedText,
   assertionRecordsText,
   endedWorkersText,
+  figuresComplete,
   groupRunText,
   groupText,
   modelLength,
@@ -529,6 +530,9 @@ describe("what is said of a load that kept assertion records", () => {
 });
 
 describe("what a load's grace left behind (D-228)", () => {
+  const inLoad = (worker: number) => ({ worker, during: "load" as const });
+  const inTeardown = (worker: number) => ({ worker, during: "teardown" as const });
+
   it("says how many iterations it abandoned, with the grace the load had", () => {
     expect(abandonedText({ abandoned: 1, graceMs: 30_000, endedWorkers: [] })).toBe(
       "1 iteration was still running when the 30 s grace ran out, and was abandoned."
@@ -539,25 +543,60 @@ describe("what a load's grace left behind (D-228)", () => {
     expect(abandonedText({ abandoned: 0, graceMs: 30_000, endedWorkers: [] })).toBeUndefined();
   });
 
-  it("says at least, when a worker the grace ended had some running: those are counted as its last window saw them", () => {
-    expect(abandonedText({ abandoned: 1, graceMs: 30_000, endedWorkers: [2] })).toBe(
+  it("says at least, when a worker the grace ended during the load had some running, as its last window saw them", () => {
+    expect(abandonedText({ abandoned: 1, graceMs: 30_000, endedWorkers: [inLoad(2)] })).toBe(
       "At least 1 iteration was still running when the 30 s grace ran out, and was abandoned."
     );
-    expect(abandonedText({ abandoned: 4, graceMs: 30_000, endedWorkers: [1, 2] })).toBe(
+    expect(abandonedText({ abandoned: 4, graceMs: 30_000, endedWorkers: [inLoad(1), inTeardown(2)] })).toBe(
       "At least 4 iterations were still running when the 30 s grace ran out, and were abandoned."
+    );
+    // A worker ended in its tear-down had sent its figures: its count is exact.
+    expect(abandonedText({ abandoned: 2, graceMs: 30_000, endedWorkers: [inTeardown(2)] })).toBe(
+      "2 iterations were still running when the 30 s grace ran out, and were abandoned."
     );
   });
 
   it("names the workers the grace ended, whose tear-down did not finish", () => {
-    expect(endedWorkersText({ graceMs: 30_000, endedWorkers: [2] })).toBe(
+    expect(endedWorkersText({ graceMs: 30_000, endedWorkers: [inTeardown(2)] })).toBe(
       "Worker 2 was ended after the 30 s grace; its teardown did not finish."
     );
-    expect(endedWorkersText({ graceMs: 10_000, endedWorkers: [1, 3] })).toBe(
+    expect(endedWorkersText({ graceMs: 10_000, endedWorkers: [inTeardown(1), inTeardown(3)] })).toBe(
       "Workers 1 and 3 were ended after the 10 s grace; their teardowns did not finish."
     );
-    expect(endedWorkersText({ graceMs: 30_000, endedWorkers: [1, 2, 4] })).toBe(
+    expect(endedWorkersText({ graceMs: 30_000, endedWorkers: [inTeardown(1), inTeardown(2), inTeardown(4)] })).toBe(
       "Workers 1, 2 and 4 were ended after the 30 s grace; their teardowns did not finish."
     );
     expect(endedWorkersText({ graceMs: 30_000, endedWorkers: [] })).toBeUndefined();
   });
+
+  it("says the figures are complete unless a worker was lost or ended during the load", () => {
+    expect(figuresComplete({ endedWorkers: [] })).toBe(true);
+    expect(figuresComplete({ endedWorkers: [inTeardown(2)] })).toBe(true);
+    expect(figuresComplete({ endedWorkers: [inTeardown(1), inLoad(2)] })).toBe(false);
+    expect(figuresComplete({ endedWorkers: [], stoppedBy: { worker: 2, error: "it ended" } })).toBe(false);
+    expect(figuresComplete({ endedWorkers: [], stoppedBy: { limit: "duration", durationMs: 1000 } })).toBe(true);
+  });
+
+  it("says a worker ended with iterations still running lost its figures since its last report, and never ran its teardown", () => {
+    expect(endedWorkersText({ graceMs: 30_000, endedWorkers: [inLoad(2)] })).toBe(
+      "Worker 2 was ended after the 30 s grace with iterations still running: its figures since its last report are lost, and its teardown did not run."
+    );
+    expect(endedWorkersText({ graceMs: 5000, endedWorkers: [inLoad(1), inLoad(3)] })).toBe(
+      "Workers 1 and 3 were ended after the 5 s grace with iterations still running: their figures since their last reports are lost, and their teardowns did not run."
+    );
+  });
+
+  it("words a mixed set apart, those ended with iterations running first", () => {
+    expect(endedWorkersText({ graceMs: 30_000, endedWorkers: [inTeardown(1), inLoad(2)] })).toBe(
+      "Worker 2 was ended after the 30 s grace with iterations still running: its figures since its last report are lost, and its teardown did not run. " +
+        "Worker 1 was ended after the 30 s grace; its teardown did not finish."
+    );
+    expect(endedWorkersText({ graceMs: 10_000, endedWorkers: [inLoad(1), inTeardown(2), inLoad(4), inTeardown(5)] })).toBe(
+      "Workers 1 and 4 were ended after the 10 s grace with iterations still running: their figures since their last reports are lost, and their teardowns did not run. " +
+        "Workers 2 and 5 were ended after the 10 s grace; their teardowns did not finish."
+    );
+    // Only the ones with iterations running make the count a lower bound.
+    expect(abandonedText({ abandoned: 2, graceMs: 30_000, endedWorkers: [inTeardown(1), inLoad(2)] })).toMatch(/^At least 2 /u);
+  });
+
 });

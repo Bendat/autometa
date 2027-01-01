@@ -8,7 +8,7 @@ import { fork, type ChildProcess } from "node:child_process";
 
 import { DiagnosticError } from "@autometa/errors";
 import { runIdentity, runIdentityEnv } from "@autometa/env";
-import type { LoadTeardownFailure } from "@autometa/messages";
+import type { LoadEndedWorker, LoadTeardownFailure } from "@autometa/messages";
 import type { RunFixtureAddress } from "@autometa/suite-tree";
 
 import { resolveWorkerEntry } from "../runtime/workers/entry-path";
@@ -187,7 +187,7 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
   const waiting = new Map<number, { child: ChildProcess; finished: boolean; inFlight: number; ended: boolean }>();
   // The iterations abandoned: what each worker's own grace counted, and what a worker the grace ended had in flight.
   let abandoned = 0;
-  const endedWorkers: number[] = [];
+  const endedWorkers: LoadEndedWorker[] = [];
   let graceTimer: ReturnType<typeof setTimeout> | undefined;
   // The grace's other bounds: from the schedule's planned end, and from each worker's figures to its tear-down's end.
   const bounds: ReturnType<typeof setTimeout>[] = [];
@@ -199,7 +199,7 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
   const endWorker = (number: number, worker: { child: ChildProcess; finished: boolean; inFlight: number; ended: boolean }): void => {
     worker.ended = true;
     if (!worker.finished) abandoned += worker.inFlight;
-    endedWorkers.push(number);
+    endedWorkers.push({ worker: number, during: worker.finished ? "teardown" : "load" });
     // Its event loop may be held by an iteration that never yields: only a kill it cannot handle ends it.
     worker.child.kill("SIGKILL");
   };
@@ -449,6 +449,6 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
     ...(exemplars.length > 0 ? { exemplars } : {}),
     ...(teardownFailures.length > 0 ? { teardownFailures } : {}),
     ...(abandoned > 0 ? { abandoned } : {}),
-    ...(endedWorkers.length > 0 ? { endedWorkers: endedWorkers.sort((a, b) => a - b) } : {}),
+    ...(endedWorkers.length > 0 ? { endedWorkers: endedWorkers.sort((a, b) => a.worker - b.worker) } : {}),
   };
 }

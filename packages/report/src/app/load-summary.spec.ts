@@ -753,15 +753,38 @@ describe("iterations abandoned after the grace (D-228)", () => {
     expect(verdictOf(cafeLoad({ stopped: true, abandoned: 2, graceMs: 5000 })).abandoned).toBe(
       "2 iterations were still running when the 5 s grace ran out, and were abandoned."
     );
-    expect(verdictOf(cafeLoad({ stopped: true, abandoned: 2, workers: 2, endedWorkers: [2] })).abandoned).toBe(
+    expect(verdictOf(cafeLoad({ stopped: true, abandoned: 2, workers: 2, endedWorkers: [{ worker: 2, during: "load" }] })).abandoned).toBe(
       "At least 2 iterations were still running when the 30 s grace ran out, and were abandoned."
     );
   });
 
   it("names the workers the grace ended, whatever the verdict, and none when it ended none", () => {
-    const ended = verdictOf(cafeLoad({ stopped: true, workers: 3, endedWorkers: [2, 3], graceMs: 10_000 }));
+    const ended = verdictOf(cafeLoad({ stopped: true, workers: 3, endedWorkers: [{ worker: 2, during: "teardown" }, { worker: 3, during: "teardown" }], graceMs: 10_000 }));
     expect(ended.ended).toBe("Workers 2 and 3 were ended after the 10 s grace; their teardowns did not finish.");
     expect(verdictOf(cafeLoad({ stopped: true }))).not.toHaveProperty("ended");
+  });
+
+  it("fails a load whose thresholds held when the grace ended a worker, as the run exits 1 for it", () => {
+    const held = cafeLoad({ thresholds: cafeLoad().thresholds.map((outcome) => ({ ...outcome, passed: true })) });
+    expect(verdictOf(held)).toMatchObject({ tone: "pass", label: "Passed" });
+    const ended = verdictOf({ ...held, workers: 2, endedWorkers: [{ worker: 2, during: "teardown" }] });
+    expect(ended).toMatchObject({
+      tone: "fail",
+      label: "Failed",
+      headline: "Worker 2 was ended after the 30 s grace; its teardown did not finish.",
+    });
+    // The headline says it, so it is not said twice.
+    expect(ended).not.toHaveProperty("ended");
+  });
+
+  it("keeps a failed threshold's headline, and an interrupt's amber, with the ended line beside them", () => {
+    const failed = verdictOf(cafeLoad({ workers: 2, endedWorkers: [{ worker: 2, during: "teardown" }] }));
+    expect(failed).toMatchObject({ tone: "fail", headline: expect.stringMatching(/thresholds? failed/u) });
+    expect(failed.ended).toBe("Worker 2 was ended after the 30 s grace; its teardown did not finish.");
+    expect(verdictOf(cafeLoad({ stopped: true, workers: 2, endedWorkers: [{ worker: 2, during: "teardown" }] }))).toMatchObject({
+      tone: "stop",
+      ended: "Worker 2 was ended after the 30 s grace; its teardown did not finish.",
+    });
   });
 });
 

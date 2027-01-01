@@ -326,14 +326,15 @@ describe("record schemas", () => {
     }
   });
 
-  it("requires the workers the grace ended, each a worker's number once, none normally (D-228)", () => {
+  it("requires the workers the grace ended, each a worker's number and when, none normally (D-228)", () => {
     const schema = RECORD_SCHEMAS[LOAD_SUMMARY_MEDIA_TYPE]!;
     const { endedWorkers: _endedWorkers, ...without } = LOAD_SUMMARY;
     expect(validateRecord(schema, without)).not.toEqual([]);
-    for (const endedWorkers of [[], [2], [1, 3]]) {
+    const ended = (worker: unknown, during: unknown = "load") => ({ worker, during });
+    for (const endedWorkers of [[], [ended(2)], [ended(1, "teardown"), ended(3)]]) {
       expect(validateRecord(schema, { ...LOAD_SUMMARY, endedWorkers }), JSON.stringify(endedWorkers)).toEqual([]);
     }
-    for (const endedWorkers of [[0], [2, 2], [1.5], "2"]) {
+    for (const endedWorkers of [[2], [ended(0)], [ended(2), ended(2)], [ended(1.5)], [ended(2, "run")], [{ worker: 2 }], "2"]) {
       expect(validateRecord(schema, { ...LOAD_SUMMARY, endedWorkers }), JSON.stringify(endedWorkers)).not.toEqual([]);
     }
   });

@@ -5,6 +5,7 @@
  * report's browser app can import it. Each surface places the words, and reads and writes its own figures.
  */
 import type {
+  LoadEndedWorker,
   LoadHistogram,
   LoadSummaryGroup,
   LoadSummaryModel,
@@ -457,32 +458,64 @@ const placeText = ({ kind, name }: TeardownPlace): string => `${kind} "${name}"`
 export const teardownTimeoutError = (graceMs: number, during?: TeardownPlace): string =>
   `the tear-down was still running ${during ? `${placeText(during)} ` : ""}when the ${duration(graceMs)} grace ran out`;
 
+/** A worker the grace ended while it still waited on its iterations: the figures miss what it measured last. */
+const endedDuringLoad = (ended: LoadEndedWorker): boolean => ended.during === "load";
+
+/** `1`, `1 and 3`, `1, 2 and 4`. */
+const listed = (numbers: readonly number[]): string =>
+  numbers.length === 1 ? String(numbers[0]) : `${numbers.slice(0, -1).join(", ")} and ${numbers[numbers.length - 1]}`;
+
+/**
+ * Whether a load's figures hold everything its iterations measured: not when a worker was lost with its share (a
+ * `stoppedBy` worker), nor when the grace ended one still waiting on its iterations (D-228).
+ */
+export const figuresComplete = (record: Pick<LoadSummaryRecord, "stoppedBy" | "endedWorkers">): boolean =>
+  !(record.stoppedBy !== undefined && "worker" in record.stoppedBy) && !record.endedWorkers.some(endedDuringLoad);
+
 /**
  * The iterations a load's grace abandoned (D-228): `3 iterations were still running when the 30 s grace ran out, and were
- * abandoned.`, "at least" when a worker the grace ended had some, as its last window saw them. None when it abandoned none.
+ * abandoned.`, "at least" when a worker the grace ended during the load had some, as its last window saw them. None
+ * when it abandoned none.
  */
 export function abandonedText(record: Pick<LoadSummaryRecord, "abandoned" | "graceMs" | "endedWorkers">): string | undefined {
   const { abandoned, graceMs, endedWorkers } = record;
   if (abandoned <= 0) return undefined;
-  const iterations = `${endedWorkers.length > 0 ? "At least " : ""}${plural(abandoned, "iteration")}`;
+  const iterations = `${endedWorkers.some(endedDuringLoad) ? "At least " : ""}${plural(abandoned, "iteration")}`;
   return `${iterations} ${abandoned === 1 ? "was" : "were"} still running when the ${duration(graceMs)} grace ran out, and ${
     abandoned === 1 ? "was" : "were"
   } abandoned.`;
 }
 
-/** The workers a load's grace ended (D-228): `Worker 2 was ended after the 30 s grace; its teardown did not finish.` */
+/**
+ * The workers a load's grace ended (D-228), those ended with iterations still running first: `Worker 2 was ended after
+ * the 30 s grace with iterations still running: its figures since its last report are lost, and its teardown did not
+ * run.`, then `Worker 1 was ended after the 30 s grace; its teardown did not finish.` None when it ended none.
+ */
 export function endedWorkersText(record: Pick<LoadSummaryRecord, "graceMs" | "endedWorkers">): string | undefined {
   const { graceMs, endedWorkers } = record;
-  if (endedWorkers.length === 0) return undefined;
   const grace = `after the ${duration(graceMs)} grace`;
-  if (endedWorkers.length === 1) return `Worker ${endedWorkers[0]} was ended ${grace}; its teardown did not finish.`;
-  const listed = `${endedWorkers.slice(0, -1).join(", ")} and ${endedWorkers[endedWorkers.length - 1]}`;
-  return `Workers ${listed} were ended ${grace}; their teardowns did not finish.`;
+  const numbersOf = (during: LoadEndedWorker["during"]): number[] =>
+    endedWorkers.filter((each) => each.during === during).map((each) => each.worker);
+  const inLoad = numbersOf("load");
+  const inTeardown = numbersOf("teardown");
+  const sentences = [
+    ...(inLoad.length === 0
+      ? []
+      : inLoad.length === 1
+      ? [`Worker ${listed(inLoad)} was ended ${grace} with iterations still running: its figures since its last report are lost, and its teardown did not run.`]
+      : [`Workers ${listed(inLoad)} were ended ${grace} with iterations still running: their figures since their last reports are lost, and their teardowns did not run.`]),
+    ...(inTeardown.length === 0
+      ? []
+      : inTeardown.length === 1
+      ? [`Worker ${listed(inTeardown)} was ended ${grace}; its teardown did not finish.`]
+      : [`Workers ${listed(inTeardown)} were ended ${grace}; their teardowns did not finish.`]),
+  ];
+  return sentences.length > 0 ? sentences.join(" ") : undefined;
 }
 
 /**
  * A failed tear-down in one line: `Teardown failed · fixture "session" (vu) · 200 users · the figures are complete`.
- * `figuresComplete: false` where they are not: the load did not start, or a worker was lost with its share.
+ * `figuresComplete: false` where they are not (see {@link figuresComplete}), or the load did not start.
  */
 export function teardownText(failure: LoadTeardownFailure, options: { readonly figuresComplete?: boolean } = {}): string {
   return [

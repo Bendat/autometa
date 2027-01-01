@@ -359,11 +359,11 @@ describe("what the grace left behind (D-228)", () => {
   const stopped = "The load was stopped before it ran its course: these figures cover what ran.";
 
   it("says the iterations abandoned and the workers ended after the stop, with the load's grace", () => {
-    const lines = summaryLines(ran, recordOf({ stopped: true, workers: 2, abandoned: 2, graceMs: 5000, endedWorkers: [2] }));
+    const lines = summaryLines(ran, recordOf({ stopped: true, workers: 2, abandoned: 2, graceMs: 5000, endedWorkers: [{ worker: 2, during: "load" }] }));
     expect(lines.slice(lines.indexOf(stopped), lines.indexOf(stopped) + 3)).toEqual([
       stopped,
       "At least 2 iterations were still running when the 5 s grace ran out, and were abandoned.",
-      "Worker 2 was ended after the 5 s grace; its teardown did not finish.",
+      "Worker 2 was ended after the 5 s grace with iterations still running: its figures since its last report are lost, and its teardown did not run.",
     ]);
   });
 

@@ -3,6 +3,7 @@
 // wrong says so in one line and keeps everything else closed.
 import {
   assertionRecordsText,
+  figuresComplete,
   generatorBottleneckText,
   groupText,
   mainProcessLagText,
@@ -1470,7 +1471,7 @@ function TeardownCard({ record }: { record: LoadSummaryRecord }) {
       {failures.map((failure, at) => (
         <div key={at}>
           {/* A worker lost before its share was done took figures with it. */}
-          <p>{teardownText(failure, { figuresComplete: workerStop(record) === undefined })}</p>
+          <p>{teardownText(failure, { figuresComplete: figuresComplete(record) })}</p>
           <pre class="err">{failure.error}</pre>
         </div>
       ))}
