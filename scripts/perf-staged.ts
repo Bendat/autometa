@@ -9,9 +9,11 @@
  */
 export const PERF_STAGED: ReadonlySet<string> = new Set([
   // Codes.
+  "AM3601",
   "AM3602",
   "AM3604",
   "AM3606",
+  "AM3608",
   "AM3609",
   "AM3610",
   "AM3611",
