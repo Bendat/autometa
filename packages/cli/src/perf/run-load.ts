@@ -15,7 +15,7 @@ import { groupSeed } from "./groups";
 import { loadScenarioId, SMOKE_USER_ID, type LoadRuntime, type LoadScenario } from "./load-runtime";
 import { LoadMeasurements, type LoadFigures, type LoadMeasurementsOptions } from "./measurements";
 import { periodAt, type PeriodPlan } from "./periods";
-import type { LoadModel } from "./model";
+import { lengthOf, type LoadModel } from "./model";
 import type { GroupSpan, LoadOutcome, RanLoad, SmokeFailure } from "./outcome";
 import type { Stage } from "./schedule";
 import { SeriesRecorder, type SeriesBuilder, type SeriesPlan, type SeriesSecond } from "./series";
@@ -182,6 +182,19 @@ async function waitUntil(clock: DriverClock, at: number, signal: AbortSignal | u
     // eslint-disable-next-line no-await-in-loop -- one slice at a time, so a stop is seen
     await clock.sleep(Math.min(WAIT_SLICE_MS, at - clock.now()), signal);
   }
+}
+
+/**
+ * When a load's schedule is planned to end, on its clock: the last of its plans' ends, a plan with no length of its own
+ * ending at the ceiling. None when a plan has neither, and then only a stop or a failure starts the grace.
+ */
+function plannedEnd(plans: readonly Plan[], loadStart: number, limitMs: number | undefined): number | undefined {
+  const ends = plans.map((plan) => {
+    const length = lengthOf(plan.model);
+    if (length !== undefined) return loadStart + plan.startAtMs + plan.warmUpMs + length;
+    return limitMs === undefined ? undefined : loadStart + limitMs;
+  });
+  return ends.every((end) => end !== undefined) ? Math.max(...(ends as number[])) : undefined;
 }
 
 /** What one stream of the load runs: a group, or the whole of a load with one model. */
@@ -552,11 +565,19 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
         await ended;
         if (running > 0) await new Promise<void>((resolve) => (idle = resolve));
       };
-      // Stopped or failed, the load waits for those running at most the grace, from the stop or the first failure.
+      // The load waits for those running at most the grace: from the stop, the first failure, or the schedule's
+      // planned end, whichever comes first (D-228). Nothing in a load waits without a bound.
       const graceOver = new Promise<void>((resolve) => {
-        const arm = (): void => void clock.sleep(options.graceMs ?? STOP_GRACE_MS, over.signal).then(resolve);
+        let armed = false;
+        const arm = (): void => {
+          if (armed) return;
+          armed = true;
+          void clock.sleep(options.graceMs ?? STOP_GRACE_MS, over.signal).then(resolve);
+        };
         if (halt.signal.aborted) arm();
         else halt.signal.addEventListener("abort", arm, { once: true });
+        const end = plannedEnd(plans, loadStart, options.limitMs);
+        if (end !== undefined) void waitUntil(clock, end, over.signal).then(() => (over.signal.aborted ? undefined : arm()));
       });
       await Promise.race([quiet(), graceOver]);
       abandoned = running;

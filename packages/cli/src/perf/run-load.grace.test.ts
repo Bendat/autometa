@@ -153,6 +153,42 @@ describe("a load that is stopped", () => {
   });
 });
 
+describe("a load whose schedule ends", () => {
+  it("waits for those running at most the grace from its planned end, and counts one that never ends abandoned", async () => {
+    // One user for half a second: an iteration of 100 ms, then one that never ends.
+    const { load } = fakeLoad([100, "hang"]);
+    const result = await settled({ load, model: { kind: "closed", vus: 1, durationMs: 500 } });
+    expect("value" in result && result.value).toMatchObject({ kind: "ran", stopped: false, abandoned: 1 });
+    // The schedule was over at 500 ms; the grace of 1 s is from then.
+    expect(result.at).toBeGreaterThanOrEqual(1500);
+    expect(result.at).toBeLessThan(1600);
+  });
+
+  it("does the same on an open model, from the end of its last stage", async () => {
+    const { load } = fakeLoad(["hang"]);
+    const result = await settled({ load, model: { kind: "open", stages: [{ durationMs: 1000, from: 1, to: 1 }], maxVus: 2 } });
+    expect("value" in result && result.value).toMatchObject({ kind: "ran", stopped: false, abandoned: 1 });
+    expect(result.at).toBeGreaterThanOrEqual(2000);
+    expect(result.at).toBeLessThan(2100);
+  });
+
+  it("takes a model of a count's end from the ceiling on its length", async () => {
+    const { load } = fakeLoad(["hang"]);
+    const result = await settled({ load, model: { kind: "closed", vus: 1, iterations: 5 }, limitMs: 500 });
+    expect("value" in result && result.value).toMatchObject({ kind: "ran", abandoned: 1 });
+    expect(result.at).toBeGreaterThanOrEqual(1500);
+    expect(result.at).toBeLessThan(1600);
+  });
+
+  it("abandons nothing, and waits no grace, when every iteration ends with the schedule", async () => {
+    const { load } = fakeLoad([100, 100, 100, 100, 100]);
+    const result = await settled({ load, model: { kind: "closed", vus: 1, durationMs: 500 } });
+    const value = (result as { value: { abandoned?: number } }).value;
+    expect(value.abandoned).toBeUndefined();
+    expect(result.at).toBeLessThan(700);
+  });
+});
+
 describe("a load whose own callbacks fail", () => {
   const spies = () => {
     const stopped = { health: 0, holding: 0 };
