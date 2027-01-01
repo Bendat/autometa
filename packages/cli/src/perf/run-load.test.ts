@@ -89,6 +89,18 @@ const write = (dir: string, files: Record<string, string>): void => {
   }
 };
 
+describe("a load that sends its figures away", () => {
+  it("is refused with a live line or checks of its own, which would read only the second just sent", async () => {
+    // Nothing is loaded: the options are refused before the load's scenarios are read.
+    const load = {} as Parameters<typeof runLoad>[0]["load"];
+    const onWindow = () => undefined;
+    await expect(runLoad({ load, onWindow, onTick: () => undefined })).rejects.toThrow(RangeError);
+    await expect(runLoad({ load, onWindow, watch: { everyMs: 1000, check: () => undefined } })).rejects.toThrow(
+      "onWindow sends each second's figures away"
+    );
+  });
+});
+
 describe("a warm-up's model", () => {
   it("is a closed model's users for the warm-up, and an open model's stages cut there", () => {
     expect(warmUpModel({ kind: "closed", vus: 4, iterations: 10, pacingMs: 50 }, 5000)).toEqual({ kind: "closed", vus: 4, durationMs: 5000, pacingMs: 50 });
