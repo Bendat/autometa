@@ -153,12 +153,24 @@ function wholeLoad(outcome: Ran): Judged {
   };
 }
 
-/** How long of `period` was measured, in seconds: what a rate in it is over. */
+/**
+ * How long of `period` was measured, in seconds: what a rate in it is over. That is the time any group was measured in
+ * it, so neither a gap between groups nor a group never reached (whose span is empty, at its planned start) counts.
+ */
 const secondsWithin = (period: Span, spans: readonly { readonly startMs: number; readonly endMs: number }[]): number => {
   if (spans.length === 0) return (period.toMs - period.fromMs) / 1000;
-  const from = Math.max(period.fromMs, Math.min(...spans.map((span) => span.startMs)));
-  const to = Math.min(period.toMs, Math.max(...spans.map((span) => span.endMs)));
-  return Math.max(0, to - from) / 1000;
+  const clipped = spans
+    .map((span) => ({ from: Math.max(period.fromMs, span.startMs), to: Math.min(period.toMs, span.endMs) }))
+    .filter((span) => span.to > span.from)
+    .sort((one, other) => one.from - other.from);
+  let measuredMs = 0;
+  let reached = -Infinity;
+  for (const span of clipped) {
+    const from = Math.max(span.from, reached);
+    if (span.to > from) measuredMs += span.to - from;
+    reached = Math.max(reached, span.to);
+  }
+  return measuredMs / 1000;
 };
 
 const tallied = (
