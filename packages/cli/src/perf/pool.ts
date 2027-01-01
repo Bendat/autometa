@@ -27,7 +27,7 @@ import {
 } from "./pool-protocol";
 import { lengthOf } from "./model";
 import { workerTeardownFailure } from "./teardown";
-import { addArrivals, DEFAULT_GROUP } from "./run-load";
+import { addArrivals, DEFAULT_GROUP, STOP_GRACE_MS } from "./run-load";
 import type { GroupSpan, RanLoad } from "./outcome";
 import type { LoadModel } from "./model";
 import type { SeriesBuilder } from "./series";
@@ -38,6 +38,12 @@ export const AM3608 = "AM3608";
 
 /** What every worker is given: the same project and load, each with its own share. */
 export type LoadPoolInit = Omit<LoadWorkerInit, "number" | "model" | "loadGroups" | "seed">;
+
+/**
+ * How long past the grace the main process waits for a stopped worker to report, before it ends it (D-228): a worker
+ * bounds its own iterations by the same grace, and then needs a moment to send its figures.
+ */
+export const WORKER_REPORT_MS = 1000;
 
 /** A group of the whole load, as the pool shares it out. */
 export type PoolGroup = LoadWorkerGroup;
@@ -55,6 +61,11 @@ export interface LoadPoolOptions {
   /** Puts each worker's seconds into the load's series (PF57). */
   readonly series?: SeriesBuilder;
   readonly signal?: AbortSignal;
+  /**
+   * How long a stopped or failed load waits for the iterations running (D-228). Default: 30 s. Every worker bounds its
+   * own by it; a worker still waiting once it, and the time to report, are over is ended, and its tear-down skipped.
+   */
+  readonly graceMs?: number;
   /** Called once a second with the sum so far. */
   readonly onTick?: (soFar: RanLoad) => void;
   readonly watch?: { readonly everyMs: number; readonly check: (soFar: RanLoad) => void };
@@ -154,6 +165,29 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
   const send = (message: LoadMainMessage): void => {
     for (const child of children) if (child.connected) child.send(message);
   };
+  const graceMs = options.graceMs ?? STOP_GRACE_MS;
+  // Each worker as the grace sees it: whether its figures are in, and what it last had in flight.
+  const waiting = new Map<number, { child: ChildProcess; finished: boolean; inFlight: number; ended: boolean }>();
+  // The iterations abandoned: what each worker's own grace counted, and what a worker the grace ended had in flight.
+  let abandoned = 0;
+  const skippedTeardowns: number[] = [];
+  let graceTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Ends every worker still waiting on its iterations: at least what it had in flight is abandoned, and its tear-down skipped. */
+  const endWaiting = (): void => {
+    for (const [number, worker] of waiting) {
+      if (worker.finished || worker.child.exitCode !== null || worker.child.signalCode !== null) continue;
+      worker.ended = true;
+      abandoned += worker.inFlight;
+      skippedTeardowns.push(number);
+      // Its event loop may be held by an iteration that never yields: only a kill it cannot handle ends it.
+      worker.child.kill("SIGKILL");
+    }
+  };
+  /** Tells every worker to stop; from the first stop, the grace runs. */
+  const stopAll = (): void => {
+    send({ type: "stop" });
+    graceTimer ??= setTimeout(endWaiting, graceMs + WORKER_REPORT_MS);
+  };
   let lost = false;
   let began = 0;
   const now = () => performance.now();
@@ -186,7 +220,7 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
     ...arrivalsSoFar(),
   });
 
-  const onStop = () => send({ type: "stop" });
+  const onStop = (): void => stopAll();
   options.signal?.addEventListener("abort", onStop, { once: true });
   const timers: ReturnType<typeof setInterval>[] = [];
   // This process measures itself too (PF25), a window a second as each worker does, from the start until every
@@ -220,13 +254,15 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
           lost = true;
           options.onLost?.(number, error);
         }
-        send({ type: "stop" });
+        stopAll();
       };
       for (let k = 0; k < workers; k += 1) {
         const number = k + 1;
         const share = shareFor(options, k);
         const child = start(number);
         children.push(child);
+        const state = { child, finished: false, inFlight: 0, ended: false };
+        waiting.set(number, state);
         // `finished`: its figures are in, or it has said why it has none. `tornDown`: it has nothing left to say.
         let finished = false;
         let tornDown = false;
@@ -255,7 +291,7 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
                   timers.push(setInterval(() => watch.check(soFar()), watch.everyMs));
                 }
               } else if (ready === workers) {
-                send({ type: "stop" });
+                stopAll();
               }
               break;
             case "fixture-read":
@@ -271,9 +307,12 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
               options.series?.add(message.series);
               if (message.arrivals) liveArrivals.set(number, addArrivals(liveArrivals.get(number), message.arrivals) as OpenModelSummary);
               if (message.paced) livePaced.set(number, addArrivals(livePaced.get(number), message.paced) as OpenModelSummary);
+              state.inFlight = message.inFlight;
               break;
             case "done":
               finished = true;
+              state.finished = true;
+              abandoned += message.done.abandoned ?? 0;
               done.push(message.done);
               // A done worker's counts are those after its last window, as its figures are.
               if (message.done.arrivals) liveArrivals.set(number, addArrivals(liveArrivals.get(number), message.done.arrivals) as OpenModelSummary);
@@ -293,7 +332,7 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
                 break;
               }
               options.onRefused?.(reviveError(message.error));
-              send({ type: "stop" });
+              stopAll();
               break;
             case "failed":
               tornDown = true;
@@ -303,13 +342,16 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
                 break;
               }
               finished = true;
+              state.finished = true;
+              abandoned += message.abandoned ?? 0;
               settle(number);
               lose(number, reviveError(message.error));
               break;
           }
         });
         child.on("exit", (code) => {
-          if (!tornDown) {
+          // Ended by the grace: what it had in flight is counted, and its tear-down, which never ran, is not a failure.
+          if (!tornDown && !state.ended) {
             const when = finished ? "while it tore down, after its figures were counted" : "before its share was done";
             const error = new DiagnosticError(AM3608, `Worker ${number} of the load ended ${when} (exit code ${String(code)}).`, {
               exitCode: 1,
@@ -328,11 +370,12 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
         child.on("error", (error) => {
           if (!finished) lose(number, error);
         });
-        const init: LoadWorkerInit = { ...options.init, ...share, number, seed: options.seed + k };
+        const init: LoadWorkerInit = { ...options.init, ...share, number, seed: options.seed + k, graceMs };
         child.send({ type: "load", version: PERF_PROTOCOL_VERSION, init } satisfies LoadMainMessage);
       }
     });
   } finally {
+    clearTimeout(graceTimer);
     stopMeasuringSelf();
     for (const timer of timers) clearInterval(timer);
     options.signal?.removeEventListener("abort", onStop);
@@ -360,5 +403,7 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
     ...(done.some((each) => each.cutAtLimit) ? { cutAtLimit: true as const } : {}),
     ...(exemplars.length > 0 ? { exemplars } : {}),
     ...(teardownFailures.length > 0 ? { teardownFailures } : {}),
+    ...(abandoned > 0 ? { abandoned } : {}),
+    ...(skippedTeardowns.length > 0 ? { skippedTeardowns: skippedTeardowns.sort((a, b) => a - b) } : {}),
   };
 }

@@ -91,6 +91,8 @@ export interface RunLoadOptions {
     readonly arrivals?: OpenModelSummary;
     /** Of those, the paced closed models' slots: absent when the load has had none. */
     readonly paced?: OpenModelSummary;
+    /** The iterations running as the window ends: what a worker the grace ends is known to have abandoned (D-228). */
+    readonly inFlight: number;
   }) => void;
   /**
    * Keeps the load over time (PF57): what `plan` names, second by second. `builder` puts the seconds into the outcome's
@@ -434,6 +436,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
               series: series?.drain() ?? [],
               ...(arrived ? { arrivals: arrived } : {}),
               ...(slots ? { paced: slots } : {}),
+              inFlight: running,
             });
             sent = iterations;
             if (live) sentArrivals = { ...live };

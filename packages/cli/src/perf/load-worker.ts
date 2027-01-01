@@ -24,7 +24,7 @@ import { createLoadRuntime, loadScenarioId, type LoadScenario } from "./load-run
 import { periodPlanOf } from "./periods";
 import { mergeTeardownFailures } from "./teardown";
 import { PERF_PROTOCOL_VERSION, type LoadMainMessage, type LoadWorkerInit, type LoadWorkerMessage } from "./pool-protocol";
-import { runLoad } from "./run-load";
+import { LoadFailure, runLoad } from "./run-load";
 import type { LoadOutcome } from "./outcome";
 import { seriesPlanOf } from "./series";
 import { stepDefinitionsOf } from "./step-definitions";
@@ -61,7 +61,10 @@ export function runLoadWorker(channel: LoadWorkerChannel): void {
   const started = new Promise<void>((resolve) => {
     start = resolve;
   });
-  const fail = (error: unknown): void => channel.send({ type: "failed", error: serializeError(error) }, () => process.exit(1));
+  const fail = (error: unknown): void => {
+    const abandoned = error instanceof LoadFailure && error.abandoned > 0 ? { abandoned: error.abandoned } : {};
+    channel.send({ type: "failed", error: serializeError(error), ...abandoned }, () => process.exit(1));
+  };
 
   /** Resolves once the message has left, so the process can end after it. */
   const sent = (message: LoadWorkerMessage): Promise<void> => new Promise((resolve) => channel.send(message, resolve));
@@ -146,6 +149,7 @@ export function runLoadWorker(channel: LoadWorkerChannel): void {
             groups: outcome.groups,
             ...(outcome.cutAtLimit ? { cutAtLimit: true } : {}),
             exemplars: exemplars.picked(),
+            ...(outcome.abandoned ? { abandoned: outcome.abandoned } : {}),
           },
         });
       };
@@ -155,6 +159,7 @@ export function runLoadWorker(channel: LoadWorkerChannel): void {
         beforeTearDown: sendFigures,
         ...(loadGroups ? { groups: loadGroups } : { mix, ...(init.model ? { model: init.model } : {}), warmUpMs: init.warmUpMs }),
         seed: init.seed,
+        ...(init.graceMs !== undefined ? { graceMs: init.graceMs } : {}),
         ...(periods ? { periods } : {}),
         ...(init.limitMs !== undefined ? { limitMs: init.limitMs } : {}),
         smoke: false,

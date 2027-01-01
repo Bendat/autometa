@@ -47,8 +47,13 @@ export type LoadOutcome =
       readonly seed: number;
       /** The load was stopped before it ran its course (its signal was cancelled). */
       readonly stopped: boolean;
-      /** The iterations still running when a stopped load's grace ran out (PF11, D-228): absent when there were none. */
+      /**
+       * The iterations still running when a stopped load's grace ran out (PF11, D-228): absent when there were none. Of
+       * a worker the grace ended, what it had in flight at its last window: at least that many.
+       */
       readonly abandoned?: number;
+      /** The workers the grace ended while they waited on their iterations (D-228): their tear-down never ran. */
+      readonly skippedTeardowns?: readonly number[];
       /** What the generator measured of itself over the load (PF25). */
       readonly generator?: GeneratorSummary;
       /** When each group was measured; a load with one model is one group, named `default`. */

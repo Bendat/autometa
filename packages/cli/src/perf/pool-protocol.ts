@@ -16,7 +16,7 @@ import type { GroupSpan } from "./outcome";
 import type { LoadModel } from "./model";
 import type { SeriesSecond } from "./series";
 
-export const PERF_PROTOCOL_VERSION = 9;
+export const PERF_PROTOCOL_VERSION = 10;
 
 /** The environment variable that makes the worker entry a load's worker. */
 export const PERF_WORKER_ENV_VAR = "AUTOMETA_PERF_WORKER";
@@ -58,6 +58,8 @@ export interface LoadWorkerInit {
   readonly limitMs?: number;
   readonly seed: number;
   readonly warmUpMs: number;
+  /** How long a stopped or failed share waits for its iterations (D-228): the load's grace, the same in every worker. */
+  readonly graceMs?: number;
   /** The `BeforeRun` hooks, which ran in the main process before any worker was started (D-221). */
   readonly beforeRun: readonly SerializedBeforeRun[];
 }
@@ -79,6 +81,8 @@ export interface LoadWorkerDone {
   readonly cutAtLimit?: true;
   /** The iterations this worker kept in full (PF22), masked, for the main process to choose from. */
   readonly exemplars?: readonly ExemplarCandidate[];
+  /** The iterations still running when its own grace ran out (D-228): absent when none. */
+  readonly abandoned?: number;
 }
 
 export type LoadMainMessage =
@@ -105,6 +109,8 @@ export type LoadWorkerMessage =
       readonly arrivals?: OpenModelSummary;
       /** Of those, the paced closed models' slots: how a lost worker's totals are told apart. */
       readonly paced?: OpenModelSummary;
+      /** The iterations running as the window ended: at least what the worker abandons if the grace ends it (D-228). */
+      readonly inFlight: number;
     }
   /** A request to an origin the load does not list was refused (PF35): the main process stops the load. */
   | { readonly type: "refused"; readonly error: SerializedError }
@@ -113,4 +119,9 @@ export type LoadWorkerMessage =
   /** Its tear-down is over, and what failed in it, masked and added up (PF15). The last thing a worker says. */
   | { readonly type: "torn-down"; readonly failures: readonly LoadTeardownFailure[] }
   /** The worker could not run its share: the project did not load the same, or its set-up threw. */
-  | { readonly type: "failed"; readonly error: SerializedError };
+  | {
+      readonly type: "failed";
+      readonly error: SerializedError;
+      /** Its load failed and these iterations were still running when its grace ran out (D-228). */
+      readonly abandoned?: number;
+    };

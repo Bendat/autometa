@@ -54,6 +54,7 @@ const window = (arrived: number, dropped: number, paced?: { arrived: number; dro
   series: [],
   arrivals: { arrived, dropped },
   ...(paced ? { paced } : {}),
+  inFlight: 0,
 });
 
 const finish = (child: StandIn, arrived: number, dropped: number): void => {
