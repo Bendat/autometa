@@ -569,6 +569,21 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
               count: { type: "integer", minimum: 1 },
             },
           },
+          {
+            type: "object",
+            required: ["kind", "graceMs", "error", "count"],
+            properties: {
+              kind: { const: "timeout" },
+              graceMs: { type: "integer", minimum: 0 },
+              during: {
+                type: "object",
+                required: ["kind", "name"],
+                properties: { kind: { enum: ["fixture", "hook"] }, name: { type: "string" } },
+              },
+              error: { type: "string" },
+              count: { type: "integer", minimum: 1 },
+            },
+          },
         ],
       },
     },

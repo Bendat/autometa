@@ -6,7 +6,8 @@
 import type { EventDispatcher } from "@autometa/events";
 import { installConsoleCapture, isConsoleCaptured, releaseConsoleCapture } from "@autometa/executor/internal";
 import type { LoadTeardownFailure } from "@autometa/messages";
-import { teardownText } from "@autometa/messages/internal";
+import { teardownText, teardownTimeoutError } from "@autometa/messages/internal";
+import { watchTeardown } from "@autometa/suite-tree/internal";
 
 import { createPicker, runClosed, runOpen, type DriverClock, type OpenModelSummary } from "./driver";
 import type { ExemplarRecorder } from "./exemplar-recorder";
@@ -275,7 +276,21 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
   const tearDown = async (smokePassOnly: boolean): Promise<LoadTeardownFailure[]> => {
     options.onPhase?.("tear-down");
     if (!setUpBegun) return [];
-    return (await load.tearDown()).map((failure) =>
+    // The tear-down has the grace too (D-228): one still running then is a failure of its own, named by the fixture or
+    // hook it was inside, and the load goes on to its summary.
+    const graceMs = options.graceMs ?? STOP_GRACE_MS;
+    const watch = watchTeardown();
+    const graceOver = new AbortController();
+    const torn = watch.run(() => load.tearDown());
+    const ended = await Promise.race([torn, clock.sleep(graceMs, graceOver.signal).then(() => undefined)]);
+    graceOver.abort();
+    if (ended === undefined) {
+      // What it says once it does end is not waited for.
+      torn.catch(() => undefined);
+      const during = watch.current();
+      return [{ kind: "timeout", graceMs, ...(during ? { during } : {}), error: teardownTimeoutError(graceMs, during), count: 1 }];
+    }
+    return ended.map((failure) =>
       teardownFailureOf(failure, smokePassOnly || (options.smoke !== false && failure.virtualUser === SMOKE_USER_ID))
     );
   };
