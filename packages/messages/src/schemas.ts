@@ -295,6 +295,7 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
     "wallMs",
     "iterations",
     "stopped",
+    "abandoned",
     "histogram",
     "scenarios",
     "steps",

@@ -599,7 +599,7 @@ export function verdictOf(record: LoadSummaryRecord): Verdict {
     record.targets.join(", "),
   ].join(" · ");
   // A stop the run exits non-zero for (a lost worker, a stopOnFail bound) is red; only an interrupt is amber (D-218).
-  const abandoned = record.abandoned ?? 0;
+  const { abandoned } = record;
   const verdict = (tone: Verdict["tone"], label: string, headline: string): Verdict => ({
     tone,
     label,

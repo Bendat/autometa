@@ -75,6 +75,7 @@ const LOAD_SUMMARY: LoadSummaryRecord = {
   wallMs: 60_012,
   iterations: 2,
   stopped: false,
+  abandoned: 0,
   arrivals: { arrived: 2, dropped: 0 },
   histogram: { floorMs: 0.001, growth: 1.0201, bucketsPerBar: 12 },
   scenarios: [{ scenario: "The café under load › Order a coffee", uri: "features/cafe.feature", group: "default", share: 1, latency: HISTOGRAM, service: HISTOGRAM, errors: 0, late: 0 }],
@@ -297,8 +298,10 @@ describe("record schemas", () => {
     );
   });
 
-  it("accepts the iterations a load abandoned after its grace, as a whole number of 0 or more (D-228)", () => {
+  it("requires the iterations a load abandoned after its grace, as a whole number of 0 or more (D-228)", () => {
     const schema = RECORD_SCHEMAS[LOAD_SUMMARY_MEDIA_TYPE]!;
+    const { abandoned: _abandoned, ...without } = LOAD_SUMMARY;
+    expect(validateRecord(schema, without)).not.toEqual([]);
     for (const abandoned of [0, 3]) {
       expect(validateRecord(schema, { ...LOAD_SUMMARY, abandoned }), String(abandoned)).toEqual([]);
     }

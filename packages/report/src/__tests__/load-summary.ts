@@ -65,6 +65,7 @@ export function cafeLoad(overrides: Partial<LoadSummaryRecord> = {}): LoadSummar
     wallMs: 60_000,
     iterations: 200,
     stopped: false,
+    abandoned: 0,
     histogram: SCALE,
     scenarios: [
       {
