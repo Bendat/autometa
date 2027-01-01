@@ -34,6 +34,13 @@ const startServer = async (movedTo?: () => string): Promise<{ server: Server; ur
   const server = createServer((request, response) => {
     hits += 1;
     agents.add(request.headers["user-agent"] ?? "(none)");
+    if (request.url === "/ticker") {
+      // A response that streams and never ends.
+      response.writeHead(200, { "content-type": "text/plain" });
+      const beat = setInterval(() => response.write("."), 20);
+      response.on("close", () => clearInterval(beat));
+      return;
+    }
     if (request.url === "/moved" && movedTo) {
       response.writeHead(302, { location: movedTo() });
       response.end();
@@ -46,7 +53,7 @@ const startServer = async (movedTo?: () => string): Promise<{ server: Server; ur
   return { server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, hits: () => hits, agents: () => agents };
 };
 
-const suite = `import { defineSuite, httpClient } from "@autometa/autometa";
+const suite = `import { defineSuite, HTTP, httpClient } from "@autometa/autometa";
 
 export const root = defineSuite({
   fixtures() {
@@ -98,6 +105,13 @@ When("I read the menu, slowly", async ({ http, ensure }) => {
 });
 let waits = 0;
 // After the untimed run, the till never opens: every timed iteration waits for ever.
+let watches = 0;
+// The smoke pass reads the menu; every iteration after it watches a response that streams and never ends, through a
+// client of the step's own: no scope cancels its calls as it ends, so only the command's end lets it go.
+When("I watch a ticker that never ends", async () => {
+  watches += 1;
+  await HTTP.create({ baseUrl: process.env.PERF_TEST_CAFE as string }).route(watches > 1 ? "ticker" : "menu").get();
+});
 When("I wait at a till that never opens", async () => {
   waits += 1;
   if (waits > 1) await new Promise(() => undefined);
@@ -602,6 +616,25 @@ export default defineConfig({
     const record = JSON.parse(readFileSync(join(dir, "reports", "load.json"), "utf8")) as LoadSummaryRecord;
     expect(validateRecord(LOAD_SUMMARY_SCHEMA, record)).toEqual([]);
     expect(record).toMatchObject({ stopped: true, abandoned: 1, graceMs: 1000, endedWorkers: [] });
+  });
+
+  it("returns once the grace is over though an abandoned request still streams", { timeout: 60_000 }, async () => {
+    project(
+      `Feature: The café under load
+
+  @perf
+  Scenario: Watch the ticker
+    When I watch a ticker that never ends
+`,
+      `{ targets: [process.env.PERF_TEST_CAFE as string], model: { kind: "closed", vus: 1, duration: "20s" }, grace: "1s" }`
+    );
+    const interrupt = new AbortController();
+    setTimeout(() => interrupt.abort(), 1500);
+    const began = Date.now();
+    const { exitCode } = await perf({ interrupt: interrupt.signal });
+    expect(exitCode).toBe(130);
+    expect(Date.now() - began).toBeLessThan(15_000);
+    expect(lines).toContain("1 iteration was still running when the 1 s grace ran out, and was abandoned.");
   });
 
   it("ends a worker whose process is jammed once the grace is over, and names it (D-228)", { timeout: 120_000 }, async () => {

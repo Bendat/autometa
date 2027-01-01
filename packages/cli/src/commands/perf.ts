@@ -68,6 +68,7 @@ import { resolveFeatureFiles } from "../runtime/standalone-run";
 import { buildCatalogue, DEFAULT_MESSAGES_PATH } from "../utils/messages-output";
 import { cliVersion } from "../version";
 import { reportCommandError } from "../utils/report-command-error";
+import { dropAgent } from "../perf/agent-close";
 import { loadExitCode } from "./perf-exit-code";
 import { UsageError } from "./run";
 
@@ -570,7 +571,8 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
     releaseConsoleCapture();
     guard.uninstall();
     restoreTransport();
-    await agent?.close();
+    // Over the grace and the tear-down, whatever is still in flight was abandoned: dropped, so it holds nothing open.
+    if (agent) await dropAgent(agent);
   }
 }
 
