@@ -127,18 +127,20 @@ function Lines({
   const path = (values: readonly (number | undefined)[]): { d: string; dots: [number, number][] } => {
     let d = "";
     let pen = false;
-    const dots: [number, number][] = [];
+    // Each point, and whether the line reaches it from the one before.
+    const drawn: { point: [number, number]; joined: boolean }[] = [];
     values.forEach((value, at) => {
       if (value === undefined) {
         pen = pen && !broken;
         return;
       }
       const point: [number, number] = [scale.centre(at), y(value)];
-      // A window on its own is no line: a dot.
-      if (broken && !pen && values[at + 1] === undefined) dots.push(point);
+      drawn.push({ point, joined: pen });
       d += `${pen ? "L" : "M"}${point[0].toFixed(1)} ${point[1].toFixed(1)}`;
       pen = true;
     });
+    // A point no line reaches or leaves, broken or not, is drawn as a dot: a line of one point shows nothing.
+    const dots = drawn.filter(({ joined }, at) => !joined && !drawn[at + 1]?.joined).map(({ point }) => point);
     return { d, dots };
   };
   const ends = lines.map(({ values }) => {
