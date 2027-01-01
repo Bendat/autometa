@@ -118,6 +118,19 @@ function spanOf(group: PoolGroup, reported: readonly GroupSpan[], lostAt: number
   return { ...named, startMs, endMs: Math.max(startMs, lostAt ?? startMs) };
 }
 
+/**
+ * When a load's schedule is planned to end, from its start: the last group's end, a group with no length of its own
+ * ending at the ceiling. None when a group has neither.
+ */
+function plannedEndOf(groups: readonly PoolGroup[], limitMs: number | undefined): number | undefined {
+  const ends = groups.map((group) => {
+    const length = lengthOf(group.model);
+    if (length !== undefined) return dueFrom(group) + length;
+    return limitMs;
+  });
+  return ends.every((end) => end !== undefined) ? Math.max(...(ends as number[])) : undefined;
+}
+
 /** The generator's health over every process that ran iterations: the worst window of any, and the CPU of all. */
 export function combineGenerators(summaries: readonly GeneratorSummary[]): GeneratorSummary | undefined {
   if (summaries.length === 0) return undefined;
@@ -170,18 +183,25 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
   const waiting = new Map<number, { child: ChildProcess; finished: boolean; inFlight: number; ended: boolean }>();
   // The iterations abandoned: what each worker's own grace counted, and what a worker the grace ended had in flight.
   let abandoned = 0;
-  const skippedTeardowns: number[] = [];
+  const endedWorkers: number[] = [];
   let graceTimer: ReturnType<typeof setTimeout> | undefined;
-  /** Ends every worker still waiting on its iterations: at least what it had in flight is abandoned, and its tear-down skipped. */
+  // The grace's other bounds: from the schedule's planned end, and from each worker's figures to its tear-down's end.
+  const bounds: ReturnType<typeof setTimeout>[] = [];
+  const alive = (child: ChildProcess): boolean => child.exitCode === null && child.signalCode === null;
+  /**
+   * Ends a worker the grace is over for, and lists it: one still waiting on its iterations abandons at least what it had
+   * in flight; one in its tear-down has its figures in. Either way its tear-down did not run to its end.
+   */
+  const endWorker = (number: number, worker: { child: ChildProcess; finished: boolean; inFlight: number; ended: boolean }): void => {
+    worker.ended = true;
+    if (!worker.finished) abandoned += worker.inFlight;
+    endedWorkers.push(number);
+    // Its event loop may be held by an iteration that never yields: only a kill it cannot handle ends it.
+    worker.child.kill("SIGKILL");
+  };
+  /** Ends every worker still waiting on its iterations. */
   const endWaiting = (): void => {
-    for (const [number, worker] of waiting) {
-      if (worker.finished || worker.child.exitCode !== null || worker.child.signalCode !== null) continue;
-      worker.ended = true;
-      abandoned += worker.inFlight;
-      skippedTeardowns.push(number);
-      // Its event loop may be held by an iteration that never yields: only a kill it cannot handle ends it.
-      worker.child.kill("SIGKILL");
-    }
+    for (const [number, worker] of waiting) if (!worker.finished && !worker.ended && alive(worker.child)) endWorker(number, worker);
   };
   /** Tells every worker to stop; from the first stop, the grace runs. */
   const stopAll = (): void => {
@@ -275,6 +295,9 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
                 began = now();
                 send({ type: "start" });
                 measureSelf();
+                // Nothing stops the load: from its planned end, its workers have the grace, as after a stop.
+                const end = plannedEndOf(groups, options.init.limitMs);
+                if (end !== undefined) bounds.push(setTimeout(endWaiting, end + graceMs + WORKER_REPORT_MS));
                 const { onTick: tick, watch } = options;
                 // A check on the same beat as the live line reads the same figures: writing them out reads every histogram.
                 const alongside = tick && watch?.everyMs === TICK_MS ? watch : undefined;
@@ -321,6 +344,12 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
               iterations += message.done.iterations;
               options.series?.add(message.done.series ?? []);
               settle(number);
+              // Its tear-down has the grace too: a worker hung in it is ended, its figures counted.
+              bounds.push(
+                setTimeout(() => {
+                  if (!tornDown && !state.ended && alive(child)) endWorker(number, state);
+                }, graceMs + WORKER_REPORT_MS)
+              );
               break;
             case "torn-down":
               tornDown = true;
@@ -376,6 +405,7 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
     });
   } finally {
     clearTimeout(graceTimer);
+    for (const bound of bounds) clearTimeout(bound);
     stopMeasuringSelf();
     for (const timer of timers) clearInterval(timer);
     options.signal?.removeEventListener("abort", onStop);
@@ -404,6 +434,6 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
     ...(exemplars.length > 0 ? { exemplars } : {}),
     ...(teardownFailures.length > 0 ? { teardownFailures } : {}),
     ...(abandoned > 0 ? { abandoned } : {}),
-    ...(skippedTeardowns.length > 0 ? { skippedTeardowns: skippedTeardowns.sort((a, b) => a - b) } : {}),
+    ...(endedWorkers.length > 0 ? { endedWorkers: endedWorkers.sort((a, b) => a - b) } : {}),
   };
 }

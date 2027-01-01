@@ -22,7 +22,11 @@ type StandIn = EventEmitter & { exitCode: number | null; signalCode: NodeJS.Sign
  * Workers that say they are ready, send a window with `inFlight` iterations on "start", and on "stop" do `onStop` for
  * their number (from 0). A stand-in that is killed ends with the signal, as a process does.
  */
-const standIns = (inFlight: readonly number[], onStop: (worker: number, child: StandIn) => void) => {
+const standIns = (
+  inFlight: readonly number[],
+  onStop: (worker: number, child: StandIn) => void,
+  afterStart: (worker: number, child: StandIn) => void = () => undefined
+) => {
   const children: StandIn[] = [];
   let started = 0;
   const start = (): ChildProcess => {
@@ -46,7 +50,10 @@ const standIns = (inFlight: readonly number[], onStop: (worker: number, child: S
         if (message.type === "load") {
           queueMicrotask(() => child.emit("message", { type: "ready", version: message.version }));
         } else if (message.type === "start") {
-          setTimeout(() => say(child, window(inFlight[worker] ?? 0)), 5);
+          setTimeout(() => {
+            say(child, window(inFlight[worker] ?? 0));
+            afterStart(worker, child);
+          }, 5);
         } else if (message.type === "stop") {
           setTimeout(() => onStop(worker, child), 5);
         }
@@ -74,14 +81,14 @@ const finish = (child: StandIn, abandoned?: number): void => {
 
 const open: LoadModel = { kind: "open", stages: [{ durationMs: 60_000, from: 5, to: 5 }], maxVus: 4 };
 
-const poolOf = (start: () => ChildProcess, signal: AbortSignal, onLost = vi.fn()): LoadPoolOptions => ({
+const poolOf = (start: () => ChildProcess, signal?: AbortSignal, onLost = vi.fn(), model = open): LoadPoolOptions => ({
   readRunFixture: async () => ({ value: "" }),
   workers: 2,
   init: { cwd: "/", configPath: "/autometa.config.ts", environment: "load", featureFiles: [], mix: [], warmUpMs: 0, beforeRun: [] },
-  model: open,
+  model,
   seed: 1,
   graceMs: GRACE_MS,
-  signal,
+  ...(signal ? { signal } : {}),
   start,
   onLost,
 });
@@ -114,7 +121,7 @@ describe("a stopped load's workers, past the grace (D-228)", () => {
     expect(children[0]?.killed).toEqual([]);
     // At least what it had in flight: 3, beside worker 1's own count.
     expect(pooled.abandoned).toBe(4);
-    expect(pooled.skippedTeardowns).toEqual([2]);
+    expect(pooled.endedWorkers).toEqual([2]);
     // Ended by the grace, not lost: nothing failed in its tear-down, which never ran.
     expect(pooled.teardownFailures).toBeUndefined();
     expect(onLost).not.toHaveBeenCalled();
@@ -131,7 +138,7 @@ describe("a stopped load's workers, past the grace (D-228)", () => {
     expect(took).toBeGreaterThanOrEqual(GRACE_MS);
     expect(took).toBeLessThan(GRACE_MS + WORKER_REPORT_MS + 500);
     expect(pooled.abandoned).toBe(4);
-    expect(pooled.skippedTeardowns).toEqual([1, 2]);
+    expect(pooled.endedWorkers).toEqual([1, 2]);
   });
 
   it("tells every worker the grace, so a worker's own bound is the load's", async () => {
@@ -154,7 +161,42 @@ describe("a stopped load's workers, past the grace (D-228)", () => {
     stopAfterFirstWindows(() => children, stop);
     const pooled = await runPooledLoad(poolOf(start, stop.signal));
     expect(pooled.abandoned).toBe(2);
-    expect(pooled.skippedTeardowns).toBeUndefined();
+    expect(pooled.endedWorkers).toBeUndefined();
+  });
+
+  it("ends a worker hung in its tear-down once its figures are in and the grace is over, and lists it", async () => {
+    // Nothing stops the load: worker 1 sends its figures and never ends its tear-down; worker 2 ends as it should.
+    const doneAt: number[] = [];
+    const { start, children } = standIns([0, 0], () => undefined, (worker, child) => {
+      if (worker === 1) return finish(child);
+      say(child, { type: "done", done: { figures: nothing, iterations: 1, series: [], groups: [] } });
+      doneAt.push(performance.now());
+    });
+    const onLost = vi.fn();
+    const pooled = await runPooledLoad(poolOf(start, undefined, onLost));
+    const took = performance.now() - (doneAt[0] as number);
+    expect(children[0]?.killed).toEqual(["SIGKILL"]);
+    expect(pooled.endedWorkers).toEqual([1]);
+    // Its figures were in: nothing of it is abandoned, and its tear-down is not a failure.
+    expect(pooled.abandoned).toBeUndefined();
+    expect(pooled.teardownFailures).toBeUndefined();
+    expect(onLost).not.toHaveBeenCalled();
+    expect(took).toBeGreaterThanOrEqual(GRACE_MS);
+    expect(took).toBeLessThan(GRACE_MS + WORKER_REPORT_MS + 500);
+  });
+
+  it("ends a worker still waiting once the schedule's planned end and the grace are over, with no stop", async () => {
+    const short: LoadModel = { kind: "open", stages: [{ durationMs: 200, from: 5, to: 5 }], maxVus: 4 };
+    // Worker 1 ends with its share; worker 2 never sends its figures.
+    const { start, children } = standIns([0, 2], () => undefined, (worker, child) => (worker === 0 ? void setTimeout(() => finish(child), 200) : undefined));
+    const began = performance.now();
+    const pooled = await runPooledLoad(poolOf(start, undefined, vi.fn(), short));
+    const took = performance.now() - began;
+    expect(children[1]?.killed).toEqual(["SIGKILL"]);
+    expect(pooled.endedWorkers).toEqual([2]);
+    expect(pooled.abandoned).toBe(2);
+    expect(took).toBeGreaterThanOrEqual(200 + GRACE_MS);
+    expect(took).toBeLessThan(200 + GRACE_MS + WORKER_REPORT_MS + 500);
   });
 
   it("leaves no worker process running: one whose event loop is blocked is gone once the load returns", { timeout: 30_000 }, async () => {
@@ -187,7 +229,7 @@ describe("a stopped load's workers, past the grace (D-228)", () => {
       expect(pids).toHaveLength(2);
       for (const pid of pids) expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
       expect(pooled.abandoned).toBe(2);
-      expect(pooled.skippedTeardowns).toEqual([1, 2]);
+      expect(pooled.endedWorkers).toEqual([1, 2]);
     } finally {
       // A failed run of this test leaves no spinning process behind it either.
       for (const child of started) if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
