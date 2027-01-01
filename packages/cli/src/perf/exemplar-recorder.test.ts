@@ -247,6 +247,65 @@ describe("what a kept view holds", () => {
     expect(view.attempts[0]?.items.map((item) => item.location?.file)).toEqual([undefined, undefined, "src/hooks.ts"]);
   });
 
+  it("names no file outside the project in a step's definition, its error or its error's frames", () => {
+    // The step definitions come from a shared package beside the project: their paths are this machine's own.
+    const outside = "/srv/shared/steps/menu.steps.ts";
+    const error = {
+      name: "EnsureError",
+      message: "the coffee was cold",
+      location: { file: outside, line: 7 },
+      frames: [
+        { text: `at serve (${outside}:7:3)`, location: { file: outside, line: 7, column: 3 }, framework: false },
+        { text: "at order (src/steps/order.steps.ts:4:9)", location: { file: "src/steps/order.steps.ts", line: 4, column: 9 }, framework: false },
+        { text: "at new Promise (<anonymous>)", framework: true },
+      ],
+    };
+    const view = boundedView({
+      version: 1,
+      feature: { keyword: "Feature", name: "Café" },
+      keyword: "Scenario",
+      name: "Order a coffee",
+      tags: [],
+      attempts: [
+        {
+          attempt: 0,
+          status: "failed",
+          logs: [],
+          error,
+          items: [
+            {
+              kind: "step" as const,
+              keyword: "When ",
+              text: "I order a coffee",
+              status: "failed" as const,
+              definition: { file: outside, line: 7 },
+              error,
+              logs: [],
+              attachments: [],
+            },
+            {
+              kind: "step" as const,
+              keyword: "Then ",
+              text: "it is hot",
+              status: "skipped" as const,
+              definition: { file: "src/steps/order.steps.ts", line: 12 },
+              logs: [],
+              attachments: [],
+            },
+          ],
+        },
+      ],
+    });
+    const [attempt] = view.attempts;
+    expect(JSON.stringify(view)).not.toContain("/srv/shared");
+    expect(attempt?.items.map((item) => item.definition?.file)).toEqual([undefined, "src/steps/order.steps.ts"]);
+    for (const kept of [attempt?.items[0]?.error, attempt?.error]) {
+      expect(kept?.location).toBeUndefined();
+      // The project's frames and those that name no file keep their place; the one outside is left out.
+      expect(kept?.frames.map((frame) => frame.text)).toEqual(["at order (src/steps/order.steps.ts:4:9)", "at new Promise (<anonymous>)"]);
+    }
+  });
+
   it("tells a file named ..something from one above the project, and knows a drive's path is outside", () => {
     const files = ["..cafe.ts", "../cafe.ts", "..", "..\\cafe.ts", "C:/x.ts", "C:\\x.ts"];
     const view = boundedView({
