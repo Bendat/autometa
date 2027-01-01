@@ -106,6 +106,31 @@ describe("a warm-up's model", () => {
       )
     ).toEqual({ kind: "open", maxVus: 10, stages: [{ durationMs: 500, from: 0, to: 10 }] });
   });
+
+  it("holds an open model's last rate for a warm-up longer than its stages", () => {
+    // A 3 s warm-up of a 2 s ramp: it ramps as the load would, then keeps to the rate it reached for the last second.
+    expect(
+      warmUpModel(
+        {
+          kind: "open",
+          maxVus: 10,
+          stages: [
+            { durationMs: 1000, from: 0, to: 20 },
+            { durationMs: 1000, from: 20, to: 40 },
+          ],
+        },
+        3000
+      )
+    ).toEqual({
+      kind: "open",
+      maxVus: 10,
+      stages: [
+        { durationMs: 1000, from: 0, to: 20 },
+        { durationMs: 1000, from: 20, to: 40 },
+        { durationMs: 1000, from: 40, to: 40 },
+      ],
+    });
+  });
 });
 
 describe("a load through the real executor", () => {

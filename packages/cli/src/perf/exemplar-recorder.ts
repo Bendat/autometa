@@ -12,6 +12,7 @@ import {
   type ScenarioView,
   type ViewAttachment,
   type ViewError,
+  type ViewFrame,
   type ViewLocation,
   type ViewLogEntry,
 } from "@autometa/messages/view";
@@ -66,10 +67,16 @@ const inProject = (file: string): boolean => {
 
 const toTenth = (ms: number): number => Math.round(ms * 10) / 10;
 
-const boundedError = (error: ViewError): ViewError => ({
+/** A frame that names no file outside the project: one that names none at all, or one of the project's. */
+const isFrameInProject = (frame: ViewFrame): boolean => frame.location === undefined || inProject(frame.location.file);
+
+/** An error with no file outside the project: its location is left out, and so is a frame of a file outside, whose text names it. */
+const boundedError = ({ location, ...error }: ViewError): ViewError => ({
   ...error,
+  ...(location && inProject(location.file) ? { location } : {}),
   message: cut(error.message, EXEMPLAR_VIEW_LIMITS.messageChars),
   frames: error.frames
+    .filter(isFrameInProject)
     .slice(0, EXEMPLAR_VIEW_LIMITS.frames)
     .map((frame) => ({ ...frame, text: cut(frame.text, EXEMPLAR_VIEW_LIMITS.logChars) })),
 });
@@ -108,9 +115,10 @@ export function boundedView(view: ScenarioView): ScenarioView {
     return { ...listed, body: kept };
   };
   const attempts = view.attempts.map((attempt) => {
-    const items = attempt.items.map(({ location, ...item }) => ({
+    const items = attempt.items.map(({ location, definition, ...item }) => ({
       ...item,
       ...(location && inProject(location.file) ? { location } : {}),
+      ...(definition && inProject(definition.file) ? { definition } : {}),
       logs: logsOf(item.logs),
       attachments: item.attachments.map(attachmentOf),
       ...(item.error ? { error: boundedError(item.error) } : {}),

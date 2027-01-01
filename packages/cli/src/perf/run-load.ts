@@ -161,7 +161,10 @@ interface Plan {
   readonly mix: RunGroup["mix"];
 }
 
-/** The first `ms` of a model: a closed one's users for that long, an open one's stages cut there. */
+/**
+ * The first `ms` of a model: a closed one's users for that long, an open one's stages cut there. A warm-up longer than
+ * an open model's stages keeps to the rate they end at for the rest of it.
+ */
 export function warmUpModel(model: LoadModel, ms: number): LoadModel {
   if (model.kind === "closed") {
     return { kind: "closed", vus: model.vus, durationMs: ms, ...(model.pacingMs !== undefined ? { pacingMs: model.pacingMs } : {}) };
@@ -178,6 +181,8 @@ export function warmUpModel(model: LoadModel, ms: number): LoadModel {
     }
     left -= stage.durationMs;
   }
+  const last = model.stages.at(-1);
+  if (left > 0 && last) stages.push({ durationMs: left, from: last.to, to: last.to });
   return { ...model, stages };
 }
 
@@ -463,10 +468,8 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
           arrivals = addArrivals(arrivals, ran);
         }
       } else {
-        const from = clock.now();
+        // The driver lasts its stages, though its last arrival is done early: a rate is over the whole of them.
         arrivals = addArrivals(arrivals, await runOpen({ ...driver, ...plan.model, onDrop }));
-        // The measured schedule lasts its stages, though its last arrival is done early: a rate is over the whole of it.
-        await waitUntil(clock, from + plan.model.stages.reduce((sum, stage) => sum + stage.durationMs, 0), signal);
       }
       const span = spans.get(plan.name);
       if (span) span.endMs = clock.now() - loadStart;

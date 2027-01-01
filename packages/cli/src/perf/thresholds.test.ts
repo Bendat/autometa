@@ -345,6 +345,59 @@ describe("a period's thresholds (PF55)", () => {
     expect(never?.measured).toBeUndefined();
   });
 
+  describe("over the time the load's groups were measured, not the hull of their spans", () => {
+    // Group A measured from 0 to 100 s, when the load was stopped; group B, due at 5 min, was never reached, so its
+    // span is empty at its planned start.
+    const stopped = (periods: { name: string; count: number }[]) => ({
+      ...overPeriods,
+      wallMs: 100_000,
+      groups: [
+        { name: "a", scenarios: [ORDER], startMs: 0, endMs: 100_000 },
+        { name: "b", scenarios: [MENU], startMs: 300_000, endMs: 300_000 },
+      ],
+      figures: {
+        ...overPeriods.figures,
+        periods: periods.map(({ name, count }) => ({
+          name,
+          scenarios: count > 0 ? [{ scenario: ORDER, latency: histogram(...Array.from({ length: count }, () => 100)), errors: 0 }] : [],
+          steps: [],
+          operations: [],
+          dropped: 0,
+        })),
+      },
+    });
+    const spans = [
+      { name: "partly", fromMs: 60_000, toMs: 200_000 },
+      { name: "after", fromMs: 200_000, toMs: 260_000 },
+    ];
+
+    it("count a period's rate over the part of it that was measured", () => {
+      const [rate] = evaluateThresholds({ periods: { partly: { run: { rate: ">= 1" } } } }, stopped([{ name: "partly", count: 40 }]), spans);
+      // Forty iterations in the 40 s of the period before the stop: one a second, not forty over 140 s.
+      expect(rate).toMatchObject({ passed: true, measured: 1 });
+    });
+
+    it("leave the drops of a period after the stop unmeasured, though a group not reached is due later", () => {
+      const [dropped] = evaluateThresholds({ periods: { after: { run: { dropped: "= 0" } } } }, stopped([{ name: "after", count: 0 }]), spans);
+      expect(dropped).toMatchObject({ passed: false });
+      expect(dropped?.measured).toBeUndefined();
+    });
+
+    it("leave the drops of a period between two groups unmeasured", () => {
+      const between = {
+        ...stopped([{ name: "gap", count: 0 }]),
+        wallMs: 60_000,
+        groups: [
+          { name: "a", scenarios: [ORDER], startMs: 0, endMs: 10_000 },
+          { name: "b", scenarios: [MENU], startMs: 50_000, endMs: 60_000 },
+        ],
+      };
+      const [dropped] = evaluateThresholds({ periods: { gap: { run: { dropped: "= 0" } } } }, between, [{ name: "gap", fromMs: 20_000, toMs: 30_000 }]);
+      expect(dropped).toMatchObject({ passed: false });
+      expect(dropped?.measured).toBeUndefined();
+    });
+  });
+
   it("judge the drops of a period the load reached, though no iteration in it completed", () => {
     const starved = { name: "busy", scenarios: [], steps: [], operations: [], dropped: 3 };
     const [busy] = evaluateThresholds(

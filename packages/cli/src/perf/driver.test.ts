@@ -5,7 +5,18 @@ import { createPicker, runClosed, runOpen, type CompletedIteration, type DriverC
 /** Fake timers drive `setTimeout` and `performance.now`, so a load of seconds runs in no time and to the millisecond. */
 const clock: DriverClock = {
   now: () => performance.now(),
-  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, Math.max(0, ms))),
+  sleep: (ms, signal) =>
+    new Promise((resolve) => {
+      const timer = setTimeout(resolve, Math.max(0, ms));
+      signal?.addEventListener(
+        "abort",
+        () => {
+          clearTimeout(timer);
+          resolve();
+        },
+        { once: true }
+      );
+    }),
 };
 
 const sleepFor = (ms: number) => () => clock.sleep(ms);
@@ -122,8 +133,11 @@ describe("the load driver", () => {
       expect(ended).toBeGreaterThan(5);
     });
 
-    it("rejects with what the first iteration to fail threw, once its arrivals are scheduled", async () => {
+    it("stops arriving once an iteration fails, lets those running end, then rejects with what the first threw", async () => {
+      // Ten a second: the first arrival, at 0, serves for 300 ms; the second, at 100 ms, fails at 150 ms.
       let started = 0;
+      const done: CompletedIteration<string>[] = [];
+      let rejectedAt: number | undefined;
       await expect(
         settle(
           runOpen({
@@ -133,15 +147,135 @@ describe("the load driver", () => {
             pick: () => "Order a drink",
             iterate: async () => {
               started += 1;
-              const own = started;
+              if (started === 1) return clock.sleep(300);
               await clock.sleep(50);
-              throw new Error(`iteration ${own} failed`);
+              throw new Error(`iteration ${String(started)} failed`);
+            },
+            onIteration: (iteration) => void done.push(iteration),
+          }).catch((error: unknown) => {
+            rejectedAt = clock.now();
+            throw error;
+          })
+        )
+      ).rejects.toThrow("iteration 2 failed");
+      expect(started).toBe(2);
+      // The long one ran its course, and its sample was taken.
+      expect(done.map((iteration) => iteration.serviceMs)).toEqual([300]);
+      expect(rejectedAt).toBeGreaterThanOrEqual(300);
+      expect(rejectedAt).toBeLessThan(1000);
+    });
+
+    it("starts no arrival that was waiting for a virtual user once an iteration has failed", async () => {
+      let started = 0;
+      await expect(
+        settle(
+          runOpen({
+            clock,
+            stages,
+            maxVus: 1,
+            maxQueued: 5,
+            pick: () => "Order a drink",
+            iterate: async () => {
+              started += 1;
+              await clock.sleep(250);
+              throw new Error("the till is closed");
             },
             onIteration: () => undefined,
           })
         )
-      ).rejects.toThrow("iteration 1 failed");
-      expect(started).toBeGreaterThan(5);
+      ).rejects.toThrow("the till is closed");
+      // Two more arrived while the first ran, and waited for its user: neither starts.
+      expect(started).toBe(1);
+    });
+
+    it("rejects with what onIteration threw, once those running have ended", async () => {
+      let started = 0;
+      let ended = 0;
+      await expect(
+        settle(
+          runOpen({
+            clock,
+            stages,
+            maxVus: 2,
+            pick: () => "Order a drink",
+            iterate: async () => {
+              started += 1;
+              // The first, at 0, serves for 300 ms; the second, at 100 ms, ends first, and its sample is refused.
+              await clock.sleep(started === 1 ? 300 : 50);
+            },
+            onIteration: () => {
+              ended += 1;
+              if (ended === 1) throw new Error("the sample was refused");
+            },
+          })
+        )
+      ).rejects.toThrow("the sample was refused");
+      expect(started).toBe(2);
+      expect(ended).toBe(2);
+    });
+  });
+
+  describe("an open model's end", () => {
+    it("is the end of its stages, though its last arrival ended long before", async () => {
+      // One arrival a second for a second: one arrival, at 0, that ends at once.
+      let endedAt: number | undefined;
+      const summary = await settle(
+        runOpen({
+          clock,
+          stages: [{ durationMs: 1000, from: 1, to: 1 }],
+          maxVus: 1,
+          pick: () => "Order a drink",
+          iterate: () => undefined,
+          onIteration: () => undefined,
+        }).then((ran) => {
+          endedAt = clock.now();
+          return ran;
+        })
+      );
+      expect(summary).toEqual({ arrived: 1, dropped: 0 });
+      expect(endedAt).toBeGreaterThanOrEqual(1000);
+    });
+
+    it("is the end of all its stages, for this driver's share of them as for the whole", async () => {
+      let endedAt: number | undefined;
+      await settle(
+        runOpen({
+          clock,
+          stages: [
+            { durationMs: 500, from: 2, to: 2 },
+            { durationMs: 700, from: 0, to: 0 },
+          ],
+          share: { of: 2, index: 1 },
+          maxVus: 1,
+          pick: () => "Order a drink",
+          iterate: () => undefined,
+          onIteration: () => undefined,
+        }).then(() => {
+          endedAt = clock.now();
+        })
+      );
+      expect(endedAt).toBeGreaterThanOrEqual(1200);
+    });
+
+    it("is the stop, when the load is stopped before its stages are over", async () => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(), 250);
+      let endedAt: number | undefined;
+      await settle(
+        runOpen({
+          clock,
+          stages: [{ durationMs: 1000, from: 1, to: 1 }],
+          maxVus: 1,
+          signal: controller.signal,
+          pick: () => "Order a drink",
+          iterate: () => undefined,
+          onIteration: () => undefined,
+        }).then(() => {
+          endedAt = clock.now();
+        })
+      );
+      expect(endedAt).toBeGreaterThanOrEqual(250);
+      expect(endedAt).toBeLessThan(300);
     });
   });
 
