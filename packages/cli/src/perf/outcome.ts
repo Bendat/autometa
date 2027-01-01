@@ -47,6 +47,8 @@ export type LoadOutcome =
       readonly seed: number;
       /** The load was stopped before it ran its course (its signal was cancelled). */
       readonly stopped: boolean;
+      /** The iterations still running when a stopped load's grace ran out (PF11, D-228): absent when there were none. */
+      readonly abandoned?: number;
       /** What the generator measured of itself over the load (PF25). */
       readonly generator?: GeneratorSummary;
       /** When each group was measured; a load with one model is one group, named `default`. */

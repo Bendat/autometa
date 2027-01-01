@@ -13,6 +13,7 @@ export const PERF_STAGED: ReadonlySet<string> = new Set([
   "AM3604",
   "AM3606",
   "AM3609",
+  "AM3610",
   "AM3611",
   // Addresses the config's @see links print.
   "reference/technical/configuration#perf",
