@@ -546,6 +546,8 @@ export interface LoadSummaryRecord {
   readonly iterations: number;
   /** The load was stopped before it ran its course: by an interrupt, or by `stoppedBy`. */
   readonly stopped: boolean;
+  /** The iterations still running when a stopped or failed load's grace ran out, and abandoned (PF11, D-228): 0 normally. */
+  readonly abandoned: number;
   /**
    * The iterations that were due on a schedule, and how many never ran: an open model's arrivals that found no free
    * virtual user, and a paced closed model's slots left unrun when its duration ended. A paced closed model that ran

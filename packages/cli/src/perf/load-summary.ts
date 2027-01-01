@@ -322,6 +322,7 @@ export function loadSummaryOf(input: LoadSummaryInput): LoadSummaryRecord {
     wallMs: outcome.wallMs,
     iterations: outcome.iterations,
     stopped: outcome.stopped,
+    abandoned: outcome.abandoned ?? 0,
     ...(hasArrivals(outcome) ? { arrivals: { arrived: outcome.arrivals.arrived, dropped: outcome.arrivals.dropped } } : {}),
     histogram: { ...HISTOGRAM_SCALE, bucketsPerBar: BUCKETS_PER_BAR },
     scenarios: outcome.figures.scenarios.map((figures) => ({

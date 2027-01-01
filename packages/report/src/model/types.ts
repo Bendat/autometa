@@ -127,7 +127,10 @@ export interface HookRes {
   id: string;
   /** The hook's own name when it has one, else where it is defined, else its type. */
   name: string;
-  type: "before" | "after";
+  /** Whether it sets up or tears down, as its kind says. Absent when nothing recorded says: then `name` is its label. */
+  type?: "before" | "after" | undefined;
+  /** Its kind, as Autometa's events name it (`beforeStep`), when the run recorded it: what its keyword says. */
+  hook?: string | undefined;
   status: Status;
   durationMs: number;
   source?: SourceRef | undefined;
@@ -348,6 +351,11 @@ export interface Run {
   totals: StatusCounts;
   stepTotals: StatusCounts;
   nodes?: NodeInfo[] | undefined;
+  /**
+   * The node the project listing puts each feature file on, by its uri: what places a file the run has no feature for,
+   * such as a load scenario's (D-217).
+   */
+  featureNodes?: Record<string, string> | undefined;
   /** The streams a combined run was made from, in the order they started. Absent for a run of one stream. */
   shards?: ShardInfo[] | undefined;
 }

@@ -5,6 +5,7 @@ import {
   type ExampleCompletedEvent,
   type ExampleStartedEvent,
   type HookEvent,
+  type HookKind,
   type ScenarioCompletedEvent,
   type ScenarioOutcome,
   type StepCompletedEvent,
@@ -14,7 +15,7 @@ import {
 } from "@autometa/events";
 import type { SimpleExampleGroup, SimplePickle, SimplePickleStep, SimpleScenarioOutline } from "@autometa/gherkin";
 
-import { failedRunHookOf } from "./failed-hook.js";
+import { failedRunHookOf, runHookKindOf } from "./failed-hook.js";
 import { toViewError, type ErrorViewContext } from "./error.js";
 import { createRelativiser, locationOfSourceRef } from "./location.js";
 import type {
@@ -67,8 +68,9 @@ interface MutableItem {
   /** Internal: the step's place among the pickle's steps, and its id. */
   stepIndex?: number;
   stepId?: string;
+  /** A hook's kind, as `ViewItem` says it. */
+  hook?: HookKind;
   /** Internal: which hook this is. */
-  hookKind?: string;
   hookId?: string;
 }
 
@@ -141,7 +143,7 @@ function hookLabelOf(kind: string, name: string | undefined, redact: (text: stri
 
 /** The hooks that run after the steps: a step that never ran sits before them. */
 function isTrailingHook(item: MutableItem): boolean {
-  return item.kind === "hook" && item.hookKind !== undefined && item.hookKind.startsWith("after") && item.hookKind !== "afterStep";
+  return item.kind === "hook" && item.hook !== undefined && item.hook.startsWith("after") && item.hook !== "afterStep";
 }
 
 function utf8Length(text: string): number {
@@ -349,15 +351,15 @@ function scenarioViews(options: ScenarioViewsOptions, withBodies: boolean): Test
       ...(location ? { location } : {}),
       logs: [],
       attachments: [],
-      hookKind: event.hook.kind,
+      hook: event.hook.kind,
       ...(hookId !== undefined ? { hookId } : {}),
     });
   };
 
-  const findHook = (attempt: MutableAttempt, kind: string, hookId: string | undefined): MutableItem | undefined => {
+  const findHook = (attempt: MutableAttempt, kind: HookKind, hookId: string | undefined): MutableItem | undefined => {
     for (let at = attempt.items.length - 1; at >= 0; at -= 1) {
       const item = attempt.items[at];
-      if (item?.kind === "hook" && item.status === "running" && item.hookKind === kind && item.hookId === hookId) {
+      if (item?.kind === "hook" && item.status === "running" && item.hook === kind && item.hookId === hookId) {
         return item;
       }
     }
@@ -528,7 +530,7 @@ function scenarioViews(options: ScenarioViewsOptions, withBodies: boolean): Test
         rawError: thrown,
         logs: [],
         attachments: [],
-        hookKind: hook.kind,
+        ...hookOf(runHookKindOf(hook)),
       });
     }
   };
@@ -687,11 +689,15 @@ function scenarioViews(options: ScenarioViewsOptions, withBodies: boolean): Test
   };
 }
 
+/** A hook's kind, when it is known, for an item to spread. */
+const hookOf = (hook: HookKind | undefined): { hook?: HookKind } => (hook === undefined ? {} : { hook });
+
 function itemView(item: MutableItem): ViewItem {
   return {
     kind: item.kind,
     ...(item.keyword !== undefined ? { keyword: item.keyword } : {}),
     text: item.text,
+    ...hookOf(item.hook),
     ...(item.origin ? { origin: item.origin } : {}),
     status: item.status,
     ...(item.durationMs !== undefined ? { durationMs: item.durationMs } : {}),

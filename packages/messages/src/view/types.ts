@@ -1,4 +1,4 @@
-import type { ScenarioEventStatus, ScenarioOutcome } from "@autometa/events";
+import type { HookKind, ScenarioEventStatus, ScenarioOutcome } from "@autometa/events";
 
 /**
  * The scenario view: what any Autometa report shows of one scenario. It is plain data (it survives
@@ -72,6 +72,12 @@ export interface ViewItem {
   readonly keyword?: string;
   /** The step's text, or the hook's label (`Before: open the till`). */
   readonly text: string;
+  /**
+   * A hook's kind, as its events say it (`beforeStep`): where it ran is said by the kind, never by its place among the
+   * steps. Absent from a step, from a hook whose kind the events do not know, and from views written before it was
+   * added: then the label says all there is.
+   */
+  readonly hook?: HookKind;
   /** `"background"` for a step that comes from the feature's or the rule's Background. */
   readonly origin?: "background";
   readonly status: "passed" | "failed" | "skipped" | "running";

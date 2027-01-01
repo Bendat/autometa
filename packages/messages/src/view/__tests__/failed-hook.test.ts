@@ -38,6 +38,21 @@ describe("createScenarioViews: a run hook that failed", () => {
     expect(attempt?.error).toBeUndefined();
   });
 
+  it("says its kind as the events name it", async () => {
+    const beforeAll = await reduceFailure(markedBy(failure("no"), { kind: "BeforeAll", name: "open the till" }));
+    const beforeRun = await reduceFailure(markedBy(failure("no"), { kind: "BeforeRun" }));
+
+    expect(beforeAll?.items[0]?.hook).toBe("beforeAll");
+    expect(beforeRun?.items[0]?.hook).toBe("beforeRun");
+  });
+
+  it("says no kind when the mark names one the events do not know", async () => {
+    const attempt = await reduceFailure(markedBy(failure("no"), { kind: "Warmup" }));
+
+    expect(attempt?.items[0]?.text).toBe("Warmup hook");
+    expect(attempt?.items[0]).not.toHaveProperty("hook");
+  });
+
   it("is named by its kind when it has no name", async () => {
     const attempt = await reduceFailure(markedBy(failure("no"), { kind: "BeforeRun", source: "suite.ts:7" }));
 

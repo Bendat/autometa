@@ -541,6 +541,28 @@ describe("createScenarioViews: what an item carries", () => {
     );
   });
 
+  it("says each hook item's kind as it was recorded, whatever the step it ran around", async () => {
+    const { script } = steppedScript();
+    script
+      .scenarioStarted()
+      .hook("beforeScenario", { hookId: "h1", name: "open the till" })
+      .hook("beforeStep", { hookId: "h2", step: 0 })
+      .step(0)
+      .hook("afterStep", { hookId: "h3", step: 0 })
+      .hook("afterScenario", { hookId: "h4" })
+      .scenarioCompleted({ status: "passed", outcome: { status: "passed", attempts: 1 } });
+    const [view] = await reduce(script.events);
+    const hooks = (view?.attempts[0]?.items ?? []).filter((item) => item.kind === "hook");
+    expect(hooks.map((item) => [item.text, item.hook])).toEqual([
+      ["Before: open the till", "beforeScenario"],
+      ["BeforeStep", "beforeStep"],
+      ["AfterStep", "afterStep"],
+      ["After", "afterScenario"],
+    ]);
+    // A step says no hook kind.
+    expect(view?.attempts[0]?.items.find((item) => item.kind === "step")).not.toHaveProperty("hook");
+  });
+
   it("ignores a hook that belongs to no scenario", async () => {
     const { script } = steppedScript();
     script
@@ -657,7 +679,7 @@ describe("createScenarioViews: every string a view exposes is masked", () => {
   ].join("\n");
 
   /** Strings that say which of a fixed set a thing is, so no secret can be in them. */
-  const FIXED = new Set(["status", "state", "level", "source", "kind", "origin", "code"]);
+  const FIXED = new Set(["status", "state", "level", "source", "kind", "hook", "origin", "code"]);
 
   function leaves(value: unknown, path: string[] = []): Array<{ path: string[]; text: string }> {
     if (typeof value === "string") {

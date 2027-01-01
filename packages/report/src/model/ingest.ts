@@ -10,6 +10,7 @@ import {
 } from "@autometa/messages";
 import { namingRule, type NamedScenario } from "@autometa/project/pure";
 
+import { CUCUMBER_HOOK_KINDS } from "./hooks.js";
 import { labelsFromTags, scenarioKey } from "./identity.js";
 import { isNotSelected } from "./not-selected.js";
 import {
@@ -213,6 +214,7 @@ interface Repetitions {
 interface HookDef {
   name: string | undefined;
   type: "before" | "after";
+  hook: string | undefined;
   source: { uri: string; line: number | undefined } | undefined;
 }
 
@@ -367,6 +369,7 @@ export class RunReader {
     this.hookDefs.set(hook.id, {
       name: hook.name,
       type: String(hook.type).startsWith("BEFORE") ? "before" : "after",
+      hook: CUCUMBER_HOOK_KINDS[String(hook.type)],
       source: uri
         ? { uri, line: hook.sourceReference?.location?.line }
         : undefined,
@@ -631,6 +634,7 @@ export class RunReader {
               ? `at ${hook.source.uri}:${hook.source.line ?? 1}`
               : "hook"),
           type: hook?.type ?? "before",
+          ...(hook?.hook === undefined ? {} : { hook: hook.hook }),
           status: "unknown",
           durationMs: 0,
           source: hook?.source,

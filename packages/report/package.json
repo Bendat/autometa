@@ -60,7 +60,7 @@
   "dependencies": {
     "@autometa/config": "workspace:^",
     "@autometa/errors": "workspace:^",
-    "@autometa/messages": "workspace:^",
+    "@autometa/messages": "workspace:*",
     "@autometa/project": "workspace:^",
     "@cucumber/messages": "^35.0.0",
     "esbuild": "^0.18.20"
