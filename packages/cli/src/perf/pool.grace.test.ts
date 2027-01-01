@@ -262,6 +262,66 @@ describe("a stopped load's workers, past the grace (D-228)", () => {
   });
 });
 
+describe("the groups of a load whose workers the grace ended", () => {
+  it("runs every group to the load's end when every worker was ended, so its time and rates are not zero", async () => {
+    const stop = new AbortController();
+    const { start, children } = standIns([2, 2], () => undefined);
+    stopAfterFirstWindows(() => children, stop);
+    const pooled = await runPooledLoad(poolOf(start, stop.signal));
+    expect(pooled.endedWorkers).toEqual([1, 2]);
+    expect(pooled.iterations).toBe(2);
+    const [span] = pooled.groups ?? [];
+    expect(span?.endMs).toBeGreaterThan(span?.startMs ?? Infinity);
+    expect(pooled.wallMs).toBeGreaterThanOrEqual(GRACE_MS);
+    expect(pooled.iterations / (pooled.wallMs / 1000)).toBeGreaterThan(0);
+  });
+
+  it("runs a group to the load's end when one of its workers was ended, past the span another reported", async () => {
+    const stop = new AbortController();
+    // Worker 1 stops as it should and reports 50 ms of the group; worker 2 never answers the stop.
+    const { start, children } = standIns([0, 2], (worker, child) => {
+      if (worker !== 0) return;
+      say(child, {
+        type: "done",
+        done: { figures: nothing, iterations: 0, series: [], groups: [{ name: "default", scenarios: [], startMs: 0, endMs: 50 }] },
+      });
+      say(child, { type: "torn-down", failures: [] });
+      child.exitCode = 0;
+      child.emit("exit", 0, null);
+    });
+    stopAfterFirstWindows(() => children, stop);
+    const pooled = await runPooledLoad(poolOf(start, stop.signal));
+    expect(pooled.endedWorkers).toEqual([2]);
+    expect(pooled.groups?.[0]).toMatchObject({ startMs: 0 });
+    expect(pooled.groups?.[0]?.endMs).toBeGreaterThanOrEqual(GRACE_MS);
+    expect(pooled.wallMs).toBe(pooled.groups?.[0]?.endMs);
+  });
+});
+
+describe("a pooled load whose live line or check throws", () => {
+  const failing = (): never => {
+    throw new Error("the board fell over");
+  };
+  it.each([
+    ["the live line", { onTick: failing }],
+    ["a check on the live line's beat", { onTick: () => undefined, watch: { everyMs: 1000, check: failing } }],
+    ["a check on a beat of its own", { watch: { everyMs: 50, check: failing } }],
+  ] as const)("rejects when %s throws, with its workers stopped and nothing uncaught", async (_, callbacks) => {
+    const uncaught = vi.fn();
+    process.on("uncaughtException", uncaught);
+    try {
+      const { start, children } = standIns([0, 0], (_worker, child) => finish(child));
+      const run = runPooledLoad({ ...poolOf(start), ...callbacks });
+      await expect(run).rejects.toMatchObject({ cause: { message: "the board fell over" } });
+      expect(children.map((child) => child.sent.some((message) => message.type === "stop"))).toEqual([true, true]);
+      expect(children.every((child) => child.exitCode !== null || child.signalCode !== null)).toBe(true);
+      expect(uncaught).not.toHaveBeenCalled();
+    } finally {
+      process.off("uncaughtException", uncaught);
+    }
+  });
+});
+
 describe("a load's workers whose set-up takes a while", () => {
   it("starts every worker together once all are set up, and ends none for the time set-up took", async () => {
     const model: LoadModel = { kind: "closed", vus: 2, durationMs: 1000 };
