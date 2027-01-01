@@ -25,7 +25,8 @@ type StandIn = EventEmitter & { exitCode: number | null; signalCode: NodeJS.Sign
 const standIns = (
   inFlight: readonly number[],
   onStop: (worker: number, child: StandIn) => void,
-  afterStart: (worker: number, child: StandIn) => void = () => undefined
+  afterStart: (worker: number, child: StandIn) => void = () => undefined,
+  setUpMs: readonly number[] = []
 ) => {
   const children: StandIn[] = [];
   let started = 0;
@@ -48,7 +49,11 @@ const standIns = (
       send: (message: LoadMainMessage) => {
         child.sent.push(message);
         if (message.type === "load") {
-          queueMicrotask(() => child.emit("message", { type: "ready", version: message.version }));
+          // Ready once its set-up is done: at once, or after `setUpMs` for its number.
+          const ready = (): void => void child.emit("message", { type: "ready", version: message.version });
+          const after = setUpMs[worker] ?? 0;
+          if (after > 0) setTimeout(ready, after);
+          else queueMicrotask(ready);
         } else if (message.type === "start") {
           setTimeout(() => {
             say(child, window(inFlight[worker] ?? 0));
@@ -254,5 +259,30 @@ describe("a stopped load's workers, past the grace (D-228)", () => {
       for (const child of started) if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
       await rm(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("a load's workers whose set-up takes a while", () => {
+  it("starts every worker together once all are set up, and ends none for the time set-up took", async () => {
+    const model: LoadModel = { kind: "closed", vus: 2, durationMs: 1000 };
+    const startedAt: number[] = [];
+    const began = performance.now();
+    // Worker 1 sets up in 100 ms, worker 2 in 3 s: the 1 s model and its 1 s grace are counted from the start.
+    const { start, children } = standIns(
+      [0, 0],
+      () => undefined,
+      (_worker, child) => {
+        startedAt.push(performance.now() - began);
+        setTimeout(() => finish(child), 1000);
+      },
+      [100, 3000]
+    );
+    const pooled = await runPooledLoad({ ...poolOf(start, undefined, vi.fn(), model), graceMs: 1000 });
+    expect(children.map((child) => child.killed)).toEqual([[], []]);
+    expect(pooled.endedWorkers).toBeUndefined();
+    // Both started once the slower was ready, together.
+    expect(startedAt).toHaveLength(2);
+    for (const at of startedAt) expect(at).toBeGreaterThanOrEqual(3000);
+    expect(Math.abs((startedAt[0] as number) - (startedAt[1] as number))).toBeLessThan(50);
   });
 });

@@ -129,8 +129,6 @@ export function runLoadWorker(channel: LoadWorkerChannel): void {
       },
     });
     try {
-      channel.send({ type: "ready", version: PERF_PROTOCOL_VERSION });
-      await started;
       // Each worker masks what it keeps, with the secrets it registered above, before any of it is sent (PF23).
       const exemplars = new ExemplarRecorder({ views: exemplarViewsOf(projectRoot, registered.plans), worker: init.number });
       /** The share's last figures, sent before anything is torn down. */
@@ -158,6 +156,11 @@ export function runLoadWorker(channel: LoadWorkerChannel): void {
         load,
         exemplars,
         beforeTearDown: sendFigures,
+        // Ready once its set-up has run: the pool starts every worker's clock together, when all are ready.
+        afterSetUp: async () => {
+          channel.send({ type: "ready", version: PERF_PROTOCOL_VERSION });
+          await started;
+        },
         ...(loadGroups ? { groups: loadGroups } : { mix, ...(init.model ? { model: init.model } : {}), warmUpMs: init.warmUpMs }),
         seed: init.seed,
         ...(init.graceMs !== undefined ? { graceMs: init.graceMs } : {}),
