@@ -185,27 +185,6 @@ describe("the schedule of a load with groups (PF48)", () => {
     expect(outcome.groups[0]).toMatchObject({ startMs: 0, endMs: 1000 });
     expect(outcome.wallMs).toBe(1000);
   });
-
-  it("gives onTick and the checks the second just sent to onWindow, not the empty figures after it", async () => {
-    const mix = [{ scenario: scenario("search"), weight: 1 }];
-    const model = { kind: "closed", vus: 1, durationMs: 2500, pacingMs: 100 } as const;
-    const sent: number[] = [];
-    const ticked: number[] = [];
-    const checked: number[] = [];
-    await run(
-      {
-        mix,
-        model,
-        onWindow: (window) => void sent.push(window.figures.scenarios[0]?.latency.count ?? 0),
-        onTick: (soFar) => void ticked.push(soFar.figures.scenarios[0]?.latency.count ?? 0),
-        watch: { everyMs: 1000, check: (soFar) => void checked.push(soFar.figures.scenarios[0]?.latency.count ?? 0) },
-      },
-      []
-    );
-    expect(sent).toEqual([10, 10]);
-    expect(ticked).toEqual(sent);
-    expect(checked).toEqual(sent);
-  });
 });
 
 describe("the duration ceiling on a load that counts iterations (PF36)", () => {

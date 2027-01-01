@@ -75,7 +75,8 @@ export interface RunLoadOptions {
   /**
    * Called once a second during the measured load with what was measured since the last call, which is then forgotten
    * here: how a worker sends its figures to the main process (PF26). With it, the outcome's figures and iterations are
-   * only those after the last call, and `onTick` and `watch` see only the current second's.
+   * only those after the last call. Not with `onTick` or `watch`: the figures so far are where the windows are sent,
+   * which shows and checks them (a worker's go to the main process).
    */
   readonly onWindow?: (window: {
     readonly figures: LoadFigures;
@@ -201,6 +202,9 @@ async function onTheTerminal<T>(smoke: () => Promise<T>): Promise<T> {
 }
 
 export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
+  if (options.onWindow && (options.onTick || options.watch)) {
+    throw new RangeError("onWindow sends each second's figures away: the live line and the checks read them where they are sent");
+  }
   const { load, signal } = options;
   const clock = options.clock ?? realClock;
   const seed = options.seed ?? DEFAULT_SEED;
@@ -360,8 +364,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
           await Promise.race([clock.sleep(HEALTH_WINDOW_MS, over.signal), done]);
           if (finished) return;
           measured.tick();
-          // With onWindow, the live line and the checks see the second just sent: draining leaves nothing after it.
-          let window: LoadFigures | undefined;
+          // A load that sends its windows away shows and checks nothing here (see onWindow).
           if (options.onWindow) {
             const arrived = live
               ? { arrived: live.arrived - sentArrivals.arrived, dropped: live.dropped - sentArrivals.dropped }
@@ -369,9 +372,8 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
             const slots = livePaced
               ? { arrived: livePaced.arrived - sentPaced.arrived, dropped: livePaced.dropped - sentPaced.dropped }
               : undefined;
-            window = measurements.drain();
             options.onWindow({
-              figures: window,
+              figures: measurements.drain(),
               iterations: iterations - sent,
               series: series?.drain() ?? [],
               ...(arrived ? { arrivals: arrived } : {}),
@@ -384,7 +386,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
             options.series?.builder?.add(series.drain());
           }
           let figures: RanLoad | undefined;
-          const current = (): RanLoad => (figures ??= window ? { ...soFar(), figures: window } : soFar());
+          const current = (): RanLoad => (figures ??= soFar());
           options.onTick?.(current());
           alongside?.check(current());
         }
