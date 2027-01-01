@@ -10,7 +10,9 @@ the environment's `perf.targets` lists, and judges it by its thresholds.
   second in stages. `perf.groups` runs several models side by side, each over the scenarios its tag expression
   selects, and `@perf:weight=N` sets a scenario's share of its mix.
 - A request to an origin `perf.targets` does not list, redirects included, is refused before it is sent and stops the
-  load (AM3601).
+  load (AM3601), from before the support and step files are imported.
+- Only the features and rules of the load's scenarios are set up and torn down: an untagged feature's `BeforeFeature`
+  and `BeforeRule` hooks do not run.
 - It prints each scenario's, step's and HTTP operation's latency and errors, and judges `perf.thresholds` on the run,
   a scenario, a step or an operation, and on `perf.periods`, windows of the load compared with a baseline. A failed
   threshold exits 8; `stopOnFail` stops a load that keeps failing. With none declared, the run's error rate must stay

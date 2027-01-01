@@ -206,103 +206,12 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
   });
   // The flag wins over config. Only `"all"` is carried on: the default goes unsaid.
   const recording = options.recordAssertions || perf.assertionRecords === "all" ? { assertionRecords: "all" as const } : {};
-  const load = createLoadRuntime(recording);
-  const registered = await registerFeatures({
-    cwd,
-    projectRoot,
-    cacheDir: resolveProjectCacheDir(projectRoot),
-    config,
-    configPath: filePath,
-    executorConfig,
-    environment,
-    featureFiles,
-    ...(options.groups ? { groups: [...options.groups] } : {}),
-    ...(options.modules ? { modules: [...options.modules] } : {}),
-    runtime: load.runtime,
-    // Each iteration runs once: a retry would hide the failure a load is there to count.
-    retries: 0,
-    repeat: 1,
-    // Every failure counts in a load, so nothing is held (PF10).
-    ignoreQuarantine: true,
-  });
-  const loadFailures = load.loadFailures();
-  if (loadFailures.length > 0) {
-    for (const failure of loadFailures) write(`${failure.title}: ${failure.error.message}`);
-    write("The load did not start: a feature could not be loaded.");
-    return { exitCode: SMOKE_FAILED_EXIT_CODE };
-  }
-  const mix = selectLoad(load.scenarios());
-  if (mix.length === 0) {
-    throw noScenario();
-  }
-  const groups: AssignedGroup[] | undefined = plan ? assignGroups(plan.groups, mix) : undefined;
-  checkThresholdNames(perf.thresholds, {
-    scenarios: mix.map(({ scenario }) => ({ fullName: scenario.fullName, ...(scenario.uri ? { uri: scenario.uri } : {}) })),
-    steps: stepExpressionsOf(registered.plans),
-    periods: periods.map((period) => period.name),
-  });
-
-  write(`Load: the "${environment}" environment, against ${perf.targets.join(", ")}`);
-  const writePeriods = (): void => {
-    if (periods.length > 0) write(periodHeaderLine(periods));
-  };
-  if (groups && plan) {
-    for (const line of groupHeaderLines(groups)) write(line);
-    writePeriods();
-    write(groupLimitsLine(plan));
-  } else if (single) {
-    write(`Model: ${describeModel(single.model)}`);
-    if (single.warmUpMs > 0) {
-      write(`Warm-up: ${formatDuration(single.warmUpMs)} of the model, unmeasured`);
-    }
-    writePeriods();
-    const { limits } = single;
-    write(`Limits: ${limits.vus} virtual users, ${limits.rate} a second, ${formatDuration(limits.durationMs)}`);
-  }
-  const transportName = perf.transport ?? "undici";
-  write(`Transport: ${transportName} (a client given its own transport keeps it)`);
-  // Said before the first request, as the transport is: recording every iteration's assertions adds to its latency.
-  if (recording.assertionRecords === "all") write("Assertion records: every iteration");
-  // The sequence a load picks depends on the seed and the worker count (D-214): the line says how to pick it again.
-  write(`Workers: ${workers} · repeat with --seed ${seed} --workers ${workers}`);
-  const test = executorConfig.test;
-  if ((test?.retries ?? 0) > 0 || (test?.repeat ?? 1) > 1) {
-    write("Retries and repeats do not apply to a load: each iteration runs once.");
-  }
-  for (const { scenario } of mix) {
-    if (registered.quarantined.has(quarantinedKey(scenario.uri, scenario.pickleId))) {
-      write(`quarantine is ignored under load: ${scenario.fullName}`);
-    }
-  }
-  write(`Mix (seed ${seed}):`);
-  // A weight is a share of its group's mix (D-220 b); a load with one model is one mix.
-  const writeMix = (scenarios: readonly WeightedScenario[], indent: string): void => {
-    const total = scenarios.reduce((sum, { weight }) => sum + weight, 0);
-    for (const { scenario, weight } of scenarios) {
-      write(`${indent}${((weight / total) * 100).toFixed(1).padStart(5)}%  ${scenario.fullName}`);
-    }
-  };
-  if (groups) {
-    for (const group of groups) {
-      write(`  ${group.name}`);
-      writeMix(group.mix, "    ");
-    }
-  } else {
-    writeMix(mix, "  ");
-  }
-  if (options.dryRun) {
-    write("Dry run: nothing was sent.");
-    return { exitCode: 0 };
-  }
-  write("");
-
+  // Held to the targets from before the support and step files are imported: a request one sends as it loads is
+  // refused too (AM3601). Uninstalled however the command ends, a refused or failed registration included.
   const stop = new AbortController();
   let refusal: TargetRefusal | undefined;
-  // D-210, D-213: clients created without a transport send with undici for the load, unless perf.transport says fetch.
-  // Restored, and the agent closed, however the load ends.
-  // The agent is perf's own (it depends on undici directly, so the default never rests on what happens to resolve).
-  const agent = transportName === "undici" ? new undici.Agent() : undefined;
-  const restoreTransport = agent ? installDefaultTransport(() => createUndiciTransport({ dispatcher: agent })) : () => undefined;
+  // Read through a call: the guard sets it from a callback, which narrowing does not see.
+  const refusalSoFar = (): TargetRefusal | undefined => refusal;
   const guard = installTargetGuard({
     targets: perf.targets,
     environment,
@@ -311,268 +220,371 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
       stop.abort();
     },
   });
-  // A bound with stopOnFail is checked once a second on the figures so far, past its delay, and stops the load once it
-  // has failed on every check for its hold (D-207).
-  let stoppedBy: StoppingThreshold | undefined;
-  const stopping = createStopCheck(perf.thresholds, periods);
-  const watch = stopsOnFail(perf.thresholds)
-    ? {
-        everyMs: THRESHOLD_CHECK_MS,
-        check: (soFar: Parameters<typeof stopping>[0]) => {
-          const failed = stop.signal.aborted ? undefined : stopping(soFar);
-          if (failed !== undefined) {
-            stoppedBy = failed;
-            stop.abort();
-          }
-        },
-      }
-    : undefined;
-  // The stream records the set-up, the smoke pass and the tear-down, never the iterations (PF30, D-208).
-  let stream: LoadStream | undefined;
-  for (const path of outputs.messages) {
-    stream = startLoadStream({
-      path,
+  try {
+    const load = createLoadRuntime(recording);
+    const registered = await registerFeatures({
       cwd,
       projectRoot,
-      features: featureFiles.map((file) => toRelative(projectRoot, file)),
-      catalogue: buildCatalogue(registered.plans, (file) => toRelative(projectRoot, file)),
+      cacheDir: resolveProjectCacheDir(projectRoot),
+      config,
+      configPath: filePath,
+      executorConfig,
       environment,
-      version: cliVersion,
+      featureFiles,
+      ...(options.groups ? { groups: [...options.groups] } : {}),
+      ...(options.modules ? { modules: [...options.modules] } : {}),
+      runtime: load.runtime,
+      // Each iteration runs once: a retry would hide the failure a load is there to count.
+      retries: 0,
+      repeat: 1,
+      // Every failure counts in a load, so nothing is held (PF10).
+      ignoreQuarantine: true,
     });
-  }
-  let streamSuccess = false;
-  const streamAttachments: ReturnType<typeof loadSummaryAttachment>[] = [];
-  // The live line: in place on a terminal, cleared before the summary.
-  const terminal = options.live === undefined && process.stderr.isTTY === true;
-  const live = options.live ?? (terminal ? (line: string) => void process.stderr.write(`\r\x1b[2K${line}`) : undefined);
-  let previous: RanLoad | undefined;
-  const planned = plan ? groupsPlannedOf(plan) : plannedOf(model);
-  // The load over time (PF57): windows from its planned length on its clock, or from the ceiling that would stop it.
-  const seriesPlan = seriesPlanOf(
-    perf.thresholds,
-    mix.map(({ scenario }) => scenario)
-  );
-  const series = new SeriesBuilder(groups ? groups.map((group) => group.name) : [DEFAULT_GROUP], {
-    plannedMs: plan ? plan.endMs : plannedEndOf(warmUpMs, model),
-    limitMs,
-    everyScenario: seriesPlan.everyScenario,
-  });
-  const liveGroups = groups?.map(
-    (group): LiveGroup => ({
-      name: group.name,
-      kind: group.model.kind,
-      users: mostWorkers(group.model),
-      scenarios: group.mix.map(({ scenario }) => loadScenarioId(scenario)),
-    })
-  );
-  const tickLive = (soFar: RanLoad): void => {
-    live?.(
-      liveLine({ soFar, ...(previous ? { previous } : {}), vus: users, ...planned, ...(liveGroups ? { groups: liveGroups } : {}) })
+    // A request a support or step file sent as it loaded: refused before it was sent, and the command with it.
+    const refusedAsLoaded = refusalSoFar();
+    if (refusedAsLoaded !== undefined) throw refusedAsLoaded.error;
+    const loadFailures = load.loadFailures();
+    if (loadFailures.length > 0) {
+      for (const failure of loadFailures) write(`${failure.title}: ${failure.error.message}`);
+      write("The load did not start: a feature could not be loaded.");
+      return { exitCode: SMOKE_FAILED_EXIT_CODE };
+    }
+    const mix = selectLoad(load.scenarios());
+    if (mix.length === 0) {
+      throw noScenario();
+    }
+    // Only the features and rules of the load's scenarios are set up and torn down: an untagged one runs no hook.
+    load.keep(mix.map(({ scenario }) => scenario));
+    const groups: AssignedGroup[] | undefined = plan ? assignGroups(plan.groups, mix) : undefined;
+    checkThresholdNames(perf.thresholds, {
+      scenarios: mix.map(({ scenario }) => ({ fullName: scenario.fullName, ...(scenario.uri ? { uri: scenario.uri } : {}) })),
+      steps: stepExpressionsOf(registered.plans),
+      periods: periods.map((period) => period.name),
+    });
+
+    write(`Load: the "${environment}" environment, against ${perf.targets.join(", ")}`);
+    const writePeriods = (): void => {
+      if (periods.length > 0) write(periodHeaderLine(periods));
+    };
+    if (groups && plan) {
+      for (const line of groupHeaderLines(groups)) write(line);
+      writePeriods();
+      write(groupLimitsLine(plan));
+    } else if (single) {
+      write(`Model: ${describeModel(single.model)}`);
+      if (single.warmUpMs > 0) {
+        write(`Warm-up: ${formatDuration(single.warmUpMs)} of the model, unmeasured`);
+      }
+      writePeriods();
+      const { limits } = single;
+      write(`Limits: ${limits.vus} virtual users, ${limits.rate} a second, ${formatDuration(limits.durationMs)}`);
+    }
+    const transportName = perf.transport ?? "undici";
+    write(`Transport: ${transportName} (a client given its own transport keeps it)`);
+    // Said before the first request, as the transport is: recording every iteration's assertions adds to its latency.
+    if (recording.assertionRecords === "all") write("Assertion records: every iteration");
+    // The sequence a load picks depends on the seed and the worker count (D-214): the line says how to pick it again.
+    write(`Workers: ${workers} · repeat with --seed ${seed} --workers ${workers}`);
+    const test = executorConfig.test;
+    if ((test?.retries ?? 0) > 0 || (test?.repeat ?? 1) > 1) {
+      write("Retries and repeats do not apply to a load: each iteration runs once.");
+    }
+    for (const { scenario } of mix) {
+      if (registered.quarantined.has(quarantinedKey(scenario.uri, scenario.pickleId))) {
+        write(`quarantine is ignored under load: ${scenario.fullName}`);
+      }
+    }
+    write(`Mix (seed ${seed}):`);
+    // A weight is a share of its group's mix (D-220 b); a load with one model is one mix.
+    const writeMix = (scenarios: readonly WeightedScenario[], indent: string): void => {
+      const total = scenarios.reduce((sum, { weight }) => sum + weight, 0);
+      for (const { scenario, weight } of scenarios) {
+        write(`${indent}${((weight / total) * 100).toFixed(1).padStart(5)}%  ${scenario.fullName}`);
+      }
+    };
+    if (groups) {
+      for (const group of groups) {
+        write(`  ${group.name}`);
+        writeMix(group.mix, "    ");
+      }
+    } else {
+      writeMix(mix, "  ");
+    }
+    if (options.dryRun) {
+      write("Dry run: nothing was sent.");
+      return { exitCode: 0 };
+    }
+    write("");
+
+    // D-210, D-213: clients created without a transport send with undici for the load, unless perf.transport says fetch.
+    // Restored, and the agent closed, however the load ends.
+    // The agent is perf's own (it depends on undici directly, so the default never rests on what happens to resolve).
+    const agent = transportName === "undici" ? new undici.Agent() : undefined;
+    const restoreTransport = agent ? installDefaultTransport(() => createUndiciTransport({ dispatcher: agent })) : () => undefined;
+    // A bound with stopOnFail is checked once a second on the figures so far, past its delay, and stops the load once it
+    // has failed on every check for its hold (D-207).
+    let stoppedBy: StoppingThreshold | undefined;
+    const stopping = createStopCheck(perf.thresholds, periods);
+    const watch = stopsOnFail(perf.thresholds)
+      ? {
+          everyMs: THRESHOLD_CHECK_MS,
+          check: (soFar: Parameters<typeof stopping>[0]) => {
+            const failed = stop.signal.aborted ? undefined : stopping(soFar);
+            if (failed !== undefined) {
+              stoppedBy = failed;
+              stop.abort();
+            }
+          },
+        }
+      : undefined;
+    // The stream records the set-up, the smoke pass and the tear-down, never the iterations (PF30, D-208).
+    let stream: LoadStream | undefined;
+    for (const path of outputs.messages) {
+      stream = startLoadStream({
+        path,
+        cwd,
+        projectRoot,
+        features: featureFiles.map((file) => toRelative(projectRoot, file)),
+        catalogue: buildCatalogue(registered.plans, (file) => toRelative(projectRoot, file)),
+        environment,
+        version: cliVersion,
+      });
+    }
+    let streamSuccess = false;
+    const streamAttachments: ReturnType<typeof loadSummaryAttachment>[] = [];
+    // The live line: in place on a terminal, cleared before the summary.
+    const terminal = options.live === undefined && process.stderr.isTTY === true;
+    const live = options.live ?? (terminal ? (line: string) => void process.stderr.write(`\r\x1b[2K${line}`) : undefined);
+    let previous: RanLoad | undefined;
+    const planned = plan ? groupsPlannedOf(plan) : plannedOf(model);
+    // The load over time (PF57): windows from its planned length on its clock, or from the ceiling that would stop it.
+    const seriesPlan = seriesPlanOf(
+      perf.thresholds,
+      mix.map(({ scenario }) => scenario)
     );
-    previous = soFar;
-  };
-  // A worker's refused request (PF35), as the guard of this process would have thrown it.
-  let pooledRefusal: Error | undefined;
-  // A request refused while tearing down fails the command too, after the load has said its figures.
-  let teardownRefusal: Error | undefined;
-  let refusedInLoad = false;
-  // A worker that ended before its share was done (D-214): it stops the load, and the summary names it.
-  let lostWorker: { readonly worker: number; readonly error: Error } | undefined;
-  const interrupt = options.interrupt === undefined ? sigint() : { signal: options.interrupt, dispose: () => undefined };
-  const onInterrupt = () => stop.abort();
-  interrupt.signal.addEventListener("abort", onInterrupt, { once: true });
-  try {
-    const outcome = await runLoad({
-      load,
-      mix,
-      ...(groups ? { groups } : { model, warmUpMs }),
-      seed,
+    const series = new SeriesBuilder(groups ? groups.map((group) => group.name) : [DEFAULT_GROUP], {
+      plannedMs: plan ? plan.endMs : plannedEndOf(warmUpMs, model),
       limitMs,
-      graceMs,
-      signal: stop.signal,
-      definitionOf: stepDefinitionsOf(registered.plans),
-      // With workers, each keeps its own, and this process's smoke pass is not measured.
-      exemplars: new ExemplarRecorder({ views: exemplarViewsOf(projectRoot, registered.plans), worker: 1 }),
-      series: { plan: seriesPlan, builder: series },
-      ...(periodPlan ? { periods: periodPlan } : {}),
-      ...(watch ? { watch } : {}),
-      onTick: tickLive,
-      onPhase: (phase) => {
-        if (phase === "tear-down") refusedInLoad = refusal !== undefined;
-        stream?.record(phase !== "warm-up" && phase !== "load");
-      },
-      ...(workers > 1
-        ? {
-            drive: async () =>
-              runPooledLoad({
-                workers,
-                // This process is the run (D-221): `load.setUp` has run `BeforeRun` here, a worker's run fixture is built
-                // here, and `load.tearDown`, after every worker, runs `AfterRun` and closes the run's fixtures.
-                readRunFixture: createRunReader(write),
-                init: {
-                  cwd,
-                  configPath: filePath,
-                  environment,
-                  ...recording,
-                  ...(options.tags !== undefined ? { tags: options.tags } : {}),
-                  ...(options.groups ? { groups: options.groups } : {}),
-                  ...(options.modules ? { modules: options.modules } : {}),
-                  featureFiles,
-                  ...(registered.bundle ? { bundle: registered.bundle } : {}),
-                  mix: mix.map(({ scenario, weight }) => ({ scenario: loadScenarioId(scenario), weight })),
-                  warmUpMs,
-                  limitMs,
-                  beforeRun: await serializedBeforeRuns(),
-                },
-                ...(groups
-                  ? {
-                      groups: groups.map((group) => ({
-                        name: group.name,
-                        model: group.model,
-                        startAtMs: group.startAtMs,
-                        warmUpMs: group.warmUpMs,
-                        mix: group.mix.map(({ scenario, weight }) => ({ scenario: loadScenarioId(scenario), weight })),
-                      })),
-                    }
-                  : { model }),
-                seed,
-                graceMs,
-                series,
-                signal: stop.signal,
-                onTick: tickLive,
-                ...(watch ? { watch } : {}),
-                onRefused: (error) => {
-                  pooledRefusal ??= error;
-                  stop.abort();
-                },
-                onRefusedAtTearDown: (error) => {
-                  teardownRefusal ??= error;
-                },
-                onLost: (worker, error) => {
-                  lostWorker ??= { worker, error };
-                  stop.abort();
-                },
-              }),
-          }
-        : {}),
+      everyScenario: seriesPlan.everyScenario,
     });
-    if (terminal) process.stderr.write("\r\x1b[2K");
-    if (refusal !== undefined) {
-      if (refusedInLoad) {
-        throw refusal.error;
+    const liveGroups = groups?.map(
+      (group): LiveGroup => ({
+        name: group.name,
+        kind: group.model.kind,
+        users: mostWorkers(group.model),
+        scenarios: group.mix.map(({ scenario }) => loadScenarioId(scenario)),
+      })
+    );
+    const tickLive = (soFar: RanLoad): void => {
+      live?.(
+        liveLine({ soFar, ...(previous ? { previous } : {}), vus: users, ...planned, ...(liveGroups ? { groups: liveGroups } : {}) })
+      );
+      previous = soFar;
+    };
+    // A worker's refused request (PF35), as the guard of this process would have thrown it.
+    let pooledRefusal: Error | undefined;
+    // A request refused while tearing down fails the command too, after the load has said its figures.
+    let teardownRefusal: Error | undefined;
+    let refusedInLoad = false;
+    // A worker that ended before its share was done (D-214): it stops the load, and the summary names it.
+    let lostWorker: { readonly worker: number; readonly error: Error } | undefined;
+    const interrupt = options.interrupt === undefined ? sigint() : { signal: options.interrupt, dispose: () => undefined };
+    const onInterrupt = () => stop.abort();
+    interrupt.signal.addEventListener("abort", onInterrupt, { once: true });
+    try {
+      const outcome = await runLoad({
+        load,
+        mix,
+        ...(groups ? { groups } : { model, warmUpMs }),
+        seed,
+        limitMs,
+        graceMs,
+        signal: stop.signal,
+        definitionOf: stepDefinitionsOf(registered.plans),
+        // With workers, each keeps its own, and this process's smoke pass is not measured.
+        exemplars: new ExemplarRecorder({ views: exemplarViewsOf(projectRoot, registered.plans), worker: 1 }),
+        series: { plan: seriesPlan, builder: series },
+        ...(periodPlan ? { periods: periodPlan } : {}),
+        ...(watch ? { watch } : {}),
+        onTick: tickLive,
+        onPhase: (phase) => {
+          if (phase === "tear-down") refusedInLoad = refusal !== undefined;
+          stream?.record(phase !== "warm-up" && phase !== "load");
+        },
+        ...(workers > 1
+          ? {
+              drive: async () =>
+                runPooledLoad({
+                  workers,
+                  // This process is the run (D-221): `load.setUp` has run `BeforeRun` here, a worker's run fixture is built
+                  // here, and `load.tearDown`, after every worker, runs `AfterRun` and closes the run's fixtures.
+                  readRunFixture: createRunReader(write),
+                  init: {
+                    cwd,
+                    configPath: filePath,
+                    environment,
+                    ...recording,
+                    ...(options.tags !== undefined ? { tags: options.tags } : {}),
+                    ...(options.groups ? { groups: options.groups } : {}),
+                    ...(options.modules ? { modules: options.modules } : {}),
+                    featureFiles,
+                    ...(registered.bundle ? { bundle: registered.bundle } : {}),
+                    mix: mix.map(({ scenario, weight }) => ({ scenario: loadScenarioId(scenario), weight })),
+                    warmUpMs,
+                    limitMs,
+                    beforeRun: await serializedBeforeRuns(),
+                  },
+                  ...(groups
+                    ? {
+                        groups: groups.map((group) => ({
+                          name: group.name,
+                          model: group.model,
+                          startAtMs: group.startAtMs,
+                          warmUpMs: group.warmUpMs,
+                          mix: group.mix.map(({ scenario, weight }) => ({ scenario: loadScenarioId(scenario), weight })),
+                        })),
+                      }
+                    : { model }),
+                  seed,
+                  graceMs,
+                  series,
+                  signal: stop.signal,
+                  onTick: tickLive,
+                  ...(watch ? { watch } : {}),
+                  onRefused: (error) => {
+                    pooledRefusal ??= error;
+                    stop.abort();
+                  },
+                  onRefusedAtTearDown: (error) => {
+                    teardownRefusal ??= error;
+                  },
+                  onLost: (worker, error) => {
+                    lostWorker ??= { worker, error };
+                    stop.abort();
+                  },
+                }),
+            }
+          : {}),
+      });
+      if (terminal) process.stderr.write("\r\x1b[2K");
+      if (refusal !== undefined) {
+        if (refusedInLoad) {
+          throw refusal.error;
+        }
+        teardownRefusal ??= refusal.error;
       }
-      teardownRefusal ??= refusal.error;
-    }
-    if (pooledRefusal !== undefined) {
-      throw pooledRefusal;
-    }
-    if (outcome.kind === "smoke-failed") {
-      write("The load did not start: a scenario failed its warm-up iteration, so every iteration would fail.");
-      for (const failure of outcome.failures) {
-        write(`  ${failure.scenario}: ${failure.error instanceof Error ? failure.error.message : String(failure.error)}`);
+      if (pooledRefusal !== undefined) {
+        throw pooledRefusal;
       }
-      writeTeardownFailures(write, teardownFailuresOfLoad(outcome.teardownFailures ?? []), { figuresComplete: false });
+      if (outcome.kind === "smoke-failed") {
+        write("The load did not start: a scenario failed its warm-up iteration, so every iteration would fail.");
+        for (const failure of outcome.failures) {
+          write(`  ${failure.scenario}: ${failure.error instanceof Error ? failure.error.message : String(failure.error)}`);
+        }
+        writeTeardownFailures(write, teardownFailuresOfLoad(outcome.teardownFailures ?? []), { figuresComplete: false });
+        if (teardownRefusal !== undefined) {
+          throw teardownRefusal;
+        }
+        return { exitCode: SMOKE_FAILED_EXIT_CODE };
+      }
+      // Named only when nothing else stopped the load first.
+      const limited = outcome.cutAtLimit === true && lostWorker === undefined && stoppedBy === undefined;
+      const results = evaluateThresholds(perf.thresholds, outcome, periods);
+      // The record says the groups and periods on the terminal too, as the report will read them.
+      const record = loadSummaryOf({
+        environment,
+        targets: perf.targets,
+        outcome,
+        weights: new Map(mix.map(({ scenario, weight }) => [loadScenarioId(scenario), weight])),
+        // A load with one model is recorded as one group of the whole mix.
+        groups: (groups ?? [{ name: DEFAULT_GROUP, model, startAtMs: 0, warmUpMs, mix }]).map((group) => ({
+          name: group.name,
+          model: group.model,
+          startAtMs: group.startAtMs,
+          warmUpMs: group.warmUpMs,
+          scenarios: group.mix.map(({ scenario }) => loadScenarioId(scenario)),
+        })),
+        thresholds: results,
+        periods,
+        workers,
+        graceMs,
+        ...recording,
+        ...(lostWorker
+          ? { stoppedBy: { worker: lostWorker.worker, error: redact(lostWorker.error.message) } }
+          : stoppedBy
+          ? { stoppedBy }
+          : limited
+          ? { stoppedBy: { limit: "duration" as const, durationMs: limitMs } }
+          : {}),
+      });
+      for (const line of summaryLines(outcome, record, outputs.messages.length > 0)) write(line);
+      if (lostWorker !== undefined) {
+        write("");
+        write(`Worker ${lostWorker.worker} stopped the load: ${redact(lostWorker.error.message)}`);
+      }
+      if (stoppedBy !== undefined) {
+        write("");
+        write(`A threshold stopped the load: ${describeResult(stoppedBy.result)}, failing for ${formatDuration(stoppedBy.failingMs)}.`);
+      }
+      if (limited) {
+        write("");
+        write(
+          `The load reached its duration limit, ${formatDuration(limitMs)} (environments.${environment}.perf.limits.duration), ` +
+            "so not every iteration ran."
+        );
+      }
+      const teardownFailures = record.teardownFailures ?? [];
+      // A worker lost before its share was done took figures with it.
+      writeTeardownFailures(write, teardownFailures, { figuresComplete: figuresComplete(record) });
+      write("");
+      for (const line of thresholdLines(results)) write(line);
+      const passed =
+        stoppedBy === undefined &&
+        lostWorker === undefined &&
+        !limited &&
+        !interrupt.signal.aborted &&
+        teardownFailures.length === 0 &&
+        record.endedWorkers.length === 0 &&
+        teardownRefusal === undefined &&
+        results.every((result) => result.passed);
+      if (outputs.json.length > 0 || stream) {
+        // Redacted at write time, as every record is: a step's text or an error message may carry a secret.
+        const attachment = loadSummaryAttachment(record);
+        const body = redact(attachment.body);
+        streamAttachments.push({ ...attachment, body });
+        streamSuccess = passed;
+        for (const path of outputs.json) {
+          const target = resolve(cwd, path);
+          mkdirSync(dirname(target), { recursive: true });
+          writeFileSync(target, `${body}\n`);
+          write(`Wrote the load summary to ${path}`);
+        }
+      }
       if (teardownRefusal !== undefined) {
         throw teardownRefusal;
       }
-      return { exitCode: SMOKE_FAILED_EXIT_CODE };
+      return {
+        exitCode: loadExitCode({
+          interrupted: interrupt.signal.aborted,
+          thresholdsHeld: results.every((result) => result.passed),
+          stoppedOnFail: stoppedBy !== undefined,
+          incomplete: lostWorker !== undefined || limited,
+          teardownFailed: teardownFailures.length > 0,
+          endedWorkers: record.endedWorkers.length,
+        }),
+      };
+    } finally {
+      stream?.finish({ success: streamSuccess, attachments: streamAttachments });
+      interrupt.signal.removeEventListener("abort", onInterrupt);
+      interrupt.dispose();
+      // The console is the process's: put it back.
+      releaseConsoleCapture();
+      restoreTransport();
+      // Over the grace and the tear-down, whatever is still in flight was abandoned: dropped, so it holds nothing open.
+      if (agent) await dropAgent(agent);
     }
-    // Named only when nothing else stopped the load first.
-    const limited = outcome.cutAtLimit === true && lostWorker === undefined && stoppedBy === undefined;
-    const results = evaluateThresholds(perf.thresholds, outcome, periods);
-    // The record says the groups and periods on the terminal too, as the report will read them.
-    const record = loadSummaryOf({
-      environment,
-      targets: perf.targets,
-      outcome,
-      weights: new Map(mix.map(({ scenario, weight }) => [loadScenarioId(scenario), weight])),
-      // A load with one model is recorded as one group of the whole mix.
-      groups: (groups ?? [{ name: DEFAULT_GROUP, model, startAtMs: 0, warmUpMs, mix }]).map((group) => ({
-        name: group.name,
-        model: group.model,
-        startAtMs: group.startAtMs,
-        warmUpMs: group.warmUpMs,
-        scenarios: group.mix.map(({ scenario }) => loadScenarioId(scenario)),
-      })),
-      thresholds: results,
-      periods,
-      workers,
-      graceMs,
-      ...recording,
-      ...(lostWorker
-        ? { stoppedBy: { worker: lostWorker.worker, error: redact(lostWorker.error.message) } }
-        : stoppedBy
-        ? { stoppedBy }
-        : limited
-        ? { stoppedBy: { limit: "duration" as const, durationMs: limitMs } }
-        : {}),
-    });
-    for (const line of summaryLines(outcome, record, outputs.messages.length > 0)) write(line);
-    if (lostWorker !== undefined) {
-      write("");
-      write(`Worker ${lostWorker.worker} stopped the load: ${redact(lostWorker.error.message)}`);
-    }
-    if (stoppedBy !== undefined) {
-      write("");
-      write(`A threshold stopped the load: ${describeResult(stoppedBy.result)}, failing for ${formatDuration(stoppedBy.failingMs)}.`);
-    }
-    if (limited) {
-      write("");
-      write(
-        `The load reached its duration limit, ${formatDuration(limitMs)} (environments.${environment}.perf.limits.duration), ` +
-          "so not every iteration ran."
-      );
-    }
-    const teardownFailures = record.teardownFailures ?? [];
-    // A worker lost before its share was done took figures with it.
-    writeTeardownFailures(write, teardownFailures, { figuresComplete: figuresComplete(record) });
-    write("");
-    for (const line of thresholdLines(results)) write(line);
-    const passed =
-      stoppedBy === undefined &&
-      lostWorker === undefined &&
-      !limited &&
-      !interrupt.signal.aborted &&
-      teardownFailures.length === 0 &&
-      record.endedWorkers.length === 0 &&
-      teardownRefusal === undefined &&
-      results.every((result) => result.passed);
-    if (outputs.json.length > 0 || stream) {
-      // Redacted at write time, as every record is: a step's text or an error message may carry a secret.
-      const attachment = loadSummaryAttachment(record);
-      const body = redact(attachment.body);
-      streamAttachments.push({ ...attachment, body });
-      streamSuccess = passed;
-      for (const path of outputs.json) {
-        const target = resolve(cwd, path);
-        mkdirSync(dirname(target), { recursive: true });
-        writeFileSync(target, `${body}\n`);
-        write(`Wrote the load summary to ${path}`);
-      }
-    }
-    if (teardownRefusal !== undefined) {
-      throw teardownRefusal;
-    }
-    return {
-      exitCode: loadExitCode({
-        interrupted: interrupt.signal.aborted,
-        thresholdsHeld: results.every((result) => result.passed),
-        stoppedOnFail: stoppedBy !== undefined,
-        incomplete: lostWorker !== undefined || limited,
-        teardownFailed: teardownFailures.length > 0,
-        endedWorkers: record.endedWorkers.length,
-      }),
-    };
   } finally {
-    stream?.finish({ success: streamSuccess, attachments: streamAttachments });
-    interrupt.signal.removeEventListener("abort", onInterrupt);
-    interrupt.dispose();
-    // The console is the process's: put it back.
-    releaseConsoleCapture();
     guard.uninstall();
-    restoreTransport();
-    // Over the grace and the tear-down, whatever is still in flight was abandoned: dropped, so it holds nothing open.
-    if (agent) await dropAgent(agent);
   }
 }
 

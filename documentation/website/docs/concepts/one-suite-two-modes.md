@@ -50,7 +50,7 @@ Feature: Ordering
 
 To `autometa run`, these are two ordinary scenarios: the tags mean something to `autometa perf` alone. The features stay about behaviour. Rates, users and bounds live in the environment, because they differ from one target to the next.
 
-What the suite sets up once, it sets up once in each process: a `BeforeAll` hook or a worker-scoped fixture is shared by every virtual user in that process.
+What the suite sets up once, it sets up once in each process: a `BeforeAll` hook or a worker-scoped fixture is shared by every virtual user in that process. Only the features and rules with a scenario in the load are set up: a `BeforeFeature` or `BeforeRule` hook of a feature that has no `@perf` scenario does not run, nor does its `AfterFeature` or `AfterRule`. The hooks outside every feature run as they always do.
 
 ### A Given is timed like any other step
 

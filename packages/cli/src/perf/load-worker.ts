@@ -117,6 +117,8 @@ export function runLoadWorker(channel: LoadWorkerChannel): void {
     const periods = periodPlanOf(perf);
     const mix = mixOf(init, init.mix, found);
     const loadGroups = init.loadGroups?.map((group) => ({ ...group, mix: mixOf(init, group.mix, found) }));
+    // As in the main process: only the suites of the share's scenarios are set up and torn down.
+    load.keep((loadGroups ? loadGroups.flatMap((group) => group.mix) : mix).map(({ scenario }) => scenario));
 
     const agent = (perf.transport ?? "undici") === "undici" ? new undici.Agent() : undefined;
     const restoreTransport = agent ? installDefaultTransport(() => createUndiciTransport({ dispatcher: agent })) : () => undefined;

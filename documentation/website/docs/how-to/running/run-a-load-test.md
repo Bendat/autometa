@@ -39,7 +39,7 @@ export default defineConfig({
 });
 ```
 
-`targets` lists the origins the load may reach: scheme, host and port, and nothing else. A request to any other origin is refused before it is sent, and the load stops ([AM3601](../../reference/technical/error-codes.md#am3601)). A leading `*.` takes in the subdomains of a host: `https://*.staging.example.test`.
+`targets` lists the origins the load may reach: scheme, host and port, and nothing else. A request to any other origin is refused before it is sent, and the load stops ([AM3601](../../reference/technical/error-codes.md#am3601)). The check is on before the support and step files are imported, so a request one of them sends as it loads is refused too, and the load does not start. A leading `*.` takes in the subdomains of a host: `https://*.staging.example.test`.
 
 The guard checks HTTP requests through `fetch` and Autometa's HTTP clients, redirects included, so a load refuses other hosts. It does not see everything: read [what the target guard covers](./scale-a-load-test.md#what-the-target-guard-covers) before you load with a client or dispatcher of your own.
 

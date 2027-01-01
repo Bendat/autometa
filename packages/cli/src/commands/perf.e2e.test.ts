@@ -447,6 +447,46 @@ export default defineConfig({
     expect(elsewhere.hits()).toBe(before);
   });
 
+  it("sets up only the features a load runs: a feature with no @perf scenario runs none of its hooks", { timeout: 60_000 }, async () => {
+    project(`Feature: The café under load
+
+  @perf
+  Scenario: Read the menu
+    When I read the menu
+`);
+    const seen = join(dir, "features-set-up.log");
+    write(dir, {
+      "src/features/kitchen.feature": `Feature: The kitchen
+
+  Scenario: Wash up
+    When I read the menu
+`,
+      "src/suite.ts": `${suite}
+import { appendFileSync } from "node:fs";
+root.BeforeFeature(({ feature }) => appendFileSync(${JSON.stringify(seen)}, feature.name + "\\n"));
+`,
+    });
+    const { exitCode } = await perf();
+    expect(exitCode).toBe(0);
+    expect(readFileSync(seen, "utf8").trim().split("\n")).toEqual(["The café under load"]);
+  });
+
+  it("refuses a request a step file sends as it loads, to an unlisted origin, before anything reaches it", { timeout: 60_000 }, async () => {
+    project(`Feature: The café under load
+
+  @perf
+  Scenario: Read the menu
+    When I read the menu
+`);
+    // Sent as the module is imported, before any scenario runs.
+    write(dir, { "src/suite.ts": `${suite}\nvoid fetch(process.env.PERF_TEST_ELSEWHERE + "/pay").catch(() => undefined);\n` });
+    const before = elsewhere.hits();
+    const refusal = await refusalOf(perf());
+    expect(refusal).toMatchObject({ code: AM3601, exitCode: 2 });
+    expect(refusal?.message).toContain(`A request went to ${elsewhere.url}`);
+    expect(elsewhere.hits()).toBe(before);
+  });
+
   it.each([
     ["a client", "I order where the till has moved"],
     ["a direct fetch", "I fetch where the till has moved"],

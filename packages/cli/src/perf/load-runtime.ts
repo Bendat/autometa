@@ -137,7 +137,12 @@ export interface LoadRuntime {
   /** The features that failed to load. */
   loadFailures(): readonly LoadFailure[];
   /**
-   * Runs every suite's `beforeAll` hooks, outer suites first, each suite before the next. Rejects with what the first to
+   * Narrows set-up and tear-down to the suites above these scenarios, the load's: a feature or rule with none of them
+   * runs none of its hooks. The hooks outside every suite still run. Without it, every suite is set up.
+   */
+  keep(scenarios: readonly LoadScenario[]): void;
+  /**
+   * Runs every kept suite's `beforeAll` hooks, outer suites first, each suite before the next. Rejects with what the first to
    * fail threw, once its suite's other hooks have run; {@link LoadRuntime.tearDown} then ends what was set up.
    */
   setUp(): Promise<void>;
@@ -166,6 +171,11 @@ export function createLoadRuntime(options: LoadRuntimeOptions = {}): LoadRuntime
   const afterWorker = new Set<HookHandler>();
   let current = root;
   let headings: LoadSuiteHeading[] = [];
+  // The suites above each scenario, outermost first, for `keep`; and those kept, when it was called.
+  let nodes: SuiteNode[] = [];
+  const above = new Map<LoadScenario, readonly SuiteNode[]>();
+  let kept: ReadonlySet<SuiteNode> | undefined;
+  const isKept = (node: SuiteNode): boolean => kept === undefined || kept.has(node);
   let pendingMetadata: unknown;
   let testMetadata: TestMetadata | undefined;
 
@@ -174,14 +184,16 @@ export function createLoadRuntime(options: LoadRuntimeOptions = {}): LoadRuntime
     const heading: LoadSuiteHeading = pendingMetadata === undefined ? { title } : { title, metadata: pendingMetadata };
     const node: SuiteNode = { heading, beforeAll: [], afterAll: [], suites: [] };
     current.suites.push(node);
-    const [previous, previousHeadings] = [current, headings];
+    const [previous, previousHeadings, previousNodes] = [current, headings, nodes];
     current = node;
     headings = [...headings, heading];
+    nodes = [...nodes, node];
     try {
       body?.();
     } finally {
       current = previous;
       headings = previousHeadings;
+      nodes = previousNodes;
     }
   };
 
@@ -204,7 +216,7 @@ export function createLoadRuntime(options: LoadRuntimeOptions = {}): LoadRuntime
   const test = ((name: string, body: () => void | Promise<void>) => {
     const path = headings.map((heading) => heading.title);
     const uri = headings.map((heading) => uriOf(heading.metadata)).find((each) => each !== undefined);
-    scenarios.push({
+    const scenario: LoadScenario = {
       name,
       path,
       suites: headings,
@@ -214,7 +226,9 @@ export function createLoadRuntime(options: LoadRuntimeOptions = {}): LoadRuntime
       ...(testMetadata?.outlineId !== undefined ? { outlineId: testMetadata.outlineId } : {}),
       ...(testMetadata?.pickleId !== undefined ? { pickleId: testMetadata.pickleId } : {}),
       body,
-    });
+    };
+    scenarios.push(scenario);
+    above.set(scenario, nodes);
   }) as TestWithMetadata;
   test.__withMetadata = (metadata, registerTest) => {
     const previous = testMetadata;
@@ -274,7 +288,7 @@ export function createLoadRuntime(options: LoadRuntimeOptions = {}): LoadRuntime
       }
     }
     if (failed) throw failed.error;
-    for (const child of node.suites) {
+    for (const child of node.suites.filter(isKept)) {
       // eslint-disable-next-line no-await-in-loop
       await setUpSuite(child);
     }
@@ -290,7 +304,7 @@ export function createLoadRuntime(options: LoadRuntimeOptions = {}): LoadRuntime
   };
 
   const tearDownSuite = async (node: SuiteNode, failed: TeardownOrigin[]): Promise<void> => {
-    for (const child of [...node.suites].reverse()) {
+    for (const child of node.suites.filter(isKept).reverse()) {
       // eslint-disable-next-line no-await-in-loop
       await tearDownSuite(child, failed);
     }
@@ -305,6 +319,9 @@ export function createLoadRuntime(options: LoadRuntimeOptions = {}): LoadRuntime
     runtime,
     scenarios: () => scenarios,
     loadFailures: () => failures,
+    keep: (load) => {
+      kept = new Set(load.flatMap((scenario) => above.get(scenario) ?? []));
+    },
     setUp: () => setUpSuite(root),
     tearDown: async () => {
       const failed: TeardownOrigin[] = [];
