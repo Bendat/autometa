@@ -172,6 +172,18 @@ describe("a load over time", () => {
       ]);
     });
 
+    it("keep their full names where two rules of one feature share an own name", () => {
+      const rules = [
+        { ...must(order), scenario: "Café › Rule A › Search", uri: "features/cafe.feature" },
+        { ...must(menu), scenario: "Café › Rule B › Search", uri: "features/cafe.feature" },
+      ];
+      const ungated = view(cafeOverTime({ thresholds: [], scenarios: rules, series: ungatedSeries((point) => ({ ...point.p95, thresholds: [] })) }));
+      expect(ungated.latency.lines.map((line) => line.name)).toEqual(["Café › Rule A › Search", "Café › Rule B › Search"]);
+      const bare = rules.map(({ uri: _, ...rest }) => rest);
+      const unnamed = view(cafeOverTime({ thresholds: [], scenarios: bare, series: ungatedSeries((point) => ({ ...point.p95, thresholds: [] })) }));
+      expect(unnamed.latency.lines.map((line) => line.name)).toEqual(["Café › Rule A › Search", "Café › Rule B › Search"]);
+    });
+
     it("keep their own names where those differ, and their full names where only the feature's do", () => {
       const apart = [
         { ...must(order), scenario: "Counter › Order a coffee", uri: "features/counter.feature" },

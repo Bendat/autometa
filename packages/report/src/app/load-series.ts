@@ -77,8 +77,10 @@ interface Named {
  * feature's file where another's full name is the same too (two features' scenarios of one name).
  */
 function labelsOf(named: readonly Named[]): string[] {
+  // A scenario may be named more than once (two bounds on it): only another scenario makes a label ambiguous.
+  const same = (a: Named | undefined, b: Named | undefined): boolean => a?.scenario === b?.scenario && a?.uri === b?.uri;
   const unique = (labels: readonly string[], at: number): boolean =>
-    labels.filter((label, other) => label === labels[at] && named[other]?.uri !== named[at]?.uri).length === 0;
+    labels.every((label, other) => label !== labels[at] || same(named[other], named[at]));
   const own = named.map(({ scenario }) => ownName(scenario));
   const full = named.map(({ scenario }) => scenario);
   return named.map(({ scenario, uri }, at) => {
