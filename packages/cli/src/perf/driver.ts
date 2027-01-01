@@ -78,8 +78,9 @@ export interface OpenModelOptions<T, R> extends DriverOptions<T, R> {
 }
 
 /**
- * How many iterations were due (an open model's arrivals, a closed one's slots), and how many of them were dropped. Those
- * a stop kept from starting are in neither.
+ * How many iterations were due (an open model's arrivals, a closed one's slots), and how many of them were dropped, as
+ * a load counts them from a driver's callbacks: each iteration started, and each dropped. Those a stop kept from
+ * starting are in neither.
  */
 export interface OpenModelSummary {
   readonly arrived: number;
@@ -117,7 +118,7 @@ const checkCount = (name: string, value: number | undefined): void => {
   }
 };
 
-export async function runClosed<T, R>(options: ClosedModelOptions<T, R>): Promise<OpenModelSummary> {
+export async function runClosed<T, R>(options: ClosedModelOptions<T, R>): Promise<void> {
   checkCount("vus", options.vus);
   checkCount("iterations", options.iterations);
   if (options.iterations === undefined && options.durationMs === undefined) {
@@ -126,15 +127,11 @@ export async function runClosed<T, R>(options: ClosedModelOptions<T, R>): Promis
   const { clock } = options;
   const origin = clock.now();
   const elapsed = () => clock.now() - origin;
-  let arrived = 0;
-  let dropped = 0;
   /** The slots from `first` on that are due before the duration ends: a user that stops there never runs them. */
   const drop = (first: number): void => {
     const { pacingMs, durationMs, iterations = Infinity } = options;
     if (pacingMs === undefined || durationMs === undefined) return;
     for (let n = first; n < iterations && n * pacingMs < durationMs; n += 1) {
-      arrived += 1;
-      dropped += 1;
       options.onDrop?.(origin + n * pacingMs);
     }
   };
@@ -171,24 +168,20 @@ export async function runClosed<T, R>(options: ClosedModelOptions<T, R>): Promis
         drop(n);
         return;
       }
-      arrived += 1;
       // eslint-disable-next-line no-await-in-loop -- a VU's iterations run one after another
       await timed(options, origin, options.pick(), vu, paced ?? elapsed());
     }
   };
   await Promise.all(Array.from({ length: options.vus }, (_, index) => user(index + 1)));
-  return { arrived, dropped };
 }
 
-export async function runOpen<T, R>(options: OpenModelOptions<T, R>): Promise<OpenModelSummary> {
+export async function runOpen<T, R>(options: OpenModelOptions<T, R>): Promise<void> {
   checkCount("maxVus", options.maxVus);
   const { clock } = options;
   const maxQueued = options.maxQueued ?? options.maxVus;
   const origin = clock.now();
   const free = Array.from({ length: options.maxVus }, (_, index) => options.maxVus - index);
   const queue: Array<(vu: number) => void> = [];
-  let arrived = 0;
-  let dropped = 0;
 
   const release = (vu: number): void => {
     const next = queue.shift();
@@ -227,10 +220,8 @@ export async function runOpen<T, R>(options: OpenModelOptions<T, R>): Promise<Op
     if (halt.signal.aborted) {
       break;
     }
-    arrived += 1;
     const vu = free.pop();
     if (vu === undefined && queue.length >= maxQueued) {
-      dropped += 1;
       options.onDrop?.(origin + dueAt);
       continue;
     }
@@ -240,12 +231,9 @@ export async function runOpen<T, R>(options: OpenModelOptions<T, R>): Promise<Op
     assigned
       .then(async (taken) => {
         try {
-          // One that was waiting for a user when the load stopped, or an iteration failed, never starts. It is not
-          // counted, as an arrival due after the stop is not: the generator did not drop it.
-          if (halt.signal.aborted) {
-            arrived -= 1;
-            return;
-          }
+          // One that was waiting for a user when the load stopped, or an iteration failed, never starts, and is not
+          // dropped: like an arrival due after the stop, the generator did not drop it.
+          if (halt.signal.aborted) return;
           await timed(options, origin, item, taken, dueAt);
         } catch (error) {
           // Before its user is released: one waiting for it must see the failure.
@@ -267,7 +255,6 @@ export async function runOpen<T, R>(options: OpenModelOptions<T, R>): Promise<Op
     options.signal?.removeEventListener("abort", stop);
   }
   if (failure) throw failure.error;
-  return { arrived, dropped };
 }
 
 /** How long a schedule lasts: every driver's share of it lasts as long as the whole. */

@@ -31,7 +31,7 @@ describe("the memory of an open model", () => {
     let picked = 0;
     let early = 0;
     let late = 0;
-    const summary = await runOpen({
+    await runOpen({
       clock,
       stages: [{ durationMs: 200_000, from: 1000, to: 1000 }],
       maxVus: 4,
@@ -44,7 +44,7 @@ describe("the memory of an open model", () => {
       iterate: () => undefined,
       onIteration: () => undefined,
     });
-    expect(summary.arrived).toBeGreaterThanOrEqual(199_000);
+    expect(picked).toBeGreaterThanOrEqual(199_000);
     expect(late - early).toBeLessThan(8 * 1024 * 1024);
   });
 });
