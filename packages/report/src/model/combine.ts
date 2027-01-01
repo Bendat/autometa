@@ -4,6 +4,7 @@
  */
 import { createHash } from "node:crypto";
 
+import { LOAD_SUMMARY_MEDIA_TYPE } from "@autometa/messages";
 import {
   emptyCounts,
   type Attachment,
@@ -89,6 +90,23 @@ function checkEnvironment(shards: readonly Shard[]): void {
     const [named, unnamed] = one === undefined ? [other, first] : [first, other];
     throw new CombineError(
       `the environment is "${named.run.meta.environment}" in "${named.label}" and "${unnamed.label}" records none`
+    );
+  }
+}
+
+/**
+ * Refuses two streams that each hold a load's summary: a report shows one load, and combining two would show the first
+ * one's verdict for both. A load's own processes write one stream.
+ */
+function checkLoads(shards: readonly Shard[]): void {
+  const loads = shards.filter(({ run }) =>
+    run.runAttachments.some((id) => run.attachments[id]?.mediaType === LOAD_SUMMARY_MEDIA_TYPE)
+  );
+  const [one, two] = loads;
+  if (one && two) {
+    throw new CombineError(
+      `a load summary is in "${one.label}" and another in "${two.label}": a report shows one load, so build a report ` +
+        "from each load's stream on its own"
     );
   }
 }
@@ -399,6 +417,7 @@ export function combineRuns(input: readonly Shard[]): Run {
   );
   checkOrigin(shards);
   checkEnvironment(shards);
+  checkLoads(shards);
   checkFeatures(shards);
   checkScenarios(shards);
   const keys = rekey(shards);

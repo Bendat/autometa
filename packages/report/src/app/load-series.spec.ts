@@ -105,6 +105,20 @@ describe("a load over time", () => {
     expect(view(bounded).latency.bounds.at(-1)).toMatchObject({ fromMs: 20_000, toMs: 50_000 });
   });
 
+  it("leaves out a period the load never reached, and its bounds, where a stopped load ends before it", () => {
+    const record = cafeOverTime();
+    // The load's 60 windows end at 60 s; "Late" was to start at 70 s.
+    const late = { ...must(record.periods?.[0]), name: "Late", fromMs: 70_000, toMs: 90_000 };
+    const reached = cafeOverTime({
+      periods: [...(record.periods ?? []), late],
+      thresholds: record.thresholds.map((each) => (each.target === "scenario" ? { ...each, period: "Late" } : each)),
+    });
+    const { periods, latency } = must(seriesOf(reached));
+    expect(periods.map((period) => period.name)).toEqual(["Café alone", "Under the feed"]);
+    expect(latency.bounds.map((bound) => bound.label)).toEqual(["searchMenu < 500ms", "searchMenu p99 < 800ms"]);
+    expect(latency.bounds.every((bound) => bound.fromMs < bound.toMs)).toBe(true);
+  });
+
   it("draws the scenarios' p95 only when no threshold bounds a time, the four slowest of many", () => {
     const record = cafeOverTime();
     const ungated = view(cafeOverTime({ thresholds: [must(record.thresholds[0])], series: ungatedSeries((point) => ({ ...point.p95, thresholds: [null] }), [null]) }));
@@ -120,6 +134,64 @@ describe("a load over time", () => {
     );
     expect(many.latency.lines.map((line) => line.name)).toEqual(["Dish 0", "Dish 1", "Dish 2", "Dish 3"]);
     expect(many.latency.note).toBe("The 4 slowest of 6 scenarios. A threshold on a target gives it a line of its own.");
+  });
+
+  describe("two features' scenarios of one full name", () => {
+    const record = cafeOverTime();
+    const [order, menu] = record.scenarios;
+    const twins = [
+      { ...must(order), scenario: "Café › Order a coffee", uri: "features/counter.feature" },
+      { ...must(menu), scenario: "Café › Order a coffee", uri: "features/terrace.feature" },
+    ];
+
+    it("are told apart by their feature files, with nothing gated", () => {
+      const ungated = view(cafeOverTime({ thresholds: [], scenarios: twins, series: ungatedSeries((point) => ({ ...point.p95, thresholds: [] })) }));
+      expect(ungated.latency.lines.map((line) => line.name)).toEqual([
+        "Café › Order a coffee (features/counter.feature)",
+        "Café › Order a coffee (features/terrace.feature)",
+      ]);
+    });
+
+    it("are told apart by their feature files when each is bounded, line and bound alike", () => {
+      const bound = (uri: string) =>
+        ({ target: "scenario", name: "Café › Order a coffee", uri, metric: "p95", bound: "< 80ms", comparison: "<", figure: 80, measured: 95, passed: false }) as const;
+      const gated = view(
+        cafeOverTime({
+          scenarios: twins,
+          thresholds: [bound("features/counter.feature"), bound("features/terrace.feature")],
+          series: ungatedSeries((point) => point.p95, [0, 1]),
+        })
+      );
+      expect(gated.latency.lines.map((line) => line.name)).toEqual([
+        "Café › Order a coffee (features/counter.feature)",
+        "Café › Order a coffee (features/terrace.feature)",
+      ]);
+      expect(gated.latency.bounds.map((each) => each.label)).toEqual([
+        "Café › Order a coffee (features/counter.feature) < 80ms",
+        "Café › Order a coffee (features/terrace.feature) < 80ms",
+      ]);
+    });
+
+    it("keep their full names where two rules of one feature share an own name", () => {
+      const rules = [
+        { ...must(order), scenario: "Café › Rule A › Search", uri: "features/cafe.feature" },
+        { ...must(menu), scenario: "Café › Rule B › Search", uri: "features/cafe.feature" },
+      ];
+      const ungated = view(cafeOverTime({ thresholds: [], scenarios: rules, series: ungatedSeries((point) => ({ ...point.p95, thresholds: [] })) }));
+      expect(ungated.latency.lines.map((line) => line.name)).toEqual(["Café › Rule A › Search", "Café › Rule B › Search"]);
+      const bare = rules.map(({ uri: _, ...rest }) => rest);
+      const unnamed = view(cafeOverTime({ thresholds: [], scenarios: bare, series: ungatedSeries((point) => ({ ...point.p95, thresholds: [] })) }));
+      expect(unnamed.latency.lines.map((line) => line.name)).toEqual(["Café › Rule A › Search", "Café › Rule B › Search"]);
+    });
+
+    it("keep their own names where those differ, and their full names where only the feature's do", () => {
+      const apart = [
+        { ...must(order), scenario: "Counter › Order a coffee", uri: "features/counter.feature" },
+        { ...must(menu), scenario: "Terrace › Order a coffee", uri: "features/terrace.feature" },
+      ];
+      const ungated = view(cafeOverTime({ thresholds: [], scenarios: apart, series: ungatedSeries((point) => ({ ...point.p95, thresholds: [] })) }));
+      expect(ungated.latency.lines.map((line) => line.name)).toEqual(["Counter › Order a coffee", "Terrace › Order a coffee"]);
+    });
   });
 
   it("says why there is no p95 line for a load of many scenarios with nothing gated", () => {

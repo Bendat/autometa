@@ -4,6 +4,7 @@ import {
   LOAD_SUMMARY_MEDIA_TYPE as MESSAGES_LOAD_SUMMARY,
   type LoadSummaryPeriod,
   type LoadSummaryRecord,
+  type LoadSummarySeries,
   type LoadThresholdOutcome,
 } from "@autometa/messages";
 
@@ -43,11 +44,14 @@ import {
   stoppedTheLoad,
   stepFlagList,
   stepFlags,
+  stepName,
   stepsOf,
   tailVsTypicalOf,
   worstFirst,
+  worstPlaceOf,
   type Flag,
 } from "./load-summary.js";
+import { cafeOverTime } from "../__tests__/load-series.js";
 import { chipText, chipsForRow } from "./language.js";
 import { LOAD_SUMMARY_MEDIA_TYPE } from "./media-types.js";
 
@@ -744,5 +748,92 @@ describe("iterations abandoned after the grace (D-228)", () => {
     expect(verdictOf(cafeLoad({ abandoned: 3 }))).toMatchObject({ label: "Failed", abandoned: line(3) });
     expect(verdictOf(cafeLoad({ stopped: true, abandoned: 0 }))).not.toHaveProperty("abandoned");
     expect(verdictOf(cafeLoad({ stopped: true }))).not.toHaveProperty("abandoned");
+  });
+});
+
+describe("the lead's evidence, worst first and all of it", () => {
+  const record = cafeLoad();
+  const poll = must(record.steps.find((step) => step.index === 1));
+
+  it("lists a step used in many places by its bound's figure, worst first, not in record order", () => {
+    // Seven places, each slower than the one before: the slowest is last in the record.
+    const places = Array.from({ length: 7 }, (_, at) => ({
+      ...poll,
+      scenario: `Place ${at}`,
+      latency: histogramOf(spread(100, 100 * (at + 1), 100 * (at + 1) + 50)),
+    }));
+    const outcome = { target: "step", name: poll.definition, metric: "p95", bound: "< 1s", comparison: "<", figure: 1000, measured: 750, passed: false } as const;
+    const [group] = leadOf(cafeLoad({ steps: places, thresholds: [outcome] }), outcome).groups;
+    expect(group?.items.map((item) => item.path)).toEqual(["Place 6", "Place 5", "Place 4", "Place 3", "Place 2"]);
+    // An errors bound's places by their errors.
+    const erring = places.map((place, at) => ({ ...place, errors: at === 0 ? 9 : at }));
+    const errors = { ...outcome, metric: "errors", bound: "< 1", figure: 1, measured: 30 } as const;
+    const [byErrors] = leadOf(cafeLoad({ steps: erring, thresholds: [errors] }), errors).groups;
+    expect(byErrors?.items.map((item) => item.path)).toEqual(["Place 0", "Place 6", "Place 5", "Place 4", "Place 3"]);
+  });
+
+  it("ranks an errorRate bound's places by their error rate, as the bound judges it, not their error count", () => {
+    // Busy: 10 errors in 1,000 runs (1%). Quiet: 5 in 10 (50%).
+    const busy = { ...poll, scenario: "Busy", latency: histogramOf(spread(1000, 100, 200)), errors: 10 };
+    const quiet = { ...poll, scenario: "Quiet", latency: histogramOf(spread(10, 100, 200)), errors: 5 };
+    const outcome = { target: "step", name: poll.definition, metric: "errorRate", bound: "< 1%", comparison: "<", figure: 0.01, measured: 0.0149, passed: false } as const;
+    const record = cafeLoad({ steps: [busy, quiet], thresholds: [outcome] });
+    const [group] = leadOf(record, outcome).groups;
+    expect(group?.items.map((item) => [item.path, item.figure])).toEqual([
+      ["Quiet", "50%"],
+      ["Busy", "1.0%"],
+    ]);
+    expect(worstPlaceOf(record, outcome)?.step.scenario).toBe("Quiet");
+    // Two places at one rate tie, though their counts differ: 10 in 1,000 and 1 in 100.
+    const alike = { ...quiet, latency: histogramOf(spread(100, 100, 200)), errors: 1 };
+    expect(worstPlaceOf(cafeLoad({ steps: [busy, alike], thresholds: [outcome] }), outcome)).toBeUndefined();
+  });
+
+  it("says how many of an operation's calls came from outside any step, as hooks make them", () => {
+    const order = must(record.steps.find((step) => step.index === 0 && step.scenario === "Order a coffee"));
+    const outcome = { target: "operation", name: "createOrder", metric: "p95", bound: "< 300ms", comparison: "<", figure: 300, measured: 340, passed: false } as const;
+    // 100 calls from the one step, and 30 more the record counts for the operation.
+    const withHooks = cafeLoad({
+      thresholds: [outcome],
+      operations: record.operations.map((each) => (each.key === "createOrder" ? { ...each, latency: histogramOf(spread(130, 200, 360)) } : each)),
+    });
+    expect(leadOf(withHooks, outcome).note).toContain(`Over 130 calls: 100 from one step, ${stepName(order)} in Order a coffee, and 30 outside any step.`);
+    expect(leadOf(cafeLoad({ thresholds: [outcome] }), outcome).note).toContain(`Over 100 calls, all from one step: ${stepName(order)} in Order a coffee.`);
+  });
+
+  describe("of a failed dropped bound", () => {
+    const dropped = { target: "run", metric: "dropped", bound: "= 0", comparison: "=", figure: 0, measured: 2, passed: false } as const;
+
+    it("is the drops, group by group: how many, when, and the worst second", () => {
+      const overTime = cafeOverTime({ thresholds: [dropped], errors: { "Read the menu: the menu was gone": 3 } });
+      const [group, ...others] = leadOf(overTime, dropped).groups;
+      expect(others).toEqual([]);
+      expect(group?.title).toBe("Dropped arrivals, by group");
+      // The feed dropped 2 in the window at 0:31, and the search group none.
+      expect(group?.items).toEqual([{ text: "feed", figure: "2", sub: "dropped · at 0:31" }]);
+    });
+
+    it("spans the seconds the drops fell in, and names the worst", () => {
+      const series = cafeOverTime().series as LoadSummarySeries;
+      const more: LoadSummarySeries = {
+        ...series,
+        points: series.points.map((point, at) =>
+          at === 40 || at === 45 ? { ...point, groups: [point.groups[0] as number[], [200, 190, 0, at === 40 ? 7 : 1, 8]] } : point
+        ),
+      };
+      const [group] = leadOf(cafeOverTime({ thresholds: [dropped], series: more }), dropped).groups;
+      expect(group?.items).toEqual([{ text: "feed", figure: "10", sub: "dropped · 0:31–0:46, most at 0:40 (7)" }]);
+    });
+
+    it("is of its period only, for a period's bound", () => {
+      const series = cafeOverTime().series as LoadSummarySeries;
+      const early: LoadSummarySeries = {
+        ...series,
+        points: series.points.map((point, at) => (at === 5 ? { ...point, groups: [[100, 95, 0, 5, 20], point.groups[1] as number[]] } : point)),
+      };
+      const inAlone = { ...dropped, period: "Café alone" } as const;
+      const [group] = leadOf(cafeOverTime({ thresholds: [inAlone], series: early }), inAlone).groups;
+      expect(group?.items).toEqual([{ text: "search", figure: "5", sub: "dropped · at 0:05" }]);
+    });
   });
 });

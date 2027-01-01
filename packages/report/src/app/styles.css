@@ -33,6 +33,10 @@
   --spark-held: #2a8fa1;
   --spark-no-verdict: #8a73cf;
   --data: #4b6584;
+  /* The lines of a load over time: hues clear of the status colours; the fourth is ink. */
+  --series-1: #257de0;
+  --series-2: #b83280;
+  --series-3: #4a3aa7;
   --add: #e3f3e8;
   --del: #fbe7e8;
   --shadow: 0 1px 2px rgba(20, 28, 45, 0.04), 0 2px 8px rgba(20, 28, 45, 0.05);
@@ -77,6 +81,9 @@
   --spark-held: #43a0b0;
   --spark-no-verdict: #9f8ddb;
   --data: #8fa9c8;
+  --series-1: #338ced;
+  --series-2: #d55cb0;
+  --series-3: #6f5cd0;
   --add: #1b2f23;
   --del: #3a2226;
   --shadow: none;
@@ -587,14 +594,14 @@ kbd {
   gap: 6px;
   animation: reveal 0.16s ease-out;
 }
-.chips {
+.toggles {
   position: relative;
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
   align-items: center;
 }
-.chip {
+.toggle {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -608,18 +615,18 @@ kbd {
   height: 26px;
   transition: background 0.12s;
 }
-.chip:hover {
+.toggle:hover {
   background: var(--hover);
 }
-.chip[aria-pressed="true"] {
+.toggle[aria-pressed="true"] {
   background: var(--sel);
   font-weight: 600;
 }
-.chip .n {
+.toggle .n {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-/* the filter pickers: a chip that opens a searchable list across the filter bar */
+/* the filter pickers: a toggle that opens a searchable list across the filter bar */
 .picker-trigger {
   background: var(--surface);
   border: 1px solid var(--line);
@@ -1168,16 +1175,26 @@ kbd {
   gap: 8px;
   font-weight: 500;
 }
+/* Two lines, then an ellipsis (DL27, Q-216); the whole summary is its title, and shows on focus and when open. */
 .disc-sum {
   margin-left: auto;
   color: var(--muted);
   font-size: 13px;
-  display: inline-flex;
-  gap: 12px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  text-align: right;
   min-width: 0;
+}
+.disc-sum > * + * {
+  margin-left: 12px;
+}
+.disc-btn:focus-visible .disc-sum,
+.disc.open > .disc-btn .disc-sum,
+.disc.open > .disc-h > .disc-btn .disc-sum {
+  -webkit-line-clamp: unset;
 }
 .disc-h {
   margin: 0;
@@ -3344,5 +3361,886 @@ code.plain {
     justify-content: center;
     margin: 0 -8px;
     padding: 0 8px;
+  }
+}
+
+/* the Load panel */
+.ld .sheet {
+  width: 100%;
+}
+.ld p,
+.ld-body p {
+  margin: 0;
+}
+.ld-verdict {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+.ld-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+}
+.ld-headline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+}
+.ld-headline h2 {
+  font-size: 20px;
+}
+.ld-lead {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.ld h2.ld-eyebrow,
+.ld h3.ld-eyebrow {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin: 0 0 4px;
+}
+.ld-figure strong {
+  font-size: 36px;
+  line-height: 1.2;
+}
+.ld-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+.ld-chev {
+  display: inline-flex;
+  color: var(--muted);
+}
+.ld-chev.open {
+  transform: rotate(90deg);
+}
+.ld-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ld-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  padding: 8px 10px;
+  text-align: left;
+}
+button.ld-row:hover {
+  background: var(--hover);
+}
+.ld-other,
+.ld-scenario {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.ld-end {
+  margin-left: auto;
+}
+.ld-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  gap: 20px 32px;
+}
+.ld-ev {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 12px;
+}
+.ld-ev .ld-main {
+  flex-basis: 140px;
+}
+.ld-ev-fig {
+  margin-left: auto;
+  text-align: right;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.ld-track {
+  position: relative;
+  display: block;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--track);
+}
+.ld-track.slim {
+  height: 4px;
+}
+.ld-track i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--data) 45%, var(--surface));
+}
+.ld-track i.outside {
+  background: var(--data);
+}
+.ld-track i.pass {
+  /* A held figure is information: data blue, never green (DL16, DL17). */
+  background: var(--data);
+}
+.ld-track i.fail {
+  background: var(--failed);
+}
+.ld-track b {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  background: var(--fg);
+}
+.ld-track.stop i.failing {
+  right: auto;
+  background: var(--failed);
+}
+.ld-times {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+.ld-axis {
+  display: block;
+  position: relative;
+  height: 18px;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.ld-axis span {
+  position: absolute;
+  white-space: nowrap;
+}
+.ld .disc-btn {
+  padding-left: 0;
+}
+.ld .disc-body {
+  padding: 8px 0 0;
+}
+.ld .ld-sec {
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+/* The Periods card opens on its rows, not on a disclosure's button, so it takes the room that button would. */
+.ld .ld-periods {
+  padding-top: 18px;
+  padding-bottom: 12px;
+}
+.ld-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+.ld table.t th[scope="row"] {
+  color: var(--fg);
+  font-weight: 400;
+  font-size: 13px;
+}
+.ld table.t caption {
+  text-align: left;
+  padding-bottom: 4px;
+}
+.ld-tools,
+.ld-codes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.ld-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  padding: 8px 10px 4px 34px;
+  border-bottom: 1px solid var(--grid);
+}
+.ld-head p {
+  flex-basis: 100%;
+  text-align: right;
+}
+.ld-scenarios > li {
+  border-bottom: 1px solid var(--grid);
+}
+.ld-name {
+  display: flex;
+  flex: 1 1 200px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  font-weight: 500;
+}
+.ld-hint {
+  flex-basis: 100%;
+  font-weight: 400;
+}
+.ld-cols {
+  display: flex;
+  gap: 14px;
+  margin-left: auto;
+}
+.ld-cols span {
+  width: 80px;
+  text-align: right;
+}
+/* A chip (D-218 DL11): `Kind · measure figure`, one line, never wraps, tabular figures; its tone reinforces the kind word. */
+.chip {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 18px;
+  padding: 0 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  background: var(--track);
+  color: var(--fg);
+}
+.chip.fail {
+  background: var(--failed-soft);
+  color: var(--failed);
+}
+.chip.warn {
+  background: var(--pending-soft);
+  color: var(--pending);
+}
+.chip.more {
+  background: transparent;
+  border: 1px solid var(--muted);
+  color: var(--muted);
+}
+.step.broke .chip.fail {
+  background: var(--surface);
+}
+.ld-flag {
+  font-size: 12px;
+  font-weight: 400;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--pending-soft);
+  color: var(--pending);
+}
+.ld-flag.fail {
+  background: var(--failed-soft);
+  color: var(--failed);
+}
+.ld-flag.info {
+  background: var(--track);
+  color: var(--fg);
+}
+.step.broke .ld-flag.fail {
+  background: var(--surface);
+}
+.ld-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 6px 0 20px 24px;
+}
+.ld-body .steps-h {
+  margin: 0 0 4px;
+}
+.ld-body .under {
+  align-items: stretch;
+}
+/* A step drawn in the Load tab: in a scenario's steps, or in an example, which Errors holds too. */
+.ld-body .att > summary,
+.ld-example .att > summary {
+  flex-wrap: wrap;
+}
+.ld-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.ld-stats dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.ld-lag {
+  font-size: 12px;
+}
+.ld-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  margin-bottom: 12px;
+}
+.ld-wall,
+.ld-read {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.ld-hist {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  max-width: 680px;
+  margin: 0;
+}
+.ld-read {
+  min-height: 20px;
+}
+.ld-plot {
+  position: relative;
+  height: 144px;
+}
+.ld-bars {
+  position: absolute;
+  inset: 46px 0 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 1px;
+  border-bottom: 1px solid var(--muted);
+}
+.ld-bars span {
+  flex: 1 1 0;
+  border-radius: 1px 1px 0 0;
+  background: color-mix(in srgb, var(--data) 45%, var(--surface));
+}
+.ld-bars span.slow,
+.ld-legend i.slow {
+  background: var(--data);
+}
+.ld-bars span.over,
+.ld-legend i.over {
+  background: var(--spark-failed);
+}
+.ld-mark {
+  position: absolute;
+  bottom: 0;
+  width: 0;
+  border-left: 1px solid var(--fg);
+  pointer-events: none;
+}
+.ld-mark span {
+  position: absolute;
+  top: -2px;
+  left: 0;
+  padding: 0 3px;
+  font-size: 11px;
+  line-height: 14px;
+  white-space: nowrap;
+}
+.ld-mark.leftwards span {
+  left: auto;
+  right: 0;
+}
+.ld-mark.bound {
+  border-left: 1px dashed var(--fg);
+  color: var(--muted);
+}
+.ld-mark.bound.failed {
+  border-left-color: var(--failed);
+  color: var(--failed);
+}
+.ld-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.ld-legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--data) 45%, var(--surface));
+}
+/* What slow iterations spend their time on (D-216): two bars on one scale, a part a segment. Every part is named with its
+   time beside the bar; segments are parted by a gap, and outside requests is hatched, so colour is never the only cue. */
+.ld-parts {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  max-width: 680px;
+  margin: 4px 0 0;
+}
+.ld-parts-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ld-parts-head {
+  margin: 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.ld-nowrap {
+  white-space: nowrap;
+}
+.ld-parts-track {
+  display: block;
+  height: 14px;
+}
+.ld-parts-track > span {
+  display: flex;
+  gap: 2px;
+  height: 100%;
+  min-width: 4px;
+}
+.ld-parts-track .ld-part {
+  height: 100%;
+  min-width: 2px;
+  border-radius: 2px;
+}
+.ld-parts-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.ld-parts-legend .ld-part {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  vertical-align: -1px;
+}
+.ld-part.part-0 {
+  background: var(--data);
+}
+.ld-part.part-1 {
+  background: var(--held);
+}
+.ld-part.part-2 {
+  background: var(--no-verdict);
+}
+.ld-part.part-3 {
+  background: var(--accent);
+}
+.ld-part.other {
+  background: var(--skipped);
+}
+.ld-part.outside {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--muted) 0 2px,
+    color-mix(in srgb, var(--muted) 35%, var(--surface)) 2px 5px
+  );
+}
+.load-line {
+  margin: 0;
+}
+@media (max-width: 760px) {
+  .ld-body {
+    padding-left: 0;
+  }
+  .ld-body .step .dur,
+  .ld-example .step .dur {
+    grid-column: 2;
+  }
+  .ld-body .step .def,
+  .ld-example .step .def {
+    display: none;
+  }
+}
+
+/* ---- the design language (D-218): verdict card, gate line, rows ------------------------------------ */
+.verdict-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.vc-head {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+.vc-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+.vc-headline {
+  margin: 0;
+  font-size: 15px;
+}
+.vc-word {
+  font-size: 20px;
+  margin-right: 6px;
+}
+.vc-context p {
+  margin: 0;
+}
+.gate-line {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.gate-head {
+  margin: 0;
+}
+.lg-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.lg-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+}
+.row-more {
+  flex-basis: 100%;
+  padding-left: 32px;
+}
+.row-callers {
+  list-style: none;
+  margin: 0 0 6px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.row-body {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  gap: 10px;
+  align-items: flex-start;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  padding: 6px 8px;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+}
+button.row-body:hover {
+  background: var(--hover);
+}
+.lg-row.selected .row-body {
+  background: var(--hover);
+  box-shadow: inset 3px 0 0 var(--failed);
+}
+.row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.row-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+/* Names wrap to two lines, then clamp; the whole name is the title, and opening the row shows it (DL6, DL27). */
+.row-name {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.row-figures {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.row-action {
+  padding: 6px 0;
+  white-space: nowrap;
+}
+.lg-more,
+.gate-fold {
+  align-self: flex-start;
+  padding: 2px 8px;
+  text-align: left;
+}
+.lg-chev {
+  display: inline-block;
+  margin-right: 4px;
+  transition: transform 0.15s;
+}
+.lg-chev.open {
+  transform: rotate(90deg);
+}
+.gate-flags {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+@media (max-width: 760px) {
+  .lg-row {
+    flex-wrap: wrap;
+  }
+  .row-body {
+    flex-wrap: wrap;
+  }
+  .row-figures {
+    align-items: flex-start;
+    flex-direction: row;
+    gap: 8px;
+    flex-basis: 100%;
+    padding-left: 24px;
+  }
+  /* The action takes its own line, so the name keeps the row's width. */
+  .row-action {
+    flex-basis: 100%;
+    text-align: left;
+    padding: 0 0 4px 32px;
+  }
+}
+
+/* A scenario row's name: two lines, then clamped; the whole name is its title (D-218 L5, DL27). */
+.ld-clamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.ld-p95 {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.ld-p95 .note {
+  white-space: nowrap;
+}
+/* A step's operations and distribution: the shared disclosure, set in a little (D-218 L6). */
+.ld-step-disc .seg {
+  margin: 4px 0 8px;
+}
+.ld-ops .ld-op .disc-btn code {
+  font-size: 12px;
+}
+
+/* ---- a load over time (D-220) ------------------------------------------------------------------- */
+.ld-time {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  min-width: 0;
+}
+.ld-time-box {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+.ld-time svg {
+  display: block;
+  max-width: 100%;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.ld-time svg text {
+  fill: var(--fg);
+}
+.ld-time svg text.ld-faint,
+.ld-time svg text.ld-period-label,
+.ld-time svg text.ld-start-name,
+.ld-time svg text.ld-bound-name {
+  fill: var(--muted);
+}
+.ld-time svg text.ld-bound-name.failed {
+  fill: var(--failed);
+}
+.ld-time svg text.ld-panel-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+.ld-time svg text.ld-bound-name,
+.ld-time svg text.ld-faint {
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 3px;
+}
+.ld-s1 {
+  --line-colour: var(--series-1);
+}
+.ld-s2 {
+  --line-colour: var(--series-2);
+}
+.ld-s3 {
+  --line-colour: var(--series-3);
+}
+.ld-s4 {
+  --line-colour: var(--fg);
+}
+.ld-line,
+.ld-planned,
+.ld-key,
+.ld-leader {
+  fill: none;
+  stroke: var(--line-colour);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.ld-planned {
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+}
+.ld-leader {
+  stroke-width: 1;
+  stroke-dasharray: 1 4;
+}
+/* Past the fourth line the colours come round again, dotted. */
+.ld-cycled .ld-line,
+.ld-cycled .ld-key {
+  stroke-dasharray: 1 4;
+}
+.ld-dot {
+  fill: var(--line-colour);
+}
+.ld-grid {
+  stroke: var(--grid);
+}
+.ld-base {
+  stroke: var(--muted);
+}
+.ld-period {
+  fill: color-mix(in srgb, var(--fg) 5%, transparent);
+}
+.ld-start {
+  stroke: var(--muted);
+}
+/* A held bound is neutral; only a failed one is red (DL17). */
+.ld-bound {
+  stroke: var(--muted);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+}
+.ld-bound.failed {
+  stroke: var(--spark-failed);
+}
+.ld-tick {
+  fill: var(--spark-pending);
+}
+.ld-cursor {
+  stroke: var(--fg);
+  stroke-width: 1;
+  opacity: 0.5;
+}
+.ld-windows {
+  position: absolute;
+  display: flex;
+}
+.ld-windows span {
+  flex: 1 1 0;
+  min-width: 0;
+}
+/* A window can be a pixel wide: its ring stands off it, thin, so it frames the window and does not fill it. */
+.ld-windows span:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ---- a load's examples (performance-mode PF22) ------------------------------------------------------ */
+/* An opened example is a scenario view, so it takes the row's whole width. */
+.ld-examples .row-more {
+  padding-left: 0;
+}
+.ld-example {
+  min-width: 0;
+  padding: 4px 8px 8px;
+  border-left: 2px solid var(--track);
+}
+.ld-exwrap {
+  contain: inline-size;
+}
+/* On a phone too, an example's latency and Open stay on its first line, beside why it was kept. */
+@media (max-width: 760px) {
+  .ld-examples .row-body {
+    flex-basis: 0;
+    flex-wrap: nowrap;
+  }
+  .ld-examples .row-figures {
+    flex-basis: auto;
+    flex-direction: column;
+    align-items: flex-end;
+    padding-left: 0;
+  }
+  .ld-examples .row-action {
+    flex-basis: auto;
+    padding: 6px 0;
+    text-align: right;
+  }
+}
+/* The unit a stacked row's count needs, with no column heading over it. */
+.ld-unit {
+  display: none;
+}
+@media (max-width: 760px) {
+  .ld-example {
+    padding: 4px 0 4px 6px;
+  }
+  .ld-example .att .body {
+    margin-left: 0;
+    padding: 8px;
+  }
+  /* A media type's one long word breaks rather than running off the card. */
+  .ld-example .att > summary {
+    overflow-wrap: anywhere;
+  }
+  /* The media type is a hover hint: wrapped to its own line, it only leaves a gap. */
+  .ld-example .att > summary .mt {
+    display: none;
+  }
+  /* An exchange's name over its value: beside it, the value has a few letters' width. */
+  .ld-example table.kvt th,
+  .ld-example table.kvt td {
+    display: block;
+    width: auto;
+    padding: 2px 0;
+  }
+  .ld table.ld-errex,
+  .ld table.ld-errex tbody,
+  .ld table.ld-errex tr,
+  .ld table.ld-errex th,
+  .ld table.ld-errex td {
+    display: block;
+  }
+  .ld table.ld-errex thead {
+    display: none;
+  }
+  .ld table.ld-errex th,
+  .ld table.ld-errex td {
+    padding: 4px 0;
+    overflow-wrap: anywhere;
+  }
+  .ld-unit {
+    display: inline;
+  }
+  .ld table.ld-errex .ld-exwrap {
+    overflow-wrap: normal;
   }
 }

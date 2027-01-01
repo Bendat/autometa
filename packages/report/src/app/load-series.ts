@@ -66,10 +66,28 @@ function countOf({ groupFields }: LoadSummarySeries, point: LoadSeriesPoint, gro
 /** The last part of a scenario's full name: its own, without the feature's and the rule's. */
 const ownName = (scenario: string): string => scenario.split(" › ").at(-1) ?? scenario;
 
-/** Each name's short form, or the whole where two would read the same. */
-function shortened(names: readonly string[]): string[] {
-  const short = names.map(ownName);
-  return short.map((name, at) => (short.indexOf(name) === short.lastIndexOf(name) ? name : (names[at] as string)));
+/** A scenario as the record names it: its full name and its feature's file, which together are one scenario. */
+interface Named {
+  readonly scenario: string;
+  readonly uri?: string | undefined;
+}
+
+/**
+ * Each scenario's label, one apiece: its own name, or its full name where another's own name is the same, and then its
+ * feature's file where another's full name is the same too (two features' scenarios of one name).
+ */
+function labelsOf(named: readonly Named[]): string[] {
+  // A scenario may be named more than once (two bounds on it): only another scenario makes a label ambiguous.
+  const same = (a: Named | undefined, b: Named | undefined): boolean => a?.scenario === b?.scenario && a?.uri === b?.uri;
+  const unique = (labels: readonly string[], at: number): boolean =>
+    labels.every((label, other) => label !== labels[at] || same(named[other], named[at]));
+  const own = named.map(({ scenario }) => ownName(scenario));
+  const full = named.map(({ scenario }) => scenario);
+  return named.map(({ scenario, uri }, at) => {
+    if (unique(own, at)) return own[at] as string;
+    if (unique(full, at) || uri === undefined) return scenario;
+    return `${scenario} (${uri})`;
+  });
 }
 
 const rateText = (rate: number): string => `${rate >= 10 ? Math.round(rate) : Number(rate.toFixed(1))}/s`;
@@ -110,7 +128,7 @@ const timed = (record: LoadSummaryRecord): { threshold: Threshold; at: number }[
     .map((threshold, at) => ({ threshold, at }))
     .filter(({ threshold }) => metricKind(threshold.metric) === "time");
 
-const targetKey = ({ target, name, uri }: Threshold): string => JSON.stringify([target, name, uri]);
+const targetKey = ({ target, name, uri }: Pick<Threshold, "target" | "name" | "uri">): string => JSON.stringify([target, name, uri]);
 
 /** The p95 panel: a line a gated target; with none gated, the scenarios, the slowest of many. */
 function latencyOf(record: LoadSummaryRecord, series: LoadSummarySeries, endMs: number): SeriesView["latency"] {
@@ -118,26 +136,37 @@ function latencyOf(record: LoadSummaryRecord, series: LoadSummarySeries, endMs: 
   const bounded = timed(record);
   const targets = [...new Map([...bounded].reverse().map((each) => [targetKey(each.threshold), each])).values()].reverse();
   if (targets.length > 0) {
-    // Only a scenario's name has a feature's and a rule's before its own.
-    const scenarios = targets.flatMap(({ threshold }) => (threshold.target === "scenario" ? [threshold.name ?? ""] : []));
-    const own = new Map(shortened(scenarios).map((name, at) => [scenarios[at], name]));
-    const nameOf = ({ target, name = "" }: Threshold): string =>
-      target === "run" ? "whole load" : target === "scenario" ? (own.get(name) as string) : name;
+    // A scenario is its name and its feature's file: each bounded one gets a label of its own.
+    const scenarios = targets.flatMap(({ threshold }) =>
+      threshold.target === "scenario" ? [{ scenario: threshold.name ?? "", uri: threshold.uri }] : []
+    );
+    const keyOf = ({ scenario, uri }: Named): string => targetKey({ target: "scenario", name: scenario, uri });
+    const labels = new Map(labelsOf(scenarios).map((label, at) => [keyOf(scenarios[at] as Named), label]));
+    const nameOf = (threshold: Threshold): string =>
+      threshold.target === "run"
+        ? "whole load"
+        : threshold.target === "scenario"
+        ? (labels.get(targetKey(threshold)) as string)
+        : (threshold.name ?? "");
     return {
       lines: targets.map(({ threshold, at }) => ({
         name: nameOf(threshold),
         values: points.map(thresholdP95(series, at)),
       })),
-      bounds: bounded.map(({ threshold }) => {
+      bounds: bounded.flatMap(({ threshold }) => {
         const period = record.periods?.find((each) => each.name === threshold.period);
+        // A period the load ended before it reached has no windows to draw its bound over.
+        if (period && period.fromMs >= endMs) return [];
         const metric = threshold.metric === "p95" ? "" : `${threshold.metric} `;
-        return {
-          label: `${nameOf(threshold)} ${metric}${threshold.bound}`,
-          value: threshold.figure,
-          fromMs: period?.fromMs ?? 0,
-          toMs: period ? Math.min(period.toMs, endMs) : endMs,
-          failed: !threshold.passed,
-        };
+        return [
+          {
+            label: `${nameOf(threshold)} ${metric}${threshold.bound}`,
+            value: threshold.figure,
+            fromMs: period?.fromMs ?? 0,
+            toMs: period ? Math.min(period.toMs, endMs) : endMs,
+            failed: !threshold.passed,
+          },
+        ];
       }),
     };
   }
@@ -149,7 +178,7 @@ function latencyOf(record: LoadSummaryRecord, series: LoadSummarySeries, endMs: 
     .sort((a, b) => b.p95 - a.p95 || a.at - b.at)
     .slice(0, SCENARIO_LINES)
     .sort((a, b) => a.at - b.at);
-  const names = shortened(slowest.map(({ scenario }) => scenario.scenario));
+  const names = labelsOf(slowest.map(({ scenario }) => scenario));
   const total = record.scenarios.length;
   return {
     lines: slowest.map(({ at }, index) => ({
@@ -228,7 +257,10 @@ export function seriesOf(record: LoadSummaryRecord): SeriesView | undefined {
     open: record.groups.length > 1 || (record.periods?.length ?? 0) > 0,
     rate: { lines: rates },
     latency,
-    periods: (record.periods ?? []).map(({ name, fromMs, toMs }) => ({ name, fromMs, toMs: Math.min(toMs, endMs) })),
+    // Cut at the load's end; one it ended before reaching is not drawn (a stopped load's, say).
+    periods: (record.periods ?? [])
+      .filter(({ fromMs }) => fromMs < endMs)
+      .map(({ name, fromMs, toMs }) => ({ name, fromMs, toMs: Math.min(toMs, endMs) })),
     starts: groupNamesOf(record).length > 0 ? record.groups.map(({ name, startAtMs }) => ({ name, atMs: startAtMs })) : [],
     flags,
     readings,

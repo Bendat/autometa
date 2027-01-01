@@ -1019,9 +1019,81 @@ const errorEvidence = (record: LoadSummaryRecord, scenario?: string): Lead["grou
   return items.length > 0 ? [{ title: "Errors, by count", items }] : [];
 };
 
+/**
+ * A failed dropped bound's evidence: each group's dropped arrivals, from the load's series, most first, with when they
+ * fell and the worst second; a period's bound, of that period's seconds. None from a record without a series.
+ */
+const dropEvidence = (record: LoadSummaryRecord, outcome: LoadThresholdOutcome): Lead["groups"] => {
+  const series = record.series;
+  if (!series) return [];
+  const period = record.periods?.find((each) => each.name === outcome.period);
+  const field = series.groupFields.indexOf("dropped");
+  const points = series.points.filter((point) => period === undefined || (point.t >= period.fromMs && point.t < period.toMs));
+  const byGroup = record.groups.flatMap((group, index) => {
+    const drops = points
+      .map((point) => ({ t: point.t, dropped: point.groups[index]?.[field] ?? 0 }))
+      .filter((each) => each.dropped > 0);
+    const [first] = drops;
+    const last = drops.at(-1);
+    if (!first || !last) return [];
+    const total = drops.reduce((sum, each) => sum + each.dropped, 0);
+    const worst = drops.reduce((most, each) => (each.dropped > most.dropped ? each : most), first);
+    const when =
+      drops.length === 1
+        ? `at ${moment(first.t)}`
+        : `${moment(first.t)}–${moment(last.t + series.windowMs)}, most at ${moment(worst.t)} (${count(worst.dropped)})`;
+    return [{ total, item: { text: group.name, figure: count(total), sub: `dropped · ${when}` } as Evidence }];
+  });
+  const items = byGroup.sort((a, b) => b.total - a.total).map((each) => each.item);
+  return items.length > 0 ? [{ title: "Dropped arrivals, by group", items }] : [];
+};
+
+/** The steps a step threshold's definition ran, in record order: its places. */
+const placesOf = (record: LoadSummaryRecord, outcome: LoadThresholdOutcome): Step[] =>
+  record.steps.filter((step) => step.definition !== undefined && step.definition === outcome.name);
+
+/**
+ * What a step bound measures of one place, as the bound judges it: the time its metric reads, its error rate (errors
+ * over its runs), or its errors. `undefined` for a time or a rate with nothing run.
+ */
+const placeFigureOf = (record: LoadSummaryRecord, metric: string, step: Step): number | undefined => {
+  if (metricKind(metric) === "time") return statOf(step.latency, record.histogram, metric);
+  if (metric === "errorRate") return step.latency.count > 0 ? step.errors / step.latency.count : undefined;
+  return step.errors;
+};
+
+/** A place's figure for ranking: nothing measured ranks last. */
+const boundFigureOf = (record: LoadSummaryRecord, outcome: LoadThresholdOutcome, step: Step): number =>
+  placeFigureOf(record, outcome.metric, step) ?? 0;
+
+/** A step bound's places worst first by what the bound measures, so the one it failed on leads. */
+const placesWorstFirst = (record: LoadSummaryRecord, outcome: LoadThresholdOutcome, steps: readonly Step[]): Step[] =>
+  [...steps].sort((a, b) => boundFigureOf(record, outcome, b) - boundFigureOf(record, outcome, a));
+
+/** The place a failed step bound is worst in, as the lead ranks it, and how many places there are. */
+export interface WorstPlace {
+  readonly step: Step;
+  readonly of: number;
+}
+
+/**
+ * The place a failed step bound is worst in (D-216): the one its lead ranks first, whose slow iterations explain the
+ * failure. `undefined` when two places tie for worst, rather than guess, and when the threshold is not a step's.
+ */
+export function worstPlaceOf(record: LoadSummaryRecord, outcome: LoadThresholdOutcome): WorstPlace | undefined {
+  if (outcome.target !== "step") return undefined;
+  const places = placesOf(record, outcome);
+  const [worst, next] = placesWorstFirst(record, outcome, places);
+  if (!worst) return undefined;
+  if (next && boundFigureOf(record, outcome, next) === boundFigureOf(record, outcome, worst)) return undefined;
+  return { step: worst, of: places.length };
+}
+
 function stepLead(record: LoadSummaryRecord, outcome: LoadThresholdOutcome, steps: readonly Step[]) {
   const [step] = steps;
   if (!step || steps.length > 1) {
+    // Its places worst first by what the bound measures, so the one it failed on is among those shown.
+    const worst = placesWorstFirst(record, outcome, steps);
     return {
       name: outcome.name as string,
       context: `Step in ${plural(steps.length, "place")} · ${MEASURES.step}`,
@@ -1029,12 +1101,20 @@ function stepLead(record: LoadSummaryRecord, outcome: LoadThresholdOutcome, step
       groups: [
         {
           title: `Steps this definition ran, ${outcome.metric} of the step`,
-          items: steps.slice(0, 5).map((each): Evidence => {
-            const value = statOf(each.latency, record.histogram, outcome.metric);
+          items: worst.slice(0, 5).map((each): Evidence => {
+            const value = placeFigureOf(record, outcome.metric, each);
+            const kind = metricKind(outcome.metric);
             return {
               path: each.scenario,
               text: stepName(each),
-              figure: metricKind(outcome.metric) === "time" && value !== undefined ? fmtMs(value) : plural(each.errors, "error"),
+              figure:
+                value === undefined
+                  ? "not measured"
+                  : kind === "time"
+                  ? fmtMs(value)
+                  : kind === "percentage"
+                  ? formatFigure(outcome.metric, value)
+                  : plural(each.errors, "error"),
               sub: MEASURES.step,
               place: stepPlace(each),
             };
@@ -1172,6 +1252,15 @@ function scenarioLead(record: LoadSummaryRecord, outcome: LoadThresholdOutcome) 
   };
 }
 
+/** Where an operation's calls came from: its steps, and outside any step. */
+function fromWhere(callers: readonly Step[], inSteps: number, outside: number): string {
+  const [only] = callers;
+  const one = callers.length === 1 && only ? `${stepName(only)} in ${only.scenario}` : undefined;
+  if (outside === 0) return one ? `, all from one step: ${one}` : ` from ${plural(callers.length, "step")}`;
+  if (callers.length === 0) return ", all outside any step";
+  return `: ${count(inSteps)} from ${one ? `one step, ${one}` : plural(callers.length, "step")}, and ${count(outside)} outside any step`;
+}
+
 function operationLead(record: LoadSummaryRecord, outcome: LoadThresholdOutcome) {
   const name = outcome.name as string;
   const operation = record.operations.find((each) => each.key === name);
@@ -1182,11 +1271,11 @@ function operationLead(record: LoadSummaryRecord, outcome: LoadThresholdOutcome)
     .sort((a, b) => (timed ? value(b) - value(a) : b.errors - a.errors));
   const max = Math.max(0, ...callers.map(value)) * 1.06;
   const calls = operation?.latency.count ?? 0;
-  const [only] = callers;
-  const from =
-    callers.length === 1 && only
-      ? `, all from one step: ${stepName(only)} in ${only.scenario}`
-      : ` from ${plural(callers.length, "step")}`;
+  // A bounded operation's calls are never folded into a step's other requests: what its steps do not account for was
+  // called outside any step, by hooks.
+  const inSteps = callers.reduce((sum, step) => sum + (step.operations.find((call) => call.key === name)?.count ?? 0), 0);
+  const outside = Math.max(0, calls - inSteps);
+  const from = fromWhere(callers, inSteps, outside);
   const outcomes = Object.entries(operation?.outcomes ?? {})
     .map(([code, total]) => `${code} × ${count(total)}`)
     .join(" · ");
@@ -1233,11 +1322,7 @@ export function leadOf(record: LoadSummaryRecord, outcome: LoadThresholdOutcome)
   const { measured, figure } = outcome;
   const body =
     outcome.target === "step"
-      ? stepLead(
-          record,
-          outcome,
-          record.steps.filter((step) => step.definition !== undefined && step.definition === outcome.name)
-        )
+      ? stepLead(record, outcome, placesOf(record, outcome))
       : outcome.target === "scenario"
       ? scenarioLead(record, outcome)
       : outcome.target === "operation"
@@ -1246,7 +1331,12 @@ export function leadOf(record: LoadSummaryRecord, outcome: LoadThresholdOutcome)
           name: "Whole run",
           context: `Run · ${MEASURES.run}`,
           note: "",
-          groups: metricKind(outcome.metric) === "percentage" || metricKind(outcome.metric) === "count" ? errorEvidence(record) : [],
+          groups:
+            outcome.metric === "dropped"
+              ? dropEvidence(record, outcome)
+              : metricKind(outcome.metric) === "percentage" || metricKind(outcome.metric) === "count"
+              ? errorEvidence(record)
+              : [],
         };
   const over = overText(outcome);
   // A period's figure is its own; the record breaks time down for the whole run only.
