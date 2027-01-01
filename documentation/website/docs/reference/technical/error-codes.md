@@ -4363,7 +4363,7 @@ api.registerPanel({
 
 **Status:** emitted. **Severity:** error (a `ReportError`, a `DiagnosticError`). **Exit code:** 2 for the `autometa-report` command.
 
-**Meaning.** `autometa-report` was given [several Messages files](./report.md#one-report-from-several-shards) that are not the shards of one run: one scenario is in two of them, a feature file differs between two, they name different repositories, revisions, implementations or [environments](./report.md#shards-and-environments) (one that records an environment and one that records none differ too), or a file is named twice. Nothing is written, and a history is not changed.
+**Meaning.** `autometa-report` was given [several Messages files](./report.md#one-report-from-several-shards) that are not the shards of one run: one scenario is in two of them, a feature file differs between two, they name different repositories, revisions, implementations or [environments](./report.md#shards-and-environments) (one that records an environment and one that records none differ too), a file is named twice, or two of them each hold a [load's summary](./messages.md#autometa-media-types): a report shows one load, and would show the first one's verdict for both. Nothing is written, and a history is not changed.
 
 **Emitted by.** `@autometa/report` (`packages/report/src/build.ts`).
 
@@ -4373,6 +4373,7 @@ api.registerPanel({
 AM3413: These Messages files cannot be one report: the scenario "Pay for an order" (features/pay.feature:4) is in both "shard-1.ndjson" and "shard-2.ndjson".
 AM3413: These Messages files cannot be one report: the environment is "domain" in "domain.ndjson" and "component" in "component.ndjson".
 AM3413: These Messages files cannot be one report: the environment is "ci" in "shard-2.ndjson" and "shard-1.ndjson" records none.
+AM3413: These Messages files cannot be one report: a load summary is in "monday.ndjson" and another in "tuesday.ndjson": a report shows one load, so build a report from each load's stream on its own.
 ```
 
 **Triggered by.**
@@ -4380,9 +4381,10 @@ AM3413: These Messages files cannot be one report: the environment is "ci" in "s
 ```bash
 autometa-report reports/shard-1.ndjson reports/whole-run.ndjson   # the second holds the first's scenarios too
 autometa-report reports/domain.ndjson reports/component.ndjson    # runs of two environments
+autometa-report reports/monday.ndjson reports/tuesday.ndjson       # two loads, each with its summary
 ```
 
-**Fix.** Name one file for each shard of one run. If a shard was run again, keep only its newer file, and clear the folder of files an earlier run left. Build a report of its own for each environment. Run every shard with the same environment and the same version of Autometa.
+**Fix.** Name one file for each shard of one run. If a shard was run again, keep only its newer file, and clear the folder of files an earlier run left. Build a report of its own for each environment, and for each load. Run every shard with the same environment and the same version of Autometa.
 
 ### `AM3414` {#am3414}
 

@@ -365,6 +365,54 @@ thresholds: {
 
 From a minute in, the bound is checked once a second on the figures so far, the same figures the verdict at the end uses. The load stops only when the bound has failed on every check for 15 seconds, so one slow second (a pause, a p99 over a handful of calls) does not stop it, and a check it passes starts the count again. When it stops, no new iteration starts, the figures so far are printed with a line that names the bound and how long it had been failing, and the command exits with `8`. Every metric is checked this way, `dropped` included: a load that has started dropping arrivals stops once its `dropped` bound has failed for its hold, rather than at the end. `stopOnFail: true` takes a 30 second delay and a 10 second hold. A scenario or step that the load does not have is refused before the load starts ([AM3606](../../reference/technical/error-codes.md#am3606)). The metrics and their units are in the [configuration reference](../../reference/technical/configuration.md#perf).
 
+## When a load ends with iterations still running
+
+A load ends when it is stopped (Ctrl-C, a [`stopOnFail`](#set-thresholds) bound, a worker that ends early, the duration
+limit), when something fails it, or when its schedule is over. It starts no more iterations then, and waits for those
+still running for at most its grace, `perf.grace`: 30 seconds unless the environment says otherwise.
+
+```ts title="autometa.config.ts"
+environments: {
+  load: {
+    perf: {
+      targets: ["http://127.0.0.1:4000"],
+      model: { kind: "closed", vus: 10, duration: "5m" },
+      grace: "10s",
+    },
+  },
+},
+```
+
+- **An iteration still running when the grace runs out is abandoned.** The figures are of the iterations that ended,
+  and the summary says how many were left, as the report does under its verdict. The record counts them in
+  `abandoned`, and keeps the grace in `graceMs`:
+
+  ```text
+  2 iterations were still running when the 10 s grace ran out, and were abandoned.
+  ```
+
+- **The tear-down has the grace too.** One still running when it runs out is a teardown failure, named by the fixture
+  or hook it was still in when that is known, and the load goes on to its summary:
+
+  ```text
+  Teardown timed out after the 10 s grace · fixture "session" · 1 worker · the figures are complete
+    the tear-down was still running fixture "session" when the 10 s grace ran out
+  ```
+
+- **A failed load says why first.** The error that failed it is printed as any error is, with its exit code, and the
+  iterations its grace abandoned on the line after it.
+
+With [workers](./scale-a-load-test.md#carry-more-users-with-workers), each worker has the grace, and a second more to
+report. One still waiting then, on its iterations or its tear-down, is ended. Its iterations are counted as its last
+report saw them, so the count is at least that many, and the record lists the worker in `endedWorkers`:
+
+```text
+At least 3 iterations were still running when the 10 s grace ran out, and were abandoned.
+Worker 2 was ended after the 10 s grace; its teardown did not finish.
+```
+
+A short grace ends a stopped load sooner, and abandons more. `grace: 0` abandons whatever is running at once.
+
 ## Exit codes
 
 | Code | When |
@@ -373,7 +421,7 @@ From a minute in, the bound is checked once a second on the figures so far, the 
 | 1 | A scenario failed its untimed run, or a feature could not be loaded: the load did not start. Or the load did not run its course, and no threshold failed: a worker ended early, or the duration limit stopped it. Or the load ran and something [failed to tear down](#sign-in-once-per-virtual-user) after it. |
 | 2 | The command could not run as asked: no `perf` in the environment ([AM3603](../../reference/technical/error-codes.md#am3603)), nothing tagged ([AM3605](../../reference/technical/error-codes.md#am3605)), a limit ([AM3602](../../reference/technical/error-codes.md#am3602)), a threshold on something the load has not ([AM3606](../../reference/technical/error-codes.md#am3606)), a scenario no group or two groups select ([AM3610](../../reference/technical/error-codes.md#am3610)), periods the load cannot keep ([AM3611](../../reference/technical/error-codes.md#am3611)), or a request outside the targets ([AM3601](../../reference/technical/error-codes.md#am3601)). |
 | 8 | A threshold failed. |
-| 130 | Stopped with Ctrl-C. The figures so far are printed. |
+| 130 | Stopped with Ctrl-C. The figures so far are printed, once the [grace](#when-a-load-ends-with-iterations-still-running) is over. |
 
 The whole command is in the [CLI reference](../../reference/technical/cli.md#autometa-perf).
 

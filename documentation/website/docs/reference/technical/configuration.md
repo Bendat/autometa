@@ -589,6 +589,7 @@ export default defineConfig({
 | `perf.groups.<name>.startAt` | When the group starts, from the start of the load. A [duration](#durations-under-perf). Default `0`. |
 | `perf.groups.<name>.warmUp` | How long the group runs its model unmeasured, from its start. Default: `perf.warmUp`. |
 | `perf.warmUp` | How long the load runs unmeasured after the smoke iterations; with `groups`, each group's `warmUp` when it sets none. Default `0`. |
+| `perf.grace` | How long a load waits for the iterations still running when it is stopped, fails or reaches the end of its schedule, and then for its tear-down; see [When a load ends with iterations still running](../../how-to/running/run-a-load-test.md#when-a-load-ends-with-iterations-still-running). A [duration](#durations-under-perf); `0` waits for none. Default `"30s"`. |
 | `perf.workers` | How many processes carry the load, each with its share of the model; see [Carry more users with workers](../../how-to/running/scale-a-load-test.md#carry-more-users-with-workers). A whole number, no more than the load's virtual users. `--workers` overrides it. Default `1`. |
 | `perf.transport` | What a client created without a transport sends with during the load: `"undici"`, the [undici transport](../api/http-client.md#transports), about half the CPU a request, or `"fetch"`, as functional runs send. A client given its own transport keeps it, and the load's header names the transport. Default `"undici"`. |
 | `perf.assertionRecords` | Which iterations record their assertions, so that an [example](./report.md#read-an-example-iteration) can list what each step asserted: `"smoke"`, the untimed iteration of each scenario alone, or `"all"`, every iteration, for debugging. Recording costs CPU an iteration, latencies include it, and the load's header, the summary and the report's Run details say so. `--record-assertions` sets `"all"` for one run. Default `"smoke"`. |
@@ -617,7 +618,7 @@ export default defineConfig({
 
 ### Durations under `perf`
 
-Every duration under `perf` is written the same way: `warmUp`, a model's `duration` and `pacing`, a stage's `duration`,
+Every duration under `perf` is written the same way: `warmUp`, `grace`, a model's `duration` and `pacing`, a stage's `duration`,
 a group's `startAt` and `warmUp`, `limits.duration`, a period's `from` and `to`, `stopOnFail`'s `delay` and `hold`, the
 figure of a time bound, and `--duration` on the command line.
 
@@ -630,7 +631,7 @@ figure of a time bound, and `--duration` on the command line.
 A string needs its unit (`"500"` is refused; write `500` or `"500ms"`), except in a time bound, which is always a
 string: `"< 300"` is 300 ms. `ms` does not combine with other units. A number for a length (`duration`, `pacing`,
 `warmUp`) is above 0, and so are `stopOnFail`'s `delay` and `hold`; a moment on the load's clock (`startAt`, `from`,
-`to`) may be 0. Anything else is refused with [AM1007](./error-codes.md#am1007).
+`to`) may be 0, and so may `grace`. Anything else is refused with [AM1007](./error-codes.md#am1007).
 
 The metrics are `p50`, `p90`, `p95`, `p99`, `p99.9`, `max` and `mean` (latency), and `errorRate` and `errors`; a
 scenario and the run have `rate` too (iterations a second), and the run has `dropped` (arrivals no virtual user was free
