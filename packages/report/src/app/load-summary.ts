@@ -1052,9 +1052,19 @@ const dropEvidence = (record: LoadSummaryRecord, outcome: LoadThresholdOutcome):
 const placesOf = (record: LoadSummaryRecord, outcome: LoadThresholdOutcome): Step[] =>
   record.steps.filter((step) => step.definition !== undefined && step.definition === outcome.name);
 
-/** What a step bound measures of one place: the time its metric reads, or its errors. */
+/**
+ * What a step bound measures of one place, as the bound judges it: the time its metric reads, its error rate (errors
+ * over its runs), or its errors. `undefined` for a time or a rate with nothing run.
+ */
+const placeFigureOf = (record: LoadSummaryRecord, metric: string, step: Step): number | undefined => {
+  if (metricKind(metric) === "time") return statOf(step.latency, record.histogram, metric);
+  if (metric === "errorRate") return step.latency.count > 0 ? step.errors / step.latency.count : undefined;
+  return step.errors;
+};
+
+/** A place's figure for ranking: nothing measured ranks last. */
 const boundFigureOf = (record: LoadSummaryRecord, outcome: LoadThresholdOutcome, step: Step): number =>
-  metricKind(outcome.metric) === "time" ? statOf(step.latency, record.histogram, outcome.metric) ?? 0 : step.errors;
+  placeFigureOf(record, outcome.metric, step) ?? 0;
 
 /** A step bound's places worst first by what the bound measures, so the one it failed on leads. */
 const placesWorstFirst = (record: LoadSummaryRecord, outcome: LoadThresholdOutcome, steps: readonly Step[]): Step[] =>
@@ -1092,11 +1102,19 @@ function stepLead(record: LoadSummaryRecord, outcome: LoadThresholdOutcome, step
         {
           title: `Steps this definition ran, ${outcome.metric} of the step`,
           items: worst.slice(0, 5).map((each): Evidence => {
-            const value = statOf(each.latency, record.histogram, outcome.metric);
+            const value = placeFigureOf(record, outcome.metric, each);
+            const kind = metricKind(outcome.metric);
             return {
               path: each.scenario,
               text: stepName(each),
-              figure: metricKind(outcome.metric) === "time" && value !== undefined ? fmtMs(value) : plural(each.errors, "error"),
+              figure:
+                value === undefined
+                  ? "not measured"
+                  : kind === "time"
+                  ? fmtMs(value)
+                  : kind === "percentage"
+                  ? formatFigure(outcome.metric, value)
+                  : plural(each.errors, "error"),
               sub: MEASURES.step,
               place: stepPlace(each),
             };

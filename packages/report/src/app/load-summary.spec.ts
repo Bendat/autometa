@@ -48,6 +48,7 @@ import {
   stepsOf,
   tailVsTypicalOf,
   worstFirst,
+  worstPlaceOf,
   type Flag,
 } from "./load-summary.js";
 import { cafeOverTime } from "../__tests__/load-series.js";
@@ -769,6 +770,23 @@ describe("the lead's evidence, worst first and all of it", () => {
     const errors = { ...outcome, metric: "errors", bound: "< 1", figure: 1, measured: 30 } as const;
     const [byErrors] = leadOf(cafeLoad({ steps: erring, thresholds: [errors] }), errors).groups;
     expect(byErrors?.items.map((item) => item.path)).toEqual(["Place 0", "Place 6", "Place 5", "Place 4", "Place 3"]);
+  });
+
+  it("ranks an errorRate bound's places by their error rate, as the bound judges it, not their error count", () => {
+    // Busy: 10 errors in 1,000 runs (1%). Quiet: 5 in 10 (50%).
+    const busy = { ...poll, scenario: "Busy", latency: histogramOf(spread(1000, 100, 200)), errors: 10 };
+    const quiet = { ...poll, scenario: "Quiet", latency: histogramOf(spread(10, 100, 200)), errors: 5 };
+    const outcome = { target: "step", name: poll.definition, metric: "errorRate", bound: "< 1%", comparison: "<", figure: 0.01, measured: 0.0149, passed: false } as const;
+    const record = cafeLoad({ steps: [busy, quiet], thresholds: [outcome] });
+    const [group] = leadOf(record, outcome).groups;
+    expect(group?.items.map((item) => [item.path, item.figure])).toEqual([
+      ["Quiet", "50%"],
+      ["Busy", "1.0%"],
+    ]);
+    expect(worstPlaceOf(record, outcome)?.step.scenario).toBe("Quiet");
+    // Two places at one rate tie, though their counts differ: 10 in 1,000 and 1 in 100.
+    const alike = { ...quiet, latency: histogramOf(spread(100, 100, 200)), errors: 1 };
+    expect(worstPlaceOf(cafeLoad({ steps: [busy, alike], thresholds: [outcome] }), outcome)).toBeUndefined();
   });
 
   it("says how many of an operation's calls came from outside any step, as hooks make them", () => {
