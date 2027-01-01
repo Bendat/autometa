@@ -278,7 +278,7 @@ export function scenarioFlagList(record: LoadSummaryRecord, scenario: string): F
   if (entry && entry.errors > 0) {
     flags.push(
       flagOf({
-        tone: errorsGated(record, "scenario", entry.scenario, entry.uri) ? "fail" : "warn",
+        tone: ungatedErrorsOf(record, entry) === 0 ? "fail" : "warn",
         kind: "Errors",
         figure: count(entry.errors),
         detail: `${plural(entry.errors, "iteration")} failed`,
@@ -360,16 +360,28 @@ export function formatFigure(metric: string, value: number): string {
 /** The metrics that gate errors: with one of them failed on a target, its errors are a failure, not a flag (DL18). */
 const ERROR_METRICS = new Set(["errors", "errorRate"]);
 
-/** Whether a failed errors or errorRate threshold targets this scenario or step (D-218 L1): then its errors are red. */
-export const errorsGated = (
-  record: LoadSummaryRecord,
-  target: "scenario" | "step",
-  name: string | undefined,
-  uri?: string
-): boolean =>
-  record.thresholds.some(
-    (outcome) => !outcome.passed && ERROR_METRICS.has(outcome.metric) && outcome.target === target && namesIt(outcome, name, uri)
-  );
+/** Where an error was: the period it was due in (none outside them, or when that is not known), its scenario, its step. */
+export interface ErrorPlace {
+  readonly period?: string | undefined;
+  readonly scenario: Pick<ScenarioEntry, "scenario" | "uri">;
+  readonly definition?: string | undefined;
+}
+
+/**
+ * Whether a failed errors or errorRate bound gates an error there (D-218 L1): one of the whole load or of the error's
+ * period (D-220), and of the run, the error's scenario, or the step it failed in. The one rule the report reads, for one
+ * error and for every count of them.
+ */
+export const errorsGatedAt = (record: LoadSummaryRecord, at: ErrorPlace): boolean =>
+  record.thresholds.some((outcome) => gatesAt(outcome, at));
+
+const gatesAt = (outcome: LoadThresholdOutcome, at: ErrorPlace): boolean =>
+  !outcome.passed &&
+  ERROR_METRICS.has(outcome.metric) &&
+  (outcome.period === undefined || outcome.period === at.period) &&
+  (outcome.target === "run" ||
+    (outcome.target === "scenario" && namesIt(outcome, at.scenario.scenario, at.scenario.uri)) ||
+    (outcome.target === "step" && at.definition !== undefined && namesIt(outcome, at.definition)));
 
 /** A threshold's figure against its bound: `p95 1.55 s against < 1s`. */
 export const againstBound = (outcome: LoadThresholdOutcome): string =>
@@ -387,10 +399,11 @@ export function stepFlagList(record: LoadSummaryRecord, step: Step): Flag[] {
     )
   );
   const flags: Flag[] = failed.map(failedChip);
+  const stepEntry = scenarioEntryOf(record, scenarioIdOf(step));
   if (step.errors > 0) {
     flags.push(
       flagOf({
-        tone: errorsGated(record, "step", step.definition) ? "fail" : "warn",
+        tone: stepEntry === undefined || ungatedErrorsOf(record, stepEntry, step) > 0 ? "warn" : "fail",
         kind: "Errors",
         figure: count(step.errors),
         detail: `${plural(step.errors, "iteration")} failed in this step`,
@@ -786,54 +799,49 @@ export function runFlags(record: LoadSummaryRecord): Flag[] {
 }
 
 /**
- * The load's errors that no failed errors bound gates. A bound gates the errors inside its scope: those of the whole
- * load, or of its period (D-220), and of the run, its scenario, or the step they failed in. Periods do not overlap, and
- * an iteration fails in one step, so the scopes split the errors, except where a period's figures pool a step across
- * scenarios: there, only the errors the record shows a bound gates are gated, and none is hidden by being counted twice.
+ * Of a scenario's errors, or of one of its steps', those no failed errors bound gates, by `errorsGatedAt`'s rule. The
+ * whole load's figures say each step's errors; a period's say each scenario's, and each step definition's pooled across
+ * the scenarios that use it. Periods do not overlap, and an iteration fails in one step, so the scopes split the errors,
+ * except where the record cannot say whose a period's pooled errors are: there only the errors it shows are gated count,
+ * and none is counted twice, so a failure is never hidden.
  */
-const ungatedErrors = (record: LoadSummaryRecord): number => {
-  const failed = record.thresholds.filter((outcome) => !outcome.passed && ERROR_METRICS.has(outcome.metric));
-  const whole = failed.filter((outcome) => outcome.period === undefined);
-  if (whole.some((outcome) => outcome.target === "run")) return 0;
-  const gatesScenario = (bounds: readonly LoadThresholdOutcome[]) => (entry: LoadSummaryRecord["scenarios"][number]) =>
-    bounds.some((outcome) => outcome.target === "scenario" && namesIt(outcome, entry.scenario, entry.uri));
-  const gatesStep = (bounds: readonly LoadThresholdOutcome[]) => (definition: string | undefined) =>
-    definition !== undefined && bounds.some((outcome) => outcome.target === "step" && namesIt(outcome, definition));
-  // Each scenario's errors the whole load's bounds leave, and those its gated steps account for.
-  const scenarios = record.scenarios.map((entry) => {
-    const id = scenarioIdOf(entry);
-    if (gatesScenario(whole)(entry)) return { entry, id, gatedWhole: true, inGatedSteps: entry.errors, left: 0 };
-    const inGatedSteps = stepsOf(record, id)
-      .filter((step) => gatesStep(whole)(step.definition))
-      .reduce((sum, step) => sum + step.errors, 0);
-    return { entry, id, gatedWhole: false, inGatedSteps, left: Math.max(0, entry.errors - inGatedSteps) };
-  });
-  let ungated = scenarios.reduce((sum, each) => sum + each.left, 0);
+export const ungatedErrorsOf = (record: LoadSummaryRecord, entry: ScenarioEntry, step?: Step): number => {
+  const id = scenarioIdOf(entry);
+  const rows = stepsOf(record, id);
+  const mine = step === undefined ? rows : rows.filter((each) => each.index === step.index);
+  const errors = step === undefined ? entry.errors : step.errors;
+  // Over the whole load: all of them, when a bound gates them as the scenario's; else those of the steps one gates.
+  if (errorsGatedAt(record, { scenario: entry })) return 0;
+  const wholeAt = (definition: string | undefined) => errorsGatedAt(record, { scenario: entry, definition });
+  const inGatedSteps = mine.filter((each) => wholeAt(each.definition)).reduce((sum, each) => sum + each.errors, 0);
+  let left = Math.max(0, errors - inGatedSteps);
+  // What of the scenario's errors is outside these: its other steps', and its gated steps'.
+  const outside = entry.errors - errors + inGatedSteps;
   for (const period of record.periods ?? []) {
-    const own = failed.filter((outcome) => outcome.period === period.name);
-    if (own.length === 0) continue;
-    const errorsIn = (id: string): number => period.scenarios.find((each) => each.id === id)?.errors ?? 0;
-    const allOfIt = own.some((outcome) => outcome.target === "run");
-    // The period's errors of the scenarios it gates whole, less those the whole load's step bounds may already gate.
-    for (const each of scenarios) {
-      if (each.left === 0 || !(allOfIt || gatesScenario(own)(each.entry))) continue;
-      const taken = Math.min(each.left, Math.max(0, errorsIn(each.id) - each.inGatedSteps));
-      each.left -= taken;
-      ungated -= taken;
+    if (left === 0) break;
+    const at = (definition?: string): ErrorPlace => ({ period: period.name, scenario: entry, definition });
+    if (errorsGatedAt(record, at())) {
+      // The scenario's errors while it was due, less any that may be outside these.
+      const inPeriod = period.scenarios.find((each) => each.id === id)?.errors ?? 0;
+      left -= Math.min(left, Math.max(0, inPeriod - outside));
+      continue;
     }
-    if (allOfIt) continue;
-    // Its gated steps' errors, pooled across scenarios, less any that may be of a scenario gated whole here or over the
-    // load. A step the whole load's bounds gate already is left out.
-    const inSteps = period.steps
-      .filter((step) => gatesStep(own)(step.definition) && !gatesStep(whole)(step.definition))
-      .reduce((sum, step) => sum + step.errors, 0);
-    const ofGatedScenarios = scenarios
-      .filter((each) => each.gatedWhole || gatesScenario(own)(each.entry))
-      .reduce((sum, each) => sum + errorsIn(each.id), 0);
-    ungated -= Math.max(0, inSteps - ofGatedScenarios);
+    // A step's errors in the period, pooled across scenarios, less any that may be of another scenario's steps.
+    for (const definition of new Set(mine.filter((each) => !wholeAt(each.definition)).map((each) => each.definition))) {
+      if (definition === undefined || !errorsGatedAt(record, at(definition))) continue;
+      const pooled = period.steps.find((each) => each.definition === definition)?.errors ?? 0;
+      const elsewhere = record.steps
+        .filter((each) => each.definition === definition && !mine.includes(each))
+        .reduce((sum, each) => sum + each.errors, 0);
+      left -= Math.min(left, Math.max(0, pooled - elsewhere));
+    }
   }
-  return Math.max(0, ungated);
+  return left;
 };
+
+/** The load's errors no failed errors bound gates: its scenarios', each counted as its row is. */
+const ungatedErrors = (record: LoadSummaryRecord): number =>
+  record.scenarios.reduce((sum, entry) => sum + ungatedErrorsOf(record, entry), 0);
 
 /** The gate line: the failed thresholds worst first, the held ones, and the run's flags (D-218 L3, DL19 to DL21). */
 export function gateOf(record: LoadSummaryRecord): Gate {

@@ -23,6 +23,7 @@ import {
   chartOf,
   chartScaleOf,
   errorGroupsOf,
+  errorsGatedAt,
   iterationBreakdown,
   leadOf,
   overText,
@@ -45,6 +46,7 @@ import {
   stepsOf,
   tailVsTypicalOf,
   worstFirst,
+  type Flag,
 } from "./load-summary.js";
 import { chipText, chipsForRow } from "./language.js";
 import { LOAD_SUMMARY_MEDIA_TYPE } from "./media-types.js";
@@ -412,12 +414,12 @@ describe("tones (D-218 L1)", () => {
       { target: "scenario", name: "Order a coffee", metric: "errors", bound: "< 1", comparison: "<", figure: 1, measured: 9, passed: false },
     ]);
     expect(errorsFlag(scenarioFlagList(gated, "Order a coffee"))?.tone).toBe("fail");
-    // A run-level errorRate gates the run, not this scenario's own errors.
+    // A run-level errorRate gates every error of the run, this scenario's with them, as the run's own flag counts them.
     const runLevel = erring([
       ...cafeLoad().thresholds,
       { target: "run", metric: "errorRate", bound: "< 1%", comparison: "<", figure: 0.01, measured: 0.045, passed: false },
     ]);
-    expect(errorsFlag(scenarioFlagList(runLevel, "Order a coffee"))?.tone).toBe("warn");
+    expect(errorsFlag(scenarioFlagList(runLevel, "Order a coffee"))?.tone).toBe("fail");
   });
 
   it("draws a held bound neutral and only a failed bound's tail red", () => {
@@ -546,6 +548,7 @@ describe("errors a threshold gates, and whose they are", () => {
     };
   };
   const errorsFlag = (record: LoadSummaryRecord) => runFlags(record).find((flag) => flag.text.startsWith("Errors"));
+  const errorsOf = (flags: readonly Flag[]) => flags.find((flag) => flag.kind === "Errors");
   const failedErrors = { metric: "errors", bound: "< 1", comparison: "<", figure: 1, measured: 9, passed: false } as const;
 
   it("flags the run's errors that no failed threshold gates", () => {
@@ -598,6 +601,41 @@ describe("errors a threshold gates, and whose they are", () => {
     it("the whole load's bound still gates every period's", () => {
       const whole = { target: "scenario", name: "Order a coffee", ...failedErrors } as const;
       expect(errorsFlag(inPeriods(whole))?.text).toBe("Errors · 2");
+    });
+
+    it("draws a row's errors red only when its bounds gate all of them, by the rule the run's flag counts by", () => {
+      const coffee = (record: LoadSummaryRecord) => errorsOf(scenarioFlagList(record, "Order a coffee"));
+      const ready = (record: LoadSummaryRecord) => errorsOf(stepFlagList(record, must(record.steps.find((step) => step.errors > 0))));
+      // Gated while busy, not while quiet: the row has ungated failures, as the run's flag says.
+      for (const bound of [
+        { target: "scenario", name: "Order a coffee", ...busy },
+        { target: "step", name: "the order is ready within {int} minutes", ...busy },
+        { target: "run", ...busy },
+      ] as const) {
+        const record = inPeriods(bound);
+        expect(coffee(record)?.tone).toBe("warn");
+        expect(ready(record)?.tone).toBe("warn");
+      }
+      // Gated over the whole load, the coffee's errors are all gated: at its step, or as its scenario's.
+      const whole = inPeriods({ target: "step", name: "the order is ready within {int} minutes", ...failedErrors });
+      expect(coffee(whole)?.tone).toBe("fail");
+      expect(ready(whole)?.tone).toBe("fail");
+      // Gated in both periods, they are all gated too.
+      const both = inPeriods({ target: "scenario", name: "Order a coffee", ...busy }, { target: "scenario", name: "Order a coffee", ...failedErrors, period: "quiet" });
+      expect(coffee(both)?.tone).toBe("fail");
+    });
+
+    it("says whether one error is gated, by when it was due, its scenario and the step it failed in", () => {
+      const record = inPeriods({ target: "scenario", name: "Order a coffee", ...busy });
+      const coffee = must(record.scenarios.find((entry) => entry.scenario === "Order a coffee"));
+      const menu = must(record.scenarios.find((entry) => entry.scenario === "Read the menu"));
+      expect(errorsGatedAt(record, { period: "busy", scenario: coffee })).toBe(true);
+      expect(errorsGatedAt(record, { period: "quiet", scenario: coffee })).toBe(false);
+      expect(errorsGatedAt(record, { scenario: coffee })).toBe(false);
+      expect(errorsGatedAt(record, { period: "busy", scenario: menu })).toBe(false);
+      const atStep = inPeriods({ target: "step", name: "the order is ready within {int} minutes", ...failedErrors });
+      expect(errorsGatedAt(atStep, { scenario: coffee, definition: "the order is ready within {int} minutes" })).toBe(true);
+      expect(errorsGatedAt(atStep, { scenario: coffee, definition: "I order an espresso" })).toBe(false);
     });
 
     it("counts an error two bounds gate once: the whole load's step bound and the busy period's run bound", () => {
