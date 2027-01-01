@@ -295,7 +295,7 @@ export default defineConfig({
     When I read the menu
 `);
     const phases: string[] = [];
-    const windows: { iterations: number; reads: number }[] = [];
+    const windows: { iterations: number; reads: number; arrived: number; dropped: number }[] = [];
     const started = performance.now();
     const outcome = await runLoad({
       load,
@@ -303,7 +303,13 @@ export default defineConfig({
       // Long enough that two one-a-second windows fall inside it with a second to spare.
       model: { kind: "closed", vus: 1, durationMs: 3300, pacingMs: 100 },
       onPhase: (phase) => void phases.push(phase),
-      onWindow: (window) => void windows.push({ iterations: window.iterations, reads: window.figures.scenarios[0]?.latency.count ?? 0 }),
+      onWindow: (window) =>
+        void windows.push({
+          iterations: window.iterations,
+          reads: window.figures.scenarios[0]?.latency.count ?? 0,
+          arrived: window.arrivals?.arrived ?? 0,
+          dropped: window.arrivals?.dropped ?? 0,
+        }),
     });
     if (outcome.kind !== "ran") throw new Error("the smoke gate ran");
     expect(phases).toEqual(["set-up", "load", "tear-down"]);
@@ -313,9 +319,13 @@ export default defineConfig({
     const sent = windows.reduce((sum, window) => sum + window.reads, 0);
     const ran = windows.reduce((sum, window) => sum + window.iterations, 0) + outcome.iterations;
     expect(sent + (outcome.figures.scenarios[0]?.latency.count ?? 0)).toBe(ran);
-    // Every one of the 33 slots due is accounted for: it ran, or a machine too slow for it dropped it.
-    expect(outcome.arrivals?.arrived).toBe(33);
-    expect(ran + (outcome.arrivals?.dropped ?? 0)).toBe(33);
+    // Every one of the 33 slots due is accounted for once: sent with a window, or in the outcome, which holds only those
+    // after the last window as its figures do. Each ran, or a machine too slow for it dropped it.
+    const arrived = windows.reduce((sum, window) => sum + window.arrived, 0) + (outcome.arrivals?.arrived ?? 0);
+    const dropped = windows.reduce((sum, window) => sum + window.dropped, 0) + (outcome.arrivals?.dropped ?? 0);
+    expect(arrived).toBe(33);
+    expect(ran + dropped).toBe(33);
+    expect(outcome.arrivals?.arrived).toBeLessThan(33);
   });
 
   it("runs an open load on its schedule", { timeout: 60_000 }, async () => {

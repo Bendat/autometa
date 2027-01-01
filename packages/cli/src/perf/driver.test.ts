@@ -1,6 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createPicker, runClosed, runOpen, type CompletedIteration, type DriverClock } from "./driver";
+import {
+  createPicker,
+  runClosed,
+  runOpen,
+  type ClosedModelOptions,
+  type CompletedIteration,
+  type DriverClock,
+  type OpenModelOptions,
+} from "./driver";
 
 /** Fake timers drive `setTimeout` and `performance.now`, so a load of seconds runs in no time and to the millisecond. */
 const clock: DriverClock = {
@@ -20,6 +28,32 @@ const clock: DriverClock = {
 };
 
 const sleepFor = (ms: number) => () => clock.sleep(ms);
+
+/** What arrived and what was dropped, counted from a driver's callbacks as a load counts them: each started, each dropped. */
+type Counts = { arrived: number; dropped: number };
+const counting = <O extends { iterate: (...args: never[]) => unknown; onDrop?: (due: number) => void }>(options: O) => {
+  const counts: Counts = { arrived: 0, dropped: 0 };
+  const iterate = ((...args: Parameters<O["iterate"]>) => {
+    counts.arrived += 1;
+    return options.iterate(...args);
+  }) as O["iterate"];
+  const onDrop = (due: number): void => {
+    counts.arrived += 1;
+    counts.dropped += 1;
+    options.onDrop?.(due);
+  };
+  return { counts, options: { ...options, iterate, onDrop } };
+};
+const countedOpen = async <T, R>(options: OpenModelOptions<T, R>): Promise<Counts> => {
+  const counted = counting(options);
+  await runOpen(counted.options);
+  return counted.counts;
+};
+const countedClosed = async <T, R>(options: ClosedModelOptions<T, R>): Promise<Counts> => {
+  const counted = counting(options);
+  await runClosed(counted.options);
+  return counted.counts;
+};
 
 describe("the load driver", () => {
   beforeEach(() => {
@@ -47,7 +81,7 @@ describe("the load driver", () => {
   it("waits for no paced slot that falls after the duration", async () => {
     // One iteration an hour for a second: the second slot is past the duration, so the user stops after the first.
     let ended = false;
-    const running = runClosed({
+    const running = countedClosed({
       clock,
       vus: 1,
       durationMs: 1000,
@@ -72,7 +106,7 @@ describe("the load driver", () => {
     const started: number[] = [];
     let cuts = 0;
     await settle(
-      runClosed({
+      countedClosed({
         clock: late,
         vus: 1,
         iterations: 5,
@@ -97,7 +131,7 @@ describe("the load driver", () => {
       let started = 0;
       setTimeout(() => controller.abort(), 250);
       const summary = await settle(
-        runOpen({
+        countedOpen({
           clock,
           stages,
           maxVus: 1,
@@ -120,7 +154,7 @@ describe("the load driver", () => {
     it("returns only once every iteration it started has ended", async () => {
       let ended = 0;
       const summary = await settle(
-        runOpen({
+        countedOpen({
           clock,
           stages,
           maxVus: 20,
@@ -140,7 +174,7 @@ describe("the load driver", () => {
       let rejectedAt: number | undefined;
       await expect(
         settle(
-          runOpen({
+          countedOpen({
             clock,
             stages,
             maxVus: 2,
@@ -169,7 +203,7 @@ describe("the load driver", () => {
       let started = 0;
       await expect(
         settle(
-          runOpen({
+          countedOpen({
             clock,
             stages,
             maxVus: 1,
@@ -193,7 +227,7 @@ describe("the load driver", () => {
       let ended = 0;
       await expect(
         settle(
-          runOpen({
+          countedOpen({
             clock,
             stages,
             maxVus: 2,
@@ -220,7 +254,7 @@ describe("the load driver", () => {
       // One arrival a second for a second: one arrival, at 0, that ends at once.
       let endedAt: number | undefined;
       const summary = await settle(
-        runOpen({
+        countedOpen({
           clock,
           stages: [{ durationMs: 1000, from: 1, to: 1 }],
           maxVus: 1,
@@ -239,7 +273,7 @@ describe("the load driver", () => {
     it("is the end of all its stages, for this driver's share of them as for the whole", async () => {
       let endedAt: number | undefined;
       await settle(
-        runOpen({
+        countedOpen({
           clock,
           stages: [
             { durationMs: 500, from: 2, to: 2 },
@@ -262,7 +296,7 @@ describe("the load driver", () => {
       setTimeout(() => controller.abort(), 250);
       let endedAt: number | undefined;
       await settle(
-        runOpen({
+        countedOpen({
           clock,
           stages: [{ durationMs: 1000, from: 1, to: 1 }],
           maxVus: 1,
@@ -283,7 +317,7 @@ describe("the load driver", () => {
     it("runs each virtual user's iterations one after another", async () => {
       const done: CompletedIteration<string>[] = [];
       await settle(
-        runClosed({
+        countedClosed({
           clock,
           vus: 3,
           iterations: 4,
@@ -308,7 +342,7 @@ describe("the load driver", () => {
     it("stops starting iterations once its duration is over", async () => {
       const done: CompletedIteration<string>[] = [];
       await settle(
-        runClosed({ clock, vus: 2, durationMs: 100, pick: () => "s", iterate: sleepFor(30), onIteration: (i) => void done.push(i) })
+        countedClosed({ clock, vus: 2, durationMs: 100, pick: () => "s", iterate: sleepFor(30), onIteration: (i) => void done.push(i) })
       );
       // Each VU starts at 0, 30, 60 and 90 ms: four iterations each, the last ending at 120 ms.
       expect(done).toHaveLength(8);
@@ -317,7 +351,7 @@ describe("the load driver", () => {
     it("with pacing, times an iteration that starts late from when it was due", async () => {
       const done: CompletedIteration<string>[] = [];
       await settle(
-        runClosed({
+        countedClosed({
           clock,
           vus: 1,
           iterations: 3,
@@ -338,7 +372,7 @@ describe("the load driver", () => {
     it("with pacing, waits for the next slot when an iteration is quick", async () => {
       const done: CompletedIteration<string>[] = [];
       await settle(
-        runClosed({ clock, vus: 1, iterations: 3, pacingMs: 100, pick: () => "s", iterate: sleepFor(20), onIteration: (i) => void done.push(i) })
+        countedClosed({ clock, vus: 1, iterations: 3, pacingMs: 100, pick: () => "s", iterate: sleepFor(20), onIteration: (i) => void done.push(i) })
       );
       expect(done.map((i) => i.startedAt)).toEqual([0, 100, 200]);
       expect(done.every((i) => !i.late)).toBe(true);
@@ -352,7 +386,7 @@ describe("the load driver", () => {
       const dropped: number[] = [];
       const started = clock.now();
       const summary = await settle(
-        runClosed({
+        countedClosed({
           clock,
           vus: 1,
           durationMs: 500,
@@ -387,7 +421,7 @@ describe("the load driver", () => {
       const oversleeping: DriverClock = { now: clock.now, sleep: (ms) => clock.sleep(ms + 5) };
       const ran: number[] = [];
       const summary = await settle(
-        runClosed({ clock: oversleeping, vus: 1, durationMs: 402, pacingMs: 100, pick: () => "s", iterate: () => undefined, onIteration: (i) => void ran.push(i.dueAt) })
+        countedClosed({ clock: oversleeping, vus: 1, durationMs: 402, pacingMs: 100, pick: () => "s", iterate: () => undefined, onIteration: (i) => void ran.push(i.dueAt) })
       );
       expect({ ran, summary }).toEqual({ ran: [0, 100, 200, 300, 400], summary: { arrived: 5, dropped: 0 } });
     });
@@ -398,7 +432,7 @@ describe("the load driver", () => {
       const stop = new AbortController();
       const done: CompletedIteration<string>[] = [];
       await settle(
-        runClosed({
+        countedClosed({
           clock,
           vus: 2,
           iterations: 10,
@@ -419,7 +453,7 @@ describe("the load driver", () => {
       const stop = new AbortController();
       const done: CompletedIteration<string>[] = [];
       const summary = await settle(
-        runOpen({
+        countedOpen({
           clock,
           stages: [{ durationMs: 1000, from: 10, to: 10 }],
           maxVus: 5,
@@ -440,7 +474,7 @@ describe("the load driver", () => {
     it("sends only its turn of the arrivals when the load is shared", async () => {
       const started: number[] = [];
       const summary = await settle(
-        runOpen({
+        countedOpen({
           clock,
           stages: [{ durationMs: 1000, from: 10, to: 10 }],
           share: { of: 3, index: 1 },
@@ -458,7 +492,7 @@ describe("the load driver", () => {
     it("starts iterations as they arrive, on as many virtual users as are free", async () => {
       const done: CompletedIteration<string>[] = [];
       const summary = await settle(
-        runOpen({
+        countedOpen({
           clock,
           stages: [{ durationMs: 1000, from: 10, to: 10 }],
           maxVus: 5,
@@ -475,7 +509,7 @@ describe("the load driver", () => {
     it("counts a queued arrival's wait in its latency: no coordinated omission", async () => {
       const done: CompletedIteration<string>[] = [];
       await settle(
-        runOpen({
+        countedOpen({
           clock,
           // Every 100 ms, on one VU, each taking 150 ms: the queue grows by 50 ms an arrival.
           stages: [{ durationMs: 400, from: 10, to: 10 }],
@@ -494,7 +528,7 @@ describe("the load driver", () => {
     it("drops an arrival when the queue is full, and counts it", async () => {
       const done: CompletedIteration<string>[] = [];
       const summary = await settle(
-        runOpen({
+        countedOpen({
           clock,
           stages: [{ durationMs: 1000, from: 10, to: 10 }],
           maxVus: 1,
@@ -512,7 +546,7 @@ describe("the load driver", () => {
     it("hands the result of each iteration to the caller with its virtual user", async () => {
       const done: CompletedIteration<string>[] = [];
       await settle(
-        runOpen({
+        countedOpen({
           clock,
           stages: [{ durationMs: 300, from: 10, to: 10 }],
           maxVus: 2,
