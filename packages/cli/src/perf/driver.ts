@@ -199,25 +199,32 @@ export async function runOpen<T, R>(options: OpenModelOptions<T, R>): Promise<Op
   let inFlight = 0;
   let scheduled = false;
   let end: () => void = () => undefined;
-  let fail: (error: unknown) => void = () => undefined;
-  const ended = new Promise<void>((resolve, reject) => {
+  const drained = new Promise<void>((resolve) => {
     end = resolve;
-    fail = reject;
   });
-  // An iteration may fail while arrivals are still being scheduled: it is thrown once they have been.
-  ended.catch(() => undefined);
   const settle = (): void => {
     inFlight -= 1;
     if (scheduled && inFlight === 0) end();
+  };
+  // Arrivals end at a stop, or once an iteration has failed: those running end as they would, and the first failure is
+  // thrown once they have.
+  const halt = new AbortController();
+  const stop = (): void => halt.abort();
+  options.signal?.addEventListener("abort", stop, { once: true });
+  if (options.signal?.aborted) stop();
+  let failure: { readonly error: unknown } | undefined;
+  const fail = (error: unknown): void => {
+    failure ??= { error };
+    halt.abort();
   };
 
   for (const dueAt of arrivalOffsets(options.stages, options.share)) {
     const wait = dueAt - (clock.now() - origin);
     if (wait > 0) {
       // eslint-disable-next-line no-await-in-loop -- arrivals keep to their schedule
-      await clock.sleep(wait, options.signal);
+      await clock.sleep(wait, halt.signal);
     }
-    if (options.signal?.aborted) {
+    if (halt.signal.aborted) {
       break;
     }
     arrived += 1;
@@ -233,24 +240,38 @@ export async function runOpen<T, R>(options: OpenModelOptions<T, R>): Promise<Op
     assigned
       .then(async (taken) => {
         try {
-          // One that was waiting for a user when the load stopped never starts. It is not counted, as an arrival due
-          // after the stop is not: the generator did not drop it.
-          if (options.signal?.aborted) {
+          // One that was waiting for a user when the load stopped, or an iteration failed, never starts. It is not
+          // counted, as an arrival due after the stop is not: the generator did not drop it.
+          if (halt.signal.aborted) {
             arrived -= 1;
             return;
           }
           await timed(options, origin, item, taken, dueAt);
+        } catch (error) {
+          // Before its user is released: one waiting for it must see the failure.
+          fail(error);
         } finally {
           release(taken);
         }
       })
-      .then(settle, fail);
+      .finally(settle);
   }
   scheduled = true;
   if (inFlight === 0) end();
-  await ended;
+  // The load lasts its stages, however soon its last arrival ends: what is measured over it is over that time.
+  const left = origin + totalMs(options.stages) - clock.now();
+  const lasted = left > 0 && !halt.signal.aborted ? clock.sleep(left, halt.signal) : Promise.resolve();
+  try {
+    await Promise.all([drained, lasted]);
+  } finally {
+    options.signal?.removeEventListener("abort", stop);
+  }
+  if (failure) throw failure.error;
   return { arrived, dropped };
 }
+
+/** How long a schedule lasts: every driver's share of it lasts as long as the whole. */
+const totalMs = (stages: readonly Stage[]): number => stages.reduce((sum, stage) => sum + stage.durationMs, 0);
 
 /** One choice of a weighted mix. */
 export interface Weighted<T> {
