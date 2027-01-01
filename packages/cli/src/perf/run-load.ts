@@ -468,10 +468,8 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
           arrivals = addArrivals(arrivals, ran);
         }
       } else {
-        const from = clock.now();
+        // The driver lasts its stages, though its last arrival is done early: a rate is over the whole of them.
         arrivals = addArrivals(arrivals, await runOpen({ ...driver, ...plan.model, onDrop }));
-        // The measured schedule lasts its stages, though its last arrival is done early: a rate is over the whole of it.
-        await waitUntil(clock, from + plan.model.stages.reduce((sum, stage) => sum + stage.durationMs, 0), signal);
       }
       const span = spans.get(plan.name);
       if (span) span.endMs = clock.now() - loadStart;
