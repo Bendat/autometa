@@ -3,7 +3,7 @@ import type { ViewItem } from "@autometa/messages/view";
 import { describe, expect, it } from "vitest";
 
 import { cafeLoad } from "../__tests__/load-summary.js";
-import { exemplarsFor, exemplarScenario, groupExemplars, linkedExemplar, scenarioExemplars } from "./exemplar.js";
+import { exemplarsFor, exemplarScenario, failurePlaceOf, groupExemplars, linkedExemplar, scenarioExemplars } from "./exemplar.js";
 import { errorGroupsOf } from "./load-summary.js";
 
 const view: LoadExemplar["view"] = {
@@ -111,6 +111,37 @@ describe("an exemplar's hooks", () => {
       ["before", "open the till"],
       ["before", ""],
     ]);
+  });
+});
+
+describe("where an exemplar's failure was", () => {
+  it("is the period it was due in, its scenario, and the definition of the step it failed in", () => {
+    const record: LoadSummaryRecord = {
+      ...cafeLoad(),
+      periods: [
+        { name: "busy", fromMs: 0, toMs: 60_000, scenarios: [], steps: [], operations: [] },
+        { name: "quiet", fromMs: 60_000, toMs: 120_000, scenarios: [], steps: [], operations: [] },
+      ],
+    };
+    const failing: LoadExemplar["view"] = {
+      ...view,
+      attempts: [
+        {
+          attempt: 0,
+          status: "failed",
+          logs: [],
+          items: [
+            { kind: "step", keyword: "When ", text: "I order an espresso", status: "passed", logs: [], attachments: [] },
+            { kind: "step", keyword: "Then ", text: "the order is ready within 3 minutes", status: "failed", logs: [], attachments: [] },
+          ],
+        },
+      ],
+    };
+    const place = failurePlaceOf(record, exemplar({ kind: "failed", intendedMs: 75_000, view: failing }));
+    expect(place).toEqual({ period: "quiet", scenario: expect.objectContaining({ scenario: "Order a coffee" }), definition: "the order is ready within {int} minutes" });
+    // Due outside every period, and failed in no step: the scenario only.
+    const outside = failurePlaceOf(record, exemplar({ kind: "failed", intendedMs: 130_000 }));
+    expect(outside).toEqual({ scenario: expect.objectContaining({ scenario: "Order a coffee" }) });
   });
 });
 

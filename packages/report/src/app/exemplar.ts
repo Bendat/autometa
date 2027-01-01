@@ -6,13 +6,31 @@ import type { ViewAttachment, ViewError, ViewItem, ViewLogEntry } from "@automet
 
 import { hookKeywordOf, hookPlaceOf } from "../model/hooks.js";
 import type { Attachment, ErrorInfo, HookRes, Status, StepDef, StepRes } from "../model/types.js";
-import { scenarioIdOf } from "./load-summary.js";
+import { scenarioIdOf, stepsOf, type ErrorPlace } from "./load-summary.js";
 
 /** A hook's own name in its label, which is its keyword, then `: ` and the name, or the keyword alone or with `hook`. */
 const nameIn = (label: string, keyword: string): string => {
   if (label.startsWith(`${keyword}: `)) return label.slice(keyword.length + 2);
   return label === keyword || label === `${keyword} hook` ? "" : label;
 };
+
+/**
+ * Where an exemplar's failure was, for `errorsGatedAt`: the period it was due in, its scenario, and the step it failed
+ * in, the record's step at that place in the scenario with that text. Neither, when the record cannot say.
+ */
+export function failurePlaceOf(record: LoadSummaryRecord, exemplar: LoadExemplar): ErrorPlace {
+  const period = record.periods?.find((each) => exemplar.intendedMs >= each.fromMs && exemplar.intendedMs < each.toMs);
+  const steps = (exemplar.view.attempts.at(-1)?.items ?? []).filter((item) => item.kind === "step");
+  const at = steps.findIndex((item) => item.status === "failed");
+  const failed = steps[at];
+  const definition =
+    failed && stepsOf(record, scenarioIdOf(exemplar)).find((step) => step.index === at && step.text === failed.text)?.definition;
+  return {
+    ...(period ? { period: period.name } : {}),
+    scenario: exemplar,
+    ...(definition === undefined ? {} : { definition }),
+  };
+}
 
 /** An exemplar and its place in the record, which names it. */
 export interface Example {

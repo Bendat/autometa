@@ -3,10 +3,12 @@ import { useState } from "preact/hooks";
 
 import { fmtDate, fmtMs, firstLine, STATUS_LABEL } from "../format.js";
 import {
+  type Attachment,
   type FeatureInfo,
   type HookRes,
   type Scenario,
   type Status,
+  type StepDef,
   type StepRes,
   type TreeNode,
 } from "../../model/types.js";
@@ -108,34 +110,74 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 const broke = (status: Status): boolean =>
   status !== "passed" && status !== "skipped" && status !== "unknown";
 
-function StepRow({ step, notRun }: { step: StepRes; notRun: boolean }) {
-  const current = run.value;
-  if (!current) {
-    return null;
-  }
-  const definition = step.stepDefId
-    ? stepDefs.value.get(step.stepDefId)
-    : undefined;
-  const rows = assertionRows(step.attachments, current.attachments);
+/**
+ * A step's row: its mark, keyword and words, what sits under them, and a figure at the end. The functional report's
+ * steps and the Load panel's are both this row.
+ */
+export function StepFrame({
+  id,
+  cls,
+  label,
+  mark,
+  keyword,
+  line,
+  under,
+  end,
+}: {
+  id?: string | undefined;
+  cls: string;
+  label: string;
+  mark: ComponentChildren;
+  keyword: string;
+  line: ComponentChildren;
+  under?: ComponentChildren;
+  end: ComponentChildren;
+}) {
+  return (
+    <div id={id} class={`step ${cls}`} role="listitem" aria-label={label}>
+      {mark}
+      <div class="step-main">
+        <div class="step-line">
+          <span class="kwd">{keyword}</span> {line}
+        </div>
+        {under && <div class="under">{under}</div>}
+      </div>
+      <span class="dur">{end}</span>
+    </div>
+  );
+}
+
+function StepRow({
+  step,
+  notRun,
+  attachments,
+  definition,
+}: {
+  step: StepRes;
+  notRun: boolean;
+  attachments: Record<string, Attachment>;
+  definition: StepDef | undefined;
+}) {
+  const rows = assertionRows(step.attachments, attachments);
   const said = step.error && stepMessage(step.error.message, rows);
   const wrong = broke(step.status);
   const label = notRun ? "Not run" : STATUS_LABEL[step.status];
+  const hasUnder =
+    !!step.dataTable || !!step.docString || !!step.error || step.attachments.length > 0;
   return (
-    <div
-      class={`step st-${step.status} ${wrong ? "broke" : ""} ${
-        notRun ? "notrun" : ""
-      }`}
-      role="listitem"
-      aria-label={`${label}: ${step.keyword}${step.text}`}
-    >
-      <StatusMark
-        status={notRun ? "unknown" : step.status}
-        size={16}
-        label={false}
-      />
-      <div class="step-main">
-        <div class="step-line">
-          <span class="kwd">{step.keyword.trim()}</span>{" "}
+    <StepFrame
+      cls={`st-${step.status} ${wrong ? "broke" : ""} ${notRun ? "notrun" : ""}`}
+      label={`${label}: ${step.keyword}${step.text}`}
+      mark={
+        <StatusMark
+          status={notRun ? "unknown" : step.status}
+          size={16}
+          label={false}
+        />
+      }
+      keyword={step.keyword.trim()}
+      line={
+        <>
           <StepText
             text={step.text}
             expression={definition?.expression}
@@ -148,12 +190,11 @@ function StepRow({ step, notRun }: { step: StepRes; notRun: boolean }) {
               <SourceRef uri={definition.uri} line={definition.line} short />
             </span>
           )}
-        </div>
-        {(step.dataTable ||
-          step.docString ||
-          step.error ||
-          step.attachments.length > 0) && (
-          <div class="under">
+        </>
+      }
+      under={
+        hasUnder && (
+          <>
             {step.dataTable && <GherkinTable rows={step.dataTable} />}
             {step.docString && (
               <pre class="ds">
@@ -180,21 +221,16 @@ function StepRow({ step, notRun }: { step: StepRes; notRun: boolean }) {
                 )}
               </>
             )}
-            <Attachments
-              ids={step.attachments}
-              attachments={current.attachments}
-              broke={wrong}
-              said={said}
-            />
-          </div>
-        )}
-      </div>
-      <span class="dur">
-        {step.status === "skipped" || step.status === "unknown"
+            <Attachments ids={step.attachments} attachments={attachments} broke={wrong} said={said} />
+          </>
+        )
+      }
+      end={
+        step.status === "skipped" || step.status === "unknown"
           ? ""
-          : fmtMs(step.durationMs)}
-      </span>
-    </div>
+          : fmtMs(step.durationMs)
+      }
+    />
   );
 }
 
@@ -205,18 +241,14 @@ const keywordOf = (hook: HookRes): string | undefined => {
   return hook.type === "before" ? "Before" : "After";
 };
 
-function HookRow({ hook }: { hook: HookRes }) {
-  const current = run.value;
-  if (!current) {
-    return null;
-  }
+function HookRow({ hook, attachments }: { hook: HookRes; attachments: Record<string, Attachment> }) {
   const wrong = hook.status !== "passed";
   const keyword = keywordOf(hook);
   const said =
     hook.error &&
     stepMessage(
       hook.error.message,
-      assertionRows(hook.attachments, current.attachments)
+      assertionRows(hook.attachments, attachments)
     );
   return (
     <div
@@ -248,12 +280,7 @@ function HookRow({ hook }: { hook: HookRes }) {
                 {said}
               </pre>
             )}
-            <Attachments
-              ids={hook.attachments}
-              attachments={current.attachments}
-              broke={wrong}
-              said={said}
-            />
+            <Attachments ids={hook.attachments} attachments={attachments} broke={wrong} said={said} />
           </div>
         )}
       </div>
@@ -314,6 +341,73 @@ function Group({
         {children}
       </div>
     </Disclosure>
+  );
+}
+
+/**
+ * The steps of one run of a scenario, as the scenario view lists them: its Before hooks and Background folded, its own
+ * steps, its After hooks, then whatever `children` add. A load's example draws its steps with this too.
+ */
+export function ScenarioSteps({
+  keyword,
+  steps,
+  hooks,
+  attachments,
+  definitionOf,
+  children,
+}: {
+  keyword: string;
+  steps: readonly StepRes[];
+  hooks: readonly HookRes[];
+  attachments: Record<string, Attachment>;
+  definitionOf: (step: StepRes) => StepDef | undefined;
+  children?: ComponentChildren;
+}) {
+  const background = steps.filter((step) => step.isBackground);
+  const body = steps.filter((step) => !step.isBackground);
+  const befores = hooks.filter((hook) => hook.type === "before");
+  const afters = hooks.filter((hook) => hook.type === "after");
+  // Hooks nothing recorded says the kind of: shown after the steps, under their label, claiming neither.
+  const unplaced = hooks.filter((hook) => hook.type === undefined);
+  const brokeAt = steps.findIndex((step) => broke(step.status));
+  const notRun = (step: StepRes): boolean =>
+    brokeAt >= 0 &&
+    steps.indexOf(step) > brokeAt &&
+    (step.status === "skipped" || step.status === "unknown");
+  const row = (step: StepRes) => (
+    <StepRow key={step.id} step={step} notRun={notRun(step)} attachments={attachments} definition={definitionOf(step)} />
+  );
+  const hookRow = (hook: HookRes) => <HookRow key={hook.id} hook={hook} attachments={attachments} />;
+  return (
+    <div class="steps">
+      {befores.length > 0 && (
+        <Group title="Before hooks" items={befores} noun="hook">
+          {befores.map(hookRow)}
+        </Group>
+      )}
+      {background.length > 0 && (
+        <Group title="Background" items={background} noun="step">
+          {background.map(row)}
+        </Group>
+      )}
+      {(background.length > 0 || befores.length > 0) && (
+        <h3 class="steps-h">{keyword === "Scenario Outline" ? "Example" : "Scenario"}</h3>
+      )}
+      <div role="list" aria-label="Steps">
+        {body.map(row)}
+      </div>
+      {afters.length > 0 && (
+        <Group title="After hooks" items={afters} noun="hook">
+          {afters.map(hookRow)}
+        </Group>
+      )}
+      {unplaced.length > 0 && (
+        <Group title="Hooks" items={unplaced} noun="hook">
+          {unplaced.map(hookRow)}
+        </Group>
+      )}
+      {children}
+    </div>
   );
 }
 
@@ -552,17 +646,6 @@ export function ScenarioView({ keyId }: { keyId: string }) {
   const feature = featureOf(scenario);
   const template = (kind: string): string | undefined =>
     kind === "issue" ? config.value.issueUrl : config.value.tmsUrl;
-  const background = scenario.steps.filter((step) => step.isBackground);
-  const body = scenario.steps.filter((step) => !step.isBackground);
-  const befores = scenario.hooks.filter((hook) => hook.type === "before");
-  const afters = scenario.hooks.filter((hook) => hook.type === "after");
-  // Hooks nothing recorded says the kind of: shown after the steps, under their label, claiming neither.
-  const unplaced = scenario.hooks.filter((hook) => hook.type === undefined);
-  const brokeAt = scenario.steps.findIndex((step) => broke(step.status));
-  const notRun = (step: StepRes): boolean =>
-    brokeAt >= 0 &&
-    scenario.steps.indexOf(step) > brokeAt &&
-    (step.status === "skipped" || step.status === "unknown");
   const status = scenario.done ? scenario.status : "unknown";
   return (
     <article aria-labelledby="sc-title" class="scn">
@@ -626,47 +709,13 @@ export function ScenarioView({ keyId }: { keyId: string }) {
               (isProblem(scenario) || scenario.status === "skipped") && (
                 <Why scenario={scenario} />
               )}
-            <div class="steps">
-              {befores.length > 0 && (
-                <Group title="Before hooks" items={befores} noun="hook">
-                  {befores.map((hook) => (
-                    <HookRow key={hook.id} hook={hook} />
-                  ))}
-                </Group>
-              )}
-              {background.length > 0 && (
-                <Group title="Background" items={background} noun="step">
-                  {background.map((step) => (
-                    <StepRow key={step.id} step={step} notRun={notRun(step)} />
-                  ))}
-                </Group>
-              )}
-              {(background.length > 0 || befores.length > 0) && (
-                <h3 class="steps-h">
-                  {scenario.keyword === "Scenario Outline"
-                    ? "Example"
-                    : "Scenario"}
-                </h3>
-              )}
-              <div role="list" aria-label="Steps">
-                {body.map((step) => (
-                  <StepRow key={step.id} step={step} notRun={notRun(step)} />
-                ))}
-              </div>
-              {afters.length > 0 && (
-                <Group title="After hooks" items={afters} noun="hook">
-                  {afters.map((hook) => (
-                    <HookRow key={hook.id} hook={hook} />
-                  ))}
-                </Group>
-              )}
-              {unplaced.length > 0 && (
-                <Group title="Hooks" items={unplaced} noun="hook">
-                  {unplaced.map((hook) => (
-                    <HookRow key={hook.id} hook={hook} />
-                  ))}
-                </Group>
-              )}
+            <ScenarioSteps
+              keyword={scenario.keyword}
+              steps={scenario.steps}
+              hooks={scenario.hooks}
+              attachments={current.attachments}
+              definitionOf={(step) => (step.stepDefId ? stepDefs.value.get(step.stepDefId) : undefined)}
+            >
               {scenario.attachments.length > 0 && (
                 <Disclosure
                   cls="grp"
@@ -679,7 +728,7 @@ export function ScenarioView({ keyId }: { keyId: string }) {
                   />
                 </Disclosure>
               )}
-            </div>
+            </ScenarioSteps>
               </>
             ),
           },
