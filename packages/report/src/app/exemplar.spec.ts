@@ -1,4 +1,5 @@
 import type { LoadExemplar, LoadSummaryRecord } from "@autometa/messages";
+import type { ViewItem } from "@autometa/messages/view";
 import { describe, expect, it } from "vitest";
 
 import { cafeLoad } from "../__tests__/load-summary.js";
@@ -17,7 +18,7 @@ const view: LoadExemplar["view"] = {
       status: "failed",
       logs: [{ level: "warn", source: "log", text: "outside any step", at: 2 }],
       items: [
-        { kind: "hook", text: "Before: open the till", status: "passed", durationMs: 2, logs: [], attachments: [] },
+        { kind: "hook", text: "Before: open the till", hook: "beforeScenario", status: "passed", durationMs: 2, logs: [], attachments: [] },
         {
           kind: "step",
           keyword: "Given ",
@@ -43,7 +44,7 @@ const view: LoadExemplar["view"] = {
           ],
         },
         { kind: "step", keyword: "Then ", text: "I get it", status: "skipped", logs: [], attachments: [] },
-        { kind: "hook", text: "After", status: "passed", durationMs: 1, logs: [], attachments: [] },
+        { kind: "hook", text: "After", hook: "afterScenario", status: "passed", durationMs: 1, logs: [], attachments: [] },
       ],
       error: { name: "Error", message: "owned by no item", frames: [] },
     },
@@ -65,11 +66,62 @@ const exemplar = (more: Partial<LoadExemplar>): LoadExemplar => ({
   ...more,
 });
 
+describe("an exemplar's hooks", () => {
+  const hook = (text: string, more: Partial<ViewItem> = {}): ViewItem => ({ kind: "hook", text, status: "passed", logs: [], attachments: [], ...more });
+  const step = (text: string, status: ViewItem["status"] = "passed"): ViewItem => ({ kind: "step", keyword: "Given ", text, status, logs: [], attachments: [] });
+  const withItems = (items: ViewItem[]): LoadExemplar["view"] => ({ ...view, attempts: [{ attempt: 0, status: "failed", logs: [], items }] });
+
+  it("are of the kind their view says, wherever they ran: a BeforeStep on each step is set-up, failed or not", () => {
+    const boom = { name: "Error", message: "the till jammed", frames: [] };
+    const scenario = exemplarScenario(
+      withItems([
+        hook("BeforeStep: warm the till", { hook: "beforeStep" }),
+        step("the café is open"),
+        hook("BeforeStep: warm the till", { hook: "beforeStep", status: "failed", error: boom }),
+        step("I order a coffee", "skipped"),
+        hook("BeforeStep", { hook: "beforeStep", status: "skipped" }),
+        step("I get it", "skipped"),
+        hook("AfterStep", { hook: "afterStep" }),
+      ]),
+      []
+    );
+    expect(scenario.hooks.map((each) => [each.type, each.hook, each.name, each.status])).toEqual([
+      ["before", "beforeStep", "warm the till", "passed"],
+      ["before", "beforeStep", "warm the till", "failed"],
+      ["before", "beforeStep", "", "skipped"],
+      ["after", "afterStep", "", "passed"],
+    ]);
+    expect(scenario.hooks[1]?.error?.message).toBe("the till jammed");
+  });
+
+  it("of a view written before hooks said their kind keep their label as it is, and say neither before nor after", () => {
+    const scenario = exemplarScenario(withItems([hook("Before: open the till"), step("the café is open"), hook("BeforeStep")]), []);
+    expect(scenario.hooks.map((each) => [each.type, each.hook, each.name])).toEqual([
+      [undefined, undefined, "Before: open the till"],
+      [undefined, undefined, "BeforeStep"],
+    ]);
+  });
+
+  it("of a run hook keep its name, or none when the label names only its kind", () => {
+    const scenario = exemplarScenario(
+      withItems([hook("BeforeAll: open the till", { hook: "beforeAll" }), hook("BeforeRun hook", { hook: "beforeRun" })]),
+      []
+    );
+    expect(scenario.hooks.map((each) => [each.type, each.name])).toEqual([
+      ["before", "open the till"],
+      ["before", ""],
+    ]);
+  });
+});
+
 describe("an exemplar as the report's scenario view draws it", () => {
   it("is the steps, hooks, attachments and logs of its view, with the run's definitions", () => {
     const definition = { id: "d1", expression: "I order a {word}", type: "cucumber", uri: "src/steps/cafe.ts", line: 7 };
     const scenario = exemplarScenario(view, [definition]);
-    expect(scenario.hooks.map((hook) => `${hook.type} ${hook.name}`)).toEqual(["before open the till", "after "]);
+    expect(scenario.hooks.map((hook) => [hook.type, hook.hook, hook.name])).toEqual([
+      ["before", "beforeScenario", "open the till"],
+      ["after", "afterScenario", ""],
+    ]);
     expect(scenario.steps.map((step) => `${step.keyword}${step.text} ${step.status} ${step.isBackground}`)).toEqual([
       "Given the café is open passed true",
       "When I order a coffee failed false",

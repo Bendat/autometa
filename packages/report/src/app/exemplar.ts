@@ -4,8 +4,15 @@ import type { LoadExemplar, LoadSummaryRecord, LoadThresholdOutcome } from "@aut
 import { exampleFor, firstFailedExample } from "@autometa/messages/internal";
 import type { ViewAttachment, ViewError, ViewItem, ViewLogEntry } from "@autometa/messages/view";
 
+import { hookKeywordOf, hookPlaceOf } from "../model/hooks.js";
 import type { Attachment, ErrorInfo, HookRes, Status, StepDef, StepRes } from "../model/types.js";
 import { scenarioIdOf } from "./load-summary.js";
+
+/** A hook's own name in its label, which is its keyword, then `: ` and the name, or the keyword alone or with `hook`. */
+const nameIn = (label: string, keyword: string): string => {
+  if (label.startsWith(`${keyword}: `)) return label.slice(keyword.length + 2);
+  return label === keyword || label === `${keyword} hook` ? "" : label;
+};
 
 /** An exemplar and its place in the record, which names it. */
 export interface Example {
@@ -85,7 +92,6 @@ export function exemplarScenario(view: LoadExemplar["view"], stepDefs: Iterable<
   // An iteration runs once, so its view has one attempt.
   const attempt = view.attempts.at(-1);
   const items = attempt?.items ?? [];
-  const firstStep = items.findIndex((item) => item.kind === "step");
   const steps: StepRes[] = [];
   const hooks: HookRes[] = [];
   const definitions = new Map<string, StepDef>();
@@ -99,11 +105,14 @@ export function exemplarScenario(view: LoadExemplar["view"], stepDefs: Iterable<
       attachments: [...logsOf(item.logs), ...attachedOf(item.attachments)],
     };
     if (item.kind === "hook") {
-      const named = item.text.indexOf(": ");
+      // Its kind is what its view says, never where it sits among the steps. A view that does not say shows the label.
+      const kind = item.hook;
+      const place = kind === undefined ? undefined : hookPlaceOf(kind);
       hooks.push({
         ...shared,
-        type: firstStep < 0 || at < firstStep ? "before" : "after",
-        name: named >= 0 ? item.text.slice(named + 2) : "",
+        ...(place === undefined ? {} : { type: place }),
+        ...(kind === undefined ? {} : { hook: kind }),
+        name: kind === undefined ? item.text : nameIn(item.text, hookKeywordOf(kind)),
       });
       return;
     }

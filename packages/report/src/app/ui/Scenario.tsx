@@ -20,6 +20,7 @@ import {
   stepDefs,
   showFilteredTree,
 } from "../state.js";
+import { hookKeywordOf } from "../../model/hooks.js";
 import { summarizeNode } from "../../model/summary.js";
 import { stepMessage } from "../failure-text.js";
 import { Attachments, assertionRows } from "./Attachments.js";
@@ -197,12 +198,20 @@ function StepRow({ step, notRun }: { step: StepRes; notRun: boolean }) {
   );
 }
 
+/** A hook's keyword: its kind's when the run recorded it, else `Before` or `After`, else none (its name is its label). */
+const keywordOf = (hook: HookRes): string | undefined => {
+  if (hook.hook !== undefined) return hookKeywordOf(hook.hook);
+  if (hook.type === undefined) return undefined;
+  return hook.type === "before" ? "Before" : "After";
+};
+
 function HookRow({ hook }: { hook: HookRes }) {
   const current = run.value;
   if (!current) {
     return null;
   }
   const wrong = hook.status !== "passed";
+  const keyword = keywordOf(hook);
   const said =
     hook.error &&
     stepMessage(
@@ -214,13 +223,17 @@ function HookRow({ hook }: { hook: HookRes }) {
       class={`step hook st-${hook.status} ${wrong ? "broke" : ""}`}
       role="listitem"
       aria-label={`${STATUS_LABEL[hook.status]}: ${
-        hook.type === "before" ? "Before" : "After"
-      } hook ${hook.name}`}
+        keyword === undefined ? "Hook" : `${keyword} hook`
+      } ${hook.name}`}
     >
       <StatusMark status={hook.status} size={16} label={false} />
       <div class="step-main">
         <div class="step-line">
-          <span class="kwd">{hook.type === "before" ? "Before" : "After"}</span>{" "}
+          {keyword !== undefined && (
+            <>
+              <span class="kwd">{keyword}</span>{" "}
+            </>
+          )}
           {hook.name}
           {hook.source && (
             <span class="def">
@@ -543,6 +556,8 @@ export function ScenarioView({ keyId }: { keyId: string }) {
   const body = scenario.steps.filter((step) => !step.isBackground);
   const befores = scenario.hooks.filter((hook) => hook.type === "before");
   const afters = scenario.hooks.filter((hook) => hook.type === "after");
+  // Hooks nothing recorded says the kind of: shown after the steps, under their label, claiming neither.
+  const unplaced = scenario.hooks.filter((hook) => hook.type === undefined);
   const brokeAt = scenario.steps.findIndex((step) => broke(step.status));
   const notRun = (step: StepRes): boolean =>
     brokeAt >= 0 &&
@@ -641,6 +656,13 @@ export function ScenarioView({ keyId }: { keyId: string }) {
               {afters.length > 0 && (
                 <Group title="After hooks" items={afters} noun="hook">
                   {afters.map((hook) => (
+                    <HookRow key={hook.id} hook={hook} />
+                  ))}
+                </Group>
+              )}
+              {unplaced.length > 0 && (
+                <Group title="Hooks" items={unplaced} noun="hook">
+                  {unplaced.map((hook) => (
                     <HookRow key={hook.id} hook={hook} />
                   ))}
                 </Group>
