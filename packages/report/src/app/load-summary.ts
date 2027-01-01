@@ -602,41 +602,64 @@ export function verdictOf(record: LoadSummaryRecord): Verdict {
   const at = planned === undefined ? reached : `${reached} of ${planned}`;
   const lost = workerStop(record);
   if (lost) {
-    return verdict("fail", "Stopped early", `Worker ${lost.worker} ended before its share was done, which stopped the load at ${at}.`);
+    return verdict("fail", "Failed", `Worker ${lost.worker} ended before its share was done, which stopped the load at ${at}.`);
   }
   const limit = limitStop(record);
   if (limit) {
     const planned = plannedIterations(record);
     const ran =
       planned === undefined ? plural(record.iterations, "iteration") : `${count(record.iterations)} of ${plural(planned, "iteration")}`;
-    return verdict("fail", "Stopped early", `Stopped at the ${duration(limit.durationMs)} limit · ${ran}`);
+    return verdict("fail", "Failed", `Stopped at the ${duration(limit.durationMs)} limit · ${ran}`);
   }
   const by = thresholdStop(record);
   if (by) {
     const outcome = record.thresholds.find((each) => stoppedTheLoad(record, each));
     const what = outcome ? whoseMetric(outcome) : whoseMetric({ ...by, passed: false } as LoadThresholdOutcome);
-    return verdict("fail", "Stopped early", `stopOnFail stopped the load at ${at}: ${what}.`);
+    return verdict("fail", "Failed", `stopOnFail stopped the load at ${at}: ${what}.`);
   }
-  const worst = failed[0];
-  // With nothing finished there is nothing to hold a bound against.
-  if (worst && (record.iterations > 0 || failed.some((outcome) => outcome.measured !== undefined))) {
-    const headline =
-      failed.length === 1
-        ? `1 of ${total} thresholds failed: ${whoseMetric(worst)}.`
-        : `${failed.length} of ${total} thresholds failed; the worst is ${whoseMetric(worst)}.`;
-    return verdict("fail", "Failed", record.stopped ? `${headline} The load was stopped early.` : headline);
+  // With nothing finished, a bound fails unmeasured; one still measured (dropped) is judged as any other.
+  const shown = record.iterations > 0 ? failed : failed.filter((outcome) => outcome.measured !== undefined);
+  const unmeasured = failed.filter((outcome) => outcome.measured === undefined);
+  const worstOf = (which: readonly LoadThresholdOutcome[], on = ""): string => {
+    const [worst] = which;
+    if (!worst) return "";
+    return which.length === 1
+      ? `1 of ${total} thresholds failed${on}: ${whoseMetric(worst)}.`
+      : `${which.length} of ${total} thresholds failed${on}; the worst is ${whoseMetric(worst)}.`;
+  };
+  const passed = record.thresholds.filter((outcome) => outcome.passed).length;
+  const heldOf = (on = ""): string =>
+    passed === total
+      ? `${total === 1 ? "The 1 threshold held" : `All ${total} thresholds held`}${on}.`
+      : `${passed} of ${total} thresholds held${on}.`;
+  // An interrupt exits 130 whatever its bounds say: amber, with what it left.
+  if (record.stopped) {
+    const measuredFailed = failed.filter((outcome) => outcome.measured !== undefined);
+    return verdict(
+      "stop",
+      "Stopped early",
+      [
+        "The load was stopped before it ran its course.",
+        ...(measuredFailed.length > 0 ? [worstOf(measuredFailed, " on what ran")] : passed > 0 ? [heldOf(" on what ran")] : []),
+        ...(unmeasured.length > 0 ? [`${plural(unmeasured.length, "threshold")} could not be measured.`] : []),
+        ...(record.teardownFailures !== undefined ? ["Teardown failed."] : []),
+      ].join(" ")
+    );
   }
+  if (shown.length > 0) return verdict("fail", "Failed", worstOf(shown));
+  const teardown = record.teardownFailures !== undefined;
   if (record.iterations === 0) {
+    if (unmeasured.length > 0) {
+      const what = `No iteration finished, so ${plural(unmeasured.length, "threshold")} could not be measured`;
+      return verdict("fail", "Failed", teardown ? `${what}, and teardown failed.` : `${what}.`);
+    }
+    if (teardown) return verdict("fail", "Failed", "No iteration finished, and teardown failed.");
     return verdict("neutral", "No figures", "No iteration finished, so there is nothing to judge.");
   }
-  const held = total === 1 ? "The 1 threshold held" : `All ${total} thresholds held`;
-  // Nothing else failed and the run still exits non-zero, so it is not passed (PF15). An interrupt stays amber.
-  if (!record.stopped && record.teardownFailures !== undefined) {
-    return verdict("fail", "Failed", total === 0 ? "Teardown failed." : `${held}, but teardown failed.`);
-  }
-  return record.stopped
-    ? verdict("stop", "Stopped early", `The load was stopped before it ran its course. ${held} on what ran`)
-    : verdict("pass", "Passed", held);
+  const held = heldOf().slice(0, -1);
+  // Nothing else failed and the run still exits non-zero, so it is not passed (PF15).
+  if (teardown) return verdict("fail", "Failed", total === 0 ? "Teardown failed." : `${held}, but teardown failed.`);
+  return verdict("pass", "Passed", held);
 }
 
 // ---- the gate line (D-218 L3) -------------------------------------------------------------------------
@@ -740,9 +763,7 @@ function callersOf(record: LoadSummaryRecord, outcome: LoadThresholdOutcome): { 
 
 /** The run's flags, added up: its errors no threshold gates, its late starts, its steps mostly outside requests. */
 export function runFlags(record: LoadSummaryRecord): Flag[] {
-  const ungated = record.scenarios
-    .filter((entry) => !errorsGated(record, "scenario", entry.scenario, entry.uri))
-    .reduce((sum, entry) => sum + entry.errors, 0);
+  const ungated = runErrorsGated(record) ? 0 : record.scenarios.reduce((sum, entry) => sum + ungatedErrors(record, entry), 0);
   const late = record.scenarios.reduce((sum, entry) => sum + entry.late, 0);
   const outside = record.steps.filter((step) => !step.setUp && breakdownOf(step).outsideShare >= OUTSIDE_REQUESTS_FLAG).length;
   return [
@@ -753,6 +774,19 @@ export function runFlags(record: LoadSummaryRecord): Flag[] {
       : []),
   ];
 }
+
+/** Whether a failed errors bound of the run gates every error in it. */
+const runErrorsGated = (record: LoadSummaryRecord): boolean =>
+  record.thresholds.some((outcome) => !outcome.passed && ERROR_METRICS.has(outcome.metric) && outcome.target === "run");
+
+/** A scenario's errors that no failed errors bound gates: its own, or one of the step they failed in. */
+const ungatedErrors = (record: LoadSummaryRecord, entry: LoadSummaryRecord["scenarios"][number]): number => {
+  if (errorsGated(record, "scenario", entry.scenario, entry.uri)) return 0;
+  const gatedAtSteps = stepsOf(record, scenarioIdOf(entry))
+    .filter((step) => step.definition !== undefined && errorsGated(record, "step", step.definition))
+    .reduce((sum, step) => sum + step.errors, 0);
+  return Math.max(0, entry.errors - gatedAtSteps);
+};
 
 /** The gate line: the failed thresholds worst first, the held ones, and the run's flags (D-218 L3, DL19 to DL21). */
 export function gateOf(record: LoadSummaryRecord): Gate {
@@ -919,9 +953,12 @@ const requestThresholds = (record: LoadSummaryRecord, step: Step) =>
     (outcome) => outcome.target === "operation" && step.operations.some((call) => call.key === outcome.name)
   );
 
+/** Whether an error group's place is the scenario or one of its steps: not another whose name begins with its name. */
+const isWithin = (where: string, scenario: string): boolean => where === scenario || where.startsWith(`${scenario} › `);
+
 const errorEvidence = (record: LoadSummaryRecord, scenario?: string): Lead["groups"] => {
   const items = errorGroupsOf(record)
-    .filter((group) => scenario === undefined || group.where.startsWith(scenario))
+    .filter((group) => scenario === undefined || isWithin(group.where, scenario))
     .slice(0, 3)
     .map((group): Evidence => ({ path: group.where, text: group.message, mono: true, figure: count(group.count), sub: "errors" }));
   return items.length > 0 ? [{ title: "Errors, by count", items }] : [];

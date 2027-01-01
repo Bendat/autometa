@@ -22,6 +22,7 @@ import {
   leadOf,
   overText,
   roundedBreakdown,
+  runFlags,
   verdictOf,
   wallLineOf,
   failedWorstFirst,
@@ -526,5 +527,120 @@ describe("the gate and the stop, when nothing finished or names are shared", () 
     });
     expect(stoppedTheLoad(record, inFront)).toBe(false);
     expect(stoppedTheLoad(record, inBack)).toBe(true);
+  });
+});
+
+describe("errors a threshold gates, and whose they are", () => {
+  /** The café load with 9 errors on "Order a coffee", in its second step. */
+  const erring = (thresholds = cafeLoad().thresholds): LoadSummaryRecord => {
+    const record = cafeLoad({ thresholds });
+    return {
+      ...record,
+      scenarios: record.scenarios.map((entry) => (entry.scenario === "Order a coffee" ? { ...entry, errors: 9 } : entry)),
+      steps: record.steps.map((step) => (step.scenario === "Order a coffee" && step.index === 1 ? { ...step, errors: 9 } : step)),
+    };
+  };
+  const errorsFlag = (record: LoadSummaryRecord) => runFlags(record).find((flag) => flag.text.startsWith("Errors"));
+  const failedErrors = { metric: "errors", bound: "< 1", comparison: "<", figure: 1, measured: 9, passed: false } as const;
+
+  it("flags the run's errors that no failed threshold gates", () => {
+    // The menu's 2 errors and the coffee's 9.
+    expect(errorsFlag(erring())?.text).toBe("Errors · 11");
+  });
+
+  it("counts errors as gated by a failed errors bound of the run, of their scenario, or of the step they failed in", () => {
+    const onRun = erring([...cafeLoad().thresholds, { target: "run", metric: "errorRate", bound: "< 1%", comparison: "<", figure: 0.01, measured: 0.045, passed: false }]);
+    expect(errorsFlag(onRun)).toBeUndefined();
+    const onScenario = erring([...cafeLoad().thresholds, { target: "scenario", name: "Order a coffee", ...failedErrors }]);
+    expect(errorsFlag(onScenario)?.text).toBe("Errors · 2");
+    const onStep = erring([...cafeLoad().thresholds, { target: "step", name: "the order is ready within {int} minutes", ...failedErrors }]);
+    expect(errorsFlag(onStep)?.text).toBe("Errors · 2");
+  });
+
+  it("shows a scenario's own errors as its lead's evidence, not those of a scenario whose name begins with its name", () => {
+    const record = cafeLoad();
+    const coffee = must(record.scenarios.find((entry) => entry.scenario === "Order a coffee"));
+    const toGo = { ...coffee, scenario: "Order a coffee to go" };
+    const outcome = { target: "scenario", name: "Order a coffee", ...failedErrors } as const;
+    const withBoth: LoadSummaryRecord = {
+      ...record,
+      scenarios: [...record.scenarios, toGo],
+      thresholds: [...record.thresholds, outcome],
+      errors: {
+        "Order a coffee: the till is closed": 2,
+        "Order a coffee › Then the order is ready within 5 minutes: it was cold": 1,
+        "Order a coffee to go: the cup leaked": 5,
+      },
+    };
+    const paths = leadOf(withBoth, outcome).groups.flatMap((group) => group.items.map((item) => item.path));
+    expect(paths).toEqual(expect.arrayContaining(["Order a coffee"]));
+    expect(paths).not.toContain("Order a coffee to go");
+  });
+});
+
+describe("the verdict follows the run's exit code", () => {
+  const record = cafeLoad();
+  const lead = must(record.thresholds.find((outcome) => !outcome.passed));
+  const { passed: _passed, measured: _measured, ...bound } = lead;
+  const held = record.thresholds.map((outcome) => ({ ...outcome, passed: true }));
+  const unmeasured = { target: "run", metric: "p99", bound: "< 3s", comparison: "<", figure: 3000, passed: false } as const;
+  const teardownFailures = [{ kind: "hook", name: "AfterAll", hook: "afterAll", error: "gone", count: 1 }] as const;
+
+  it.each([
+    // 130: an interrupt, whatever its bounds say.
+    ["an interrupt", { stopped: true }, "stop", "Stopped early"],
+    ["an interrupt with every bound held", { stopped: true, thresholds: held }, "stop", "Stopped early"],
+    // 8: a threshold failed, stopOnFail stopped the load, or a bound went unmeasured on a load that ran its course.
+    ["a failed threshold", {}, "fail", "Failed"],
+    ["a stopOnFail stop", { stopped: true, stoppedBy: { ...bound, failingMs: 30_000 } }, "fail", "Failed"],
+    ["an unmeasured bound on a completed load", { thresholds: [...held, unmeasured] }, "fail", "Failed"],
+    // 1: a lost worker, the duration limit, or a teardown that failed.
+    ["a lost worker", { stopped: true, stoppedBy: { worker: 2, error: "Error: gone" } }, "fail", "Failed"],
+    ["the duration limit", { stopped: true, stoppedBy: { limit: "duration", durationMs: 60_000 } }, "fail", "Failed"],
+    ["a teardown alone", { thresholds: held, teardownFailures }, "fail", "Failed"],
+    // 0.
+    ["every bound held", { thresholds: held }, "pass", "Passed"],
+    ["nothing to judge", { iterations: 0, thresholds: [] }, "neutral", "No figures"],
+  ] as const)("%s", (_name, overrides, tone, label) => {
+    expect(verdictOf(cafeLoad(overrides as Parameters<typeof cafeLoad>[0]))).toMatchObject({ tone, label });
+  });
+
+  it("says no headline begins with the label", () => {
+    for (const overrides of [{}, { stopped: true, stoppedBy: { worker: 2, error: "Error: gone" } }, { thresholds: held, teardownFailures }] as const) {
+      expect(verdictOf(cafeLoad(overrides as Parameters<typeof cafeLoad>[0])).headline).not.toMatch(/^Failed/u);
+    }
+  });
+
+  it("says what an interrupt left: the bounds failed or held on what ran, those it could not measure, and the teardown", () => {
+    expect(verdictOf(cafeLoad({ stopped: true })).headline).toBe(
+      "The load was stopped before it ran its course. 1 of 4 thresholds failed on what ran: a step's p95."
+    );
+    expect(verdictOf(cafeLoad({ stopped: true, thresholds: held })).headline).toBe(
+      "The load was stopped before it ran its course. All 4 thresholds held on what ran."
+    );
+    expect(verdictOf(cafeLoad({ stopped: true, thresholds: [...held, unmeasured], teardownFailures })).headline).toBe(
+      "The load was stopped before it ran its course. 4 of 5 thresholds held on what ran. 1 threshold could not be measured. Teardown failed."
+    );
+  });
+
+  it("says why a load with no iteration finished failed, or that there is nothing to judge", () => {
+    const starved = { iterations: 0, thresholds: [unmeasured, { ...unmeasured, metric: "p95" }] } as const;
+    expect(verdictOf(cafeLoad(starved))).toMatchObject({
+      tone: "fail",
+      label: "Failed",
+      headline: "No iteration finished, so 2 thresholds could not be measured.",
+    });
+    expect(verdictOf(cafeLoad({ ...starved, teardownFailures })).headline).toBe(
+      "No iteration finished, so 2 thresholds could not be measured, and teardown failed."
+    );
+    expect(verdictOf(cafeLoad({ iterations: 0, thresholds: [], teardownFailures }))).toMatchObject({
+      tone: "fail",
+      headline: "No iteration finished, and teardown failed.",
+    });
+    // One still measured (dropped) is the headline's; the unmeasured one is not counted as failed in it.
+    const dropped = { target: "run", metric: "dropped", bound: "= 0", comparison: "=", figure: 0, measured: 4, passed: false } as const;
+    expect(verdictOf(cafeLoad({ iterations: 0, thresholds: [dropped, unmeasured] })).headline).toBe(
+      "1 of 2 thresholds failed: the run's dropped."
+    );
   });
 });
