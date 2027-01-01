@@ -152,32 +152,34 @@ export const DEFAULT_GROUP = "default";
 /** How often a group waiting for its start looks whether the load has been stopped. */
 const WAIT_SLICE_MS = 100;
 
-/** Waits until the clock reads `at`, or the load is stopped. */
 /** How long a stopped or failed load waits for the iterations still running, by default (PF11). */
 export const STOP_GRACE_MS = 30_000;
 
 /**
  * What a load rejects with when an iteration, or what records it, threw (D-228): `cause` is the first to throw, and
- * `abandoned` the iterations still running when the grace ran out. A cause's exit code is its own.
+ * `abandoned` the iterations still running when the grace, `graceMs`, ran out. A cause's exit code is its own.
  */
 export class LoadFailure extends Error {
   override readonly name = "LoadFailure";
   readonly cause?: unknown;
   readonly abandoned: number;
+  readonly graceMs: number;
   readonly exitCode?: number;
 
-  constructor(cause: unknown, abandoned: number) {
+  constructor(cause: unknown, abandoned: number, graceMs: number) {
     const message = cause instanceof Error ? cause.message : String(cause);
     const lost = abandoned === 1 ? "1 iteration" : `${abandoned} iterations`;
     super(abandoned > 0 ? `${message}, ${lost} abandoned after the grace` : message);
     // As the package's other errors set it: the compiled library has no `cause` option.
     Object.defineProperty(this, "cause", { configurable: true, enumerable: false, writable: false, value: cause });
     this.abandoned = abandoned;
+    this.graceMs = graceMs;
     const code = (cause as { exitCode?: unknown } | undefined)?.exitCode;
     if (typeof code === "number") this.exitCode = code;
   }
 }
 
+/** Waits until the clock reads `at`, or the load is stopped. */
 async function waitUntil(clock: DriverClock, at: number, signal: AbortSignal | undefined): Promise<void> {
   while (!signal?.aborted && clock.now() < at) {
     // eslint-disable-next-line no-await-in-loop -- one slice at a time, so a stop is seen
@@ -255,6 +257,8 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
   }
   const { load, signal } = options;
   const clock = options.clock ?? realClock;
+  // How long a stop, a failure, the schedule's end and the tear-down wait for what is still running (D-228).
+  const graceMs = options.graceMs ?? STOP_GRACE_MS;
   const seed = options.seed ?? DEFAULT_SEED;
   const grouped = options.groups !== undefined;
   const mix = options.mix ?? options.groups?.flatMap((group) => group.mix) ?? load.scenarios().map((scenario) => ({ scenario, weight: 1 }));
@@ -278,7 +282,6 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
     if (!setUpBegun) return [];
     // The tear-down has the grace too (D-228): one still running then is a failure of its own, named by the fixture or
     // hook it was inside, and the load goes on to its summary.
-    const graceMs = options.graceMs ?? STOP_GRACE_MS;
     const watch = watchTeardown();
     const graceOver = new AbortController();
     const torn = watch.run(() => load.tearDown());
@@ -587,7 +590,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
         const arm = (): void => {
           if (armed) return;
           armed = true;
-          void clock.sleep(options.graceMs ?? STOP_GRACE_MS, over.signal).then(resolve);
+          void clock.sleep(graceMs, over.signal).then(resolve);
         };
         if (halt.signal.aborted) arm();
         else halt.signal.addEventListener("abort", arm, { once: true });
@@ -611,7 +614,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
         stopHolding();
       }
     }
-    if (failure) throw new LoadFailure(failure.error, abandoned);
+    if (failure) throw new LoadFailure(failure.error, abandoned, graceMs);
     /** Of counts so far, those not sent with a window: all of them without onWindow, as with the figures. */
     const notSent = (total: OpenModelSummary, sentSoFar: OpenModelSummary): OpenModelSummary => ({
       arrived: total.arrived - sentSoFar.arrived,

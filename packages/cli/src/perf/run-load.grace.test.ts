@@ -99,7 +99,7 @@ describe("a load whose iteration fails", () => {
     const result = await settled({ load, model: { kind: "closed", vus: 2, iterations: 3 } });
     expect("error" in result && result.error).toBeInstanceOf(LoadFailure);
     const failure = (result as { error: LoadFailure }).error;
-    expect(failure).toMatchObject({ message: "the till jammed", abandoned: 0 });
+    expect(failure).toMatchObject({ message: "the till jammed", abandoned: 0, graceMs: 1000 });
     expect((failure.cause as Error).message).toBe("the till jammed");
     expect(started()).toBe(2);
     expect(result.at).toBeGreaterThanOrEqual(300);

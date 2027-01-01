@@ -1,6 +1,8 @@
 import { formatDiagnosticError, isDiagnosticError, type DiagnosticError } from "@autometa/errors";
+import { abandonedText } from "@autometa/messages/internal";
 import { ProjectError } from "@autometa/project";
 
+import { LoadFailure } from "../perf/run-load";
 import { formatStopErrors } from "../steps/introspection-text";
 
 /** The exit code of a command that stopped on an error that carries none: a bug, or an error the CLI does not know. */
@@ -32,10 +34,20 @@ const isLoadingStop = (error: DiagnosticError): error is ProjectError =>
  * `See` line for its code; the exit code is the error's own, or 1 when it has none. Anything that is not
  * a diagnostic is a bug: its stack, and exit code 1.
  *
+ * A load that failed (D-228) is its cause, printed as any error is and with its exit code, then the iterations its
+ * grace abandoned, when there were any.
+ *
  * This is for text output. Under `--json` a command prints the stopped document instead
  * (`stoppedDocument`, D-112), and calls this only for an error that document does not cover.
  */
 export const reportCommandError = (error: unknown, options: ReportCommandErrorOptions = {}): void => {
+  if (error instanceof LoadFailure) {
+    reportCommandError(error.cause, options);
+    const abandoned = abandonedText({ abandoned: error.abandoned, graceMs: error.graceMs, endedWorkers: [] });
+    // eslint-disable-next-line no-console -- CLI error reporting
+    if (abandoned !== undefined) console.error(abandoned);
+    return;
+  }
   if (isDiagnosticError(error)) {
     const lines = formatDiagnosticError(error);
     const rendered = options.render?.(error) ?? (isLoadingStop(error) ? formatStopErrors(error.diagnostics) : undefined);
