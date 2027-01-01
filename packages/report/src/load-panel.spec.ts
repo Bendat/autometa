@@ -389,6 +389,44 @@ describe("what slow iterations spend their time on (D-216)", () => {
     expect(poll.querySelector(".ld-parts")?.textContent).toContain("What the iterations over the bound spend");
   });
 
+  describe("in the lead card, for a definition used in more than one place", () => {
+    const slowRuns: StepRun[] = [
+      ...spread(80, 400, 900).map((ms) => ({ ms, operations: { getOrder: ms * 0.8 } })),
+      ...spread(20, 1100, 1600).map((ms) => ({ ms, operations: { getOrder: 200 } })),
+    ];
+    const fastRuns: StepRun[] = [
+      ...spread(80, 100, 200).map((ms) => ({ ms, operations: { getOrder: ms * 0.2 } })),
+      ...spread(20, 210, 300).map((ms) => ({ ms, operations: { getOrder: ms * 0.9 } })),
+    ];
+    /** The poll definition in "Order a coffee", then again in "Read the menu", each with the runs given. */
+    const twoPlaces = (first: readonly StepRun[], second: readonly StepRun[]): LoadSummaryRecord => {
+      const record = cafeLoad();
+      const poll = must(record.steps[1]);
+      const bound = { text: "< 1s", figure: 1000 };
+      return {
+        ...record,
+        steps: [
+          ...record.steps.map((step, at) => (at === 1 ? { ...step, ...stepFiguresOf(first, bound) } : step)),
+          { ...poll, scenario: "Read the menu", index: 9, ...stepFiguresOf(second, bound) },
+        ],
+      };
+    };
+    const leadMix = (document: ReportDocument): HTMLElement | null =>
+      must(section(document, "Threshold failed")).querySelector(".ld-parts");
+
+    it("takes the slow iterations from the place the lead ranks worst, not the first in the record, and names it", async () => {
+      const figure = must(leadMix(await open(twoPlaces(fastRuns, slowRuns))));
+      expect(figure.querySelector(".ld-parts-place")?.textContent).toBe("In Read the menu (the slowest of 2 places)");
+      expect(figure.querySelector(".ld-parts-place em")?.textContent).toBe("Read the menu");
+      // The slow place's parts: 20 iterations over the bound, mostly outside requests.
+      expect(figure.textContent).toContain("getOrder 200 ms");
+    });
+
+    it("shows none when two places are as bad as each other, rather than guess", async () => {
+      expect(leadMix(await open(twoPlaces(slowRuns, slowRuns)))).toBeNull();
+    });
+  });
+
   it("shows nothing under a step whose slow iterations spend their time as the typical ones do", async () => {
     const even = spread(100, 400, 1600).map((ms) => ({ ms, operations: { getOrder: ms * 0.2 } }));
     const record = cafeLoad();
@@ -840,6 +878,59 @@ describe("one disclosure idiom (D-218 L6)", () => {
     const withFolded = await sums({ operations: 3, count: 250, totalMs: 1_000 });
     expect(withFolded.find((row) => row.name === "3 other operations")).toMatchObject({ ms: 10, calls: "250" });
     expect(Math.abs(withFolded.reduce((sum, row) => sum + row.ms, 0) - mean)).toBeLessThanOrEqual(withFolded.length);
+  });
+});
+
+describe("a set-up step (perf: \"setup\")", () => {
+  /** The espresso step as a set-up step whose iterations failed four times, with or without a bound on its errors. */
+  const failingSetUp = (bound: boolean): LoadSummaryRecord => {
+    const base = cafeLoad();
+    const espresso = must(base.steps[0]);
+    return cafeLoad({
+      steps: [{ ...espresso, setUp: true, errors: 4 }, ...base.steps.slice(1)],
+      thresholds: [
+        ...base.thresholds,
+        ...(bound
+          ? [
+              {
+                target: "step" as const,
+                name: espresso.definition as string,
+                metric: "errors",
+                bound: "< 1",
+                comparison: "<" as const,
+                figure: 1,
+                measured: 4,
+                passed: false,
+              },
+            ]
+          : []),
+      ],
+    });
+  };
+  const espressoStep = async (record: LoadSummaryRecord): Promise<HTMLElement> => {
+    const document = await open(record);
+    await openScenario(document, "Order a coffee");
+    return must(all(document, ".step").find((each) => each.textContent?.includes("I order an espresso")));
+  };
+
+  it("reads failed, with its errors, when it failed its bound: it is left out of timing only", async () => {
+    const step = await espressoStep(failingSetUp(true));
+    expect(step.getAttribute("aria-label")).toBe("Failed threshold: When I order an espresso");
+    expect(step.className).toContain("st-failed");
+    const chips = [...step.querySelectorAll(".chip")].map((chip) => chip.textContent);
+    expect(chips).toEqual(expect.arrayContaining([expect.stringMatching(/^Failed · step errors/u), "Errors · 4"]));
+    // Still untimed: no wall time, no operations, no distribution.
+    expect(step.textContent).toContain("set-up · untimed");
+    expect(step.textContent).not.toContain("The step's wall time");
+    expect(step.querySelector(".ld-step-disc")).toBeNull();
+  });
+
+  it("is flagged with its errors as any step is, and passed only when nothing failed in it", async () => {
+    const step = await espressoStep(failingSetUp(false));
+    expect(step.getAttribute("aria-label")).toBe("Flagged: When I order an espresso");
+    expect([...step.querySelectorAll(".chip")].map((chip) => chip.textContent)).toContain("Errors · 4");
+    const clean = await espressoStep(cafeLoad({ steps: cafeLoad().steps.map((each, at) => (at === 0 ? { ...each, setUp: true } : each)) }));
+    expect(clean.getAttribute("aria-label")).toBe("Passed: When I order an espresso");
   });
 });
 
