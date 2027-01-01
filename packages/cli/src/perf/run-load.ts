@@ -320,10 +320,8 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
     let iterations = 0;
     // What has gone to onWindow already.
     let sent = 0;
-    let arrivals: OpenModelSummary | undefined;
-    let paced: OpenModelSummary | undefined;
-    // The arrivals and drops so far, as they happen, for a `dropped` bound's stopOnFail (PF28): `arrivals` is known only
-    // once each model has ended. What has gone to onWindow already is `sentArrivals`.
+    // The arrivals and drops, as they happen: for a `dropped` bound's stopOnFail (PF28), and for the outcome, which
+    // does not wait on a driver the grace abandoned (D-228). What has gone to onWindow already is `sentArrivals`.
     let live: { arrived: number; dropped: number } | undefined;
     let sentArrivals = { arrived: 0, dropped: 0 };
     /** Of `live`, the paced slots, and what of them has gone to onWindow. */
@@ -448,7 +446,8 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
           options.onTick?.(current());
           alongside?.check(current());
         }
-      })();
+        // A throw from a callback halts the load as an iteration's does: the drain and the grace apply (D-228).
+      })().catch(fail);
       watching = watch && !alongside
         ? (async () => {
             while (!finished) {
@@ -457,7 +456,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
               if (finished) return;
               watch.check(soFar());
             }
-          })()
+          })().catch(fail)
         : Promise.resolve();
     };
     let warming = false;
@@ -493,6 +492,11 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       // The models whose arrivals count (PF8): an open one, and a paced closed one with a duration (its slots).
       const counts =
         plan.model.kind === "open" || (plan.model.pacingMs !== undefined && plan.model.durationMs !== undefined);
+      // A model that counts has counts, though none arrived: 0 of 0.
+      if (counts) {
+        live ??= { arrived: 0, dropped: 0 };
+        if (plan.model.kind === "closed") livePaced ??= { arrived: 0, dropped: 0 };
+      }
       const driver = {
         clock,
         signal: halt.signal,
@@ -529,15 +533,10 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
         if (counts) arrive(true, plan.model.kind === "closed");
       };
       if (plan.model.kind === "closed") {
-        const ran = await runClosed({ ...driver, ...plan.model, ...ceilingOf(plan.model), onDrop });
-        // Only a paced model with a duration has slots it can leave unrun.
-        if (plan.model.pacingMs !== undefined && plan.model.durationMs !== undefined) {
-          paced = addArrivals(paced, ran);
-          arrivals = addArrivals(arrivals, ran);
-        }
+        await runClosed({ ...driver, ...plan.model, ...ceilingOf(plan.model), onDrop });
       } else {
         // The driver lasts its stages, though its last arrival is done early: a rate is over the whole of them.
-        arrivals = addArrivals(arrivals, await runOpen({ ...driver, ...plan.model, onDrop }));
+        await runOpen({ ...driver, ...plan.model, onDrop });
       }
       const span = spans.get(plan.name);
       if (span) span.endMs = clock.now() - loadStart;
@@ -564,11 +563,14 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       signal?.removeEventListener("abort", stop);
       finished = true;
       over.abort();
-      await watching;
-      await ticking;
-      health?.stop();
-      stopListening();
-      stopHolding();
+      try {
+        await watching;
+        await ticking;
+      } finally {
+        health?.stop();
+        stopListening();
+        stopHolding();
+      }
     }
     if (failure) throw new LoadFailure(failure.error, abandoned);
     // What is left of the series: the second under way, and what the last ticks did not take.
@@ -582,8 +584,8 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       ...(options.onWindow && series ? { seriesSeconds: unsent } : {}),
       wallMs: started === undefined ? 0 : clock.now() - started,
       iterations: iterations - sent,
-      ...(arrivals ? { arrivals } : {}),
-      ...(paced ? { paced } : {}),
+      ...(live ? { arrivals: { ...live } } : {}),
+      ...(livePaced ? { paced: { ...livePaced } } : {}),
       seed,
       stopped: signal?.aborted === true || cutAtLimit,
       ...(cutAtLimit ? { cutAtLimit: true as const } : {}),

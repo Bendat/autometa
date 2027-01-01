@@ -5,7 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { GeneratorHealth } from "./generator-health";
 import type { LoadRuntime, LoadScenario } from "./load-runtime";
+import type { RanLoad } from "./outcome";
 import { LoadFailure, runLoad, type RunLoadOptions } from "./run-load";
+import { evaluateThresholds } from "./thresholds";
 
 const scenario = (name: string): LoadScenario => ({ name, fullName: name, path: [], suites: [], tags: [], body: () => undefined });
 
@@ -56,8 +58,11 @@ const clock = {
 
 const mix = [{ scenario: scenario("Order a coffee"), weight: 1 }];
 
-/** Runs the load on the fake clock for long enough, and says when it settled, from its start. */
-const settled = async (options: Partial<RunLoadOptions> & Pick<RunLoadOptions, "load">) => {
+/**
+ * Runs the load on the fake clock for long enough, and says when it settled, from its start. With `realTurns`, the
+ * clock moves 100 ms at a time with a turn of the real event loop between, as Node reports a rejection nobody handled.
+ */
+const settled = async (options: Partial<RunLoadOptions> & Pick<RunLoadOptions, "load">, realTurns = false) => {
   const start = Date.now();
   let at: number | undefined;
   const running = runLoad({ clock, health, smoke: false, dispatcher: EventDispatcher.create(), mix, graceMs: 1000, ...options });
@@ -65,7 +70,16 @@ const settled = async (options: Partial<RunLoadOptions> & Pick<RunLoadOptions, "
     (value) => ({ value, at: (at = Date.now() - start) }),
     (error: unknown) => ({ error, at: (at = Date.now() - start) })
   );
-  await vi.advanceTimersByTimeAsync(10_000);
+  if (realTurns) {
+    for (let step = 0; step < 100; step += 1) {
+      // eslint-disable-next-line no-await-in-loop -- the clock and the real loop take turns
+      await vi.advanceTimersByTimeAsync(100);
+      // eslint-disable-next-line no-await-in-loop
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  } else {
+    await vi.advanceTimersByTimeAsync(10_000);
+  }
   expect(at).toBeDefined();
   return outcome;
 };
@@ -136,5 +150,72 @@ describe("a load that is stopped", () => {
     expect(value).toMatchObject({ kind: "ran", stopped: true });
     expect(value.abandoned).toBeUndefined();
     expect(result.at).toBeLessThan(400);
+  });
+});
+
+describe("a load whose own callbacks fail", () => {
+  const spies = () => {
+    const stopped = { health: 0, holding: 0 };
+    return {
+      stopped,
+      health: () =>
+        ({
+          tick: () => undefined,
+          stop: () => void (stopped.health += 1),
+          summary: () => ({ windows: 0, loopDelayP99Ms: 0, overloadedWindows: 0, overloaded: false, cpuMs: 0 }),
+        }) as unknown as GeneratorHealth,
+      exemplars: {
+        listen: () => () => void (stopped.holding += 1),
+        record: () => undefined,
+        candidates: () => [],
+      } as unknown as NonNullable<RunLoadOptions["exemplars"]>,
+    };
+  };
+
+  it.each([
+    ["a check on its own beat", { watch: { everyMs: 500, check: () => { throw new Error("the check broke"); } } }],
+    ["a check on the live line's beat", { watch: { everyMs: 1000, check: () => { throw new Error("the check broke"); } } }],
+    ["the live line", { onTick: () => { throw new Error("the check broke"); } }],
+  ] as const)("halts when %s throws, rejects with a LoadFailure, and still cleans up", async (_name, callbacks) => {
+    // The real event loop turns between the fake clock's steps: setImmediate is left real.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date", "performance"] });
+    const unhandled = vi.fn();
+    process.on("unhandledRejection", unhandled);
+    try {
+      const { load, started } = fakeLoad([]);
+      const { stopped, health: own, exemplars } = spies();
+      const result = await settled(
+        { load, health: own, exemplars, model: { kind: "closed", vus: 1, durationMs: 5000 }, ...callbacks },
+        true
+      );
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(unhandled).not.toHaveBeenCalled();
+      const failure = (result as { error: LoadFailure }).error;
+      expect(failure).toBeInstanceOf(LoadFailure);
+      expect((failure.cause as Error).message).toBe("the check broke");
+      // It halted: no iteration started long after the throw, at 0.5 s or 1 s.
+      expect(started()).toBeLessThan(150);
+      expect(stopped).toEqual({ health: 1, holding: 1 });
+    } finally {
+      process.off("unhandledRejection", unhandled);
+    }
+  });
+});
+
+describe("a load whose open driver is abandoned", () => {
+  it("keeps the arrivals it dropped, so a dropped bound still fails", async () => {
+    // One user, no queue, ten a second: the first arrival never ends, so each after it is dropped until the stop.
+    const { load } = fakeLoad(["hang"]);
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 450);
+    const result = await settled({
+      load,
+      signal: controller.signal,
+      model: { kind: "open", stages: [{ durationMs: 2000, from: 10, to: 10 }], maxVus: 1, maxQueued: 0 },
+    });
+    const outcome = (result as { value: RanLoad }).value;
+    expect(outcome).toMatchObject({ kind: "ran", stopped: true, abandoned: 1, arrivals: { arrived: 5, dropped: 4 } });
+    const [dropped] = evaluateThresholds({ run: { dropped: "= 0" } }, outcome);
+    expect(dropped).toMatchObject({ passed: false, measured: 4 });
   });
 });
