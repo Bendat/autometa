@@ -128,16 +128,20 @@ function latencyOf(record: LoadSummaryRecord, series: LoadSummarySeries, endMs: 
         name: nameOf(threshold),
         values: points.map(thresholdP95(series, at)),
       })),
-      bounds: bounded.map(({ threshold }) => {
+      bounds: bounded.flatMap(({ threshold }) => {
         const period = record.periods?.find((each) => each.name === threshold.period);
+        // A period the load ended before it reached has no windows to draw its bound over.
+        if (period && period.fromMs >= endMs) return [];
         const metric = threshold.metric === "p95" ? "" : `${threshold.metric} `;
-        return {
-          label: `${nameOf(threshold)} ${metric}${threshold.bound}`,
-          value: threshold.figure,
-          fromMs: period?.fromMs ?? 0,
-          toMs: period ? Math.min(period.toMs, endMs) : endMs,
-          failed: !threshold.passed,
-        };
+        return [
+          {
+            label: `${nameOf(threshold)} ${metric}${threshold.bound}`,
+            value: threshold.figure,
+            fromMs: period?.fromMs ?? 0,
+            toMs: period ? Math.min(period.toMs, endMs) : endMs,
+            failed: !threshold.passed,
+          },
+        ];
       }),
     };
   }
@@ -228,7 +232,10 @@ export function seriesOf(record: LoadSummaryRecord): SeriesView | undefined {
     open: record.groups.length > 1 || (record.periods?.length ?? 0) > 0,
     rate: { lines: rates },
     latency,
-    periods: (record.periods ?? []).map(({ name, fromMs, toMs }) => ({ name, fromMs, toMs: Math.min(toMs, endMs) })),
+    // Cut at the load's end; one it ended before reaching is not drawn (a stopped load's, say).
+    periods: (record.periods ?? [])
+      .filter(({ fromMs }) => fromMs < endMs)
+      .map(({ name, fromMs, toMs }) => ({ name, fromMs, toMs: Math.min(toMs, endMs) })),
     starts: groupNamesOf(record).length > 0 ? record.groups.map(({ name, startAtMs }) => ({ name, atMs: startAtMs })) : [],
     flags,
     readings,

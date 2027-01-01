@@ -105,6 +105,20 @@ describe("a load over time", () => {
     expect(view(bounded).latency.bounds.at(-1)).toMatchObject({ fromMs: 20_000, toMs: 50_000 });
   });
 
+  it("leaves out a period the load never reached, and its bounds, where a stopped load ends before it", () => {
+    const record = cafeOverTime();
+    // The load's 60 windows end at 60 s; "Late" was to start at 70 s.
+    const late = { ...must(record.periods?.[0]), name: "Late", fromMs: 70_000, toMs: 90_000 };
+    const reached = cafeOverTime({
+      periods: [...(record.periods ?? []), late],
+      thresholds: record.thresholds.map((each) => (each.target === "scenario" ? { ...each, period: "Late" } : each)),
+    });
+    const { periods, latency } = must(seriesOf(reached));
+    expect(periods.map((period) => period.name)).toEqual(["Café alone", "Under the feed"]);
+    expect(latency.bounds.map((bound) => bound.label)).toEqual(["searchMenu < 500ms", "searchMenu p99 < 800ms"]);
+    expect(latency.bounds.every((bound) => bound.fromMs < bound.toMs)).toBe(true);
+  });
+
   it("draws the scenarios' p95 only when no threshold bounds a time, the four slowest of many", () => {
     const record = cafeOverTime();
     const ungated = view(cafeOverTime({ thresholds: [must(record.thresholds[0])], series: ungatedSeries((point) => ({ ...point.p95, thresholds: [null] }), [null]) }));
