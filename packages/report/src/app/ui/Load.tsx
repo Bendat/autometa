@@ -88,8 +88,17 @@ const PAGE = 12;
 const scrollTo = (id: string): void =>
   void setTimeout(() => document.getElementById(id)?.scrollIntoView?.({ block: "start" }), 30);
 
-const stepId = (record: LoadSummaryRecord, place: Place): string =>
-  `ld-step-${record.scenarios.findIndex((entry) => scenarioIdOf(entry) === place.scenario)}-${place.step}`;
+const scenarioAt = (record: LoadSummaryRecord, scenario: string): number =>
+  record.scenarios.findIndex((entry) => scenarioIdOf(entry) === scenario);
+
+/** A scenario's row in the list, where its evidence takes the reader. */
+const scenarioAnchor = (record: LoadSummaryRecord, scenario: string): string => `ld-scenario-${scenarioAt(record, scenario)}`;
+
+const stepId = (record: LoadSummaryRecord, place: Place): string => `ld-step-${scenarioAt(record, place.scenario)}-${place.step}`;
+
+/** Where a place is drawn: its step's row, or its scenario's when it names no step. */
+const placeAnchor = (record: LoadSummaryRecord, place: Place): string =>
+  place.step === undefined ? scenarioAnchor(record, place.scenario) : stepId(record, place);
 
 /** A row's flags as chips: three at most, then `+N` (D-218 L2). */
 const Flags = ({ flags }: { flags: readonly Flag[] }) => <Chips facts={flags} />;
@@ -1188,7 +1197,7 @@ function Scenarios({
             // Its own time bound, when one is declared: under its p95, whether it held (D-218 L5).
             const bound = chartBound(record, "scenario", entry.scenario, entry.uri);
             return (
-              <li key={id}>
+              <li key={id} id={scenarioAnchor(record, id)}>
                 <button
                   class="ld-row ld-scenario"
                   aria-expanded={open}
@@ -1465,7 +1474,7 @@ function Panel({ record }: { record: LoadSummaryRecord }) {
   const jump = (place: Place): void => {
     const narrowings = { node: undefined, group: undefined };
     change({ open: true, filter: "all", ...narrowings, scenario: place.scenario, step: place.step, query: "", limit: Infinity });
-    scrollTo(stepId(record, place));
+    scrollTo(placeAnchor(record, place));
   };
   /** A card's link: the scenario open in the list, its examples listed, this one shown. */
   const openExample = ({ at, exemplar }: Example): void => {

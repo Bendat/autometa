@@ -947,6 +947,24 @@ describe("a load with groups (PF52)", () => {
     expect(scenarioRows(document)).toHaveLength(2);
   });
 
+  it("brings the scenario into view when its evidence opens a scenario, not a step", async () => {
+    const document = await open(grouped());
+    await press(document, /^Scenarios/);
+    // linkedom has no layout: what the page asks to scroll to is recorded, as a real browser would scroll it.
+    const asked: string[] = [];
+    const byId = document.getElementById.bind(document);
+    document.getElementById = (id: string) => {
+      asked.push(id);
+      return byId(id);
+    };
+    await press(document, "Open the scenario");
+    await tick();
+    // The row the jump opened, the scenario the failed bound names.
+    const target = byId(must(asked.at(-1)));
+    expect(target?.querySelector(".ld-scenario")?.getAttribute("aria-expanded")).toBe("true");
+    expect(target?.querySelector(".ld-scenario")?.textContent).toContain("Order a coffee");
+  });
+
   it("names the group in a scenario threshold's path", () => {
     const gate = gateOf(grouped());
     expect(gate.failed.map((row) => row.path)).toEqual(["Scenario in feed · from when the iteration was due"]);
