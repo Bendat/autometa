@@ -63,6 +63,11 @@ export interface RunLoadOptions {
   readonly periods?: PeriodPlan;
   /** Once the signal is cancelled, no iteration starts: a stop, a refused target or Ctrl-C. The figures so far are kept. */
   readonly signal?: AbortSignal;
+  /**
+   * How long a stopped or failed load waits for the iterations still running (PF11, D-228). Default: 30 s. Those still
+   * running then are abandoned: counted in the outcome's `abandoned`, or in the `LoadFailure` it rejects with.
+   */
+  readonly graceMs?: number;
   /** Called every `everyMs` while the load runs, with the figures so far: how a threshold stops a load that fails it. */
   readonly watch?: { readonly everyMs: number; readonly check: (soFar: RanLoad) => void };
   /** Called once a second during the measured load with the figures so far: the live line (PF31). */
@@ -145,6 +150,31 @@ export const DEFAULT_GROUP = "default";
 const WAIT_SLICE_MS = 100;
 
 /** Waits until the clock reads `at`, or the load is stopped. */
+/** How long a stopped or failed load waits for the iterations still running, by default (PF11). */
+export const STOP_GRACE_MS = 30_000;
+
+/**
+ * What a load rejects with when an iteration, or what records it, threw (D-228): `cause` is the first to throw, and
+ * `abandoned` the iterations still running when the grace ran out. A cause's exit code is its own.
+ */
+export class LoadFailure extends Error {
+  override readonly name = "LoadFailure";
+  readonly cause?: unknown;
+  readonly abandoned: number;
+  readonly exitCode?: number;
+
+  constructor(cause: unknown, abandoned: number) {
+    const message = cause instanceof Error ? cause.message : String(cause);
+    const lost = abandoned === 1 ? "1 iteration" : `${abandoned} iterations`;
+    super(abandoned > 0 ? `${message}, ${lost} abandoned after the grace` : message);
+    // As the package's other errors set it: the compiled library has no `cause` option.
+    Object.defineProperty(this, "cause", { configurable: true, enumerable: false, writable: false, value: cause });
+    this.abandoned = abandoned;
+    const code = (cause as { exitCode?: unknown } | undefined)?.exitCode;
+    if (typeof code === "number") this.exitCode = code;
+  }
+}
+
 async function waitUntil(clock: DriverClock, at: number, signal: AbortSignal | undefined): Promise<void> {
   while (!signal?.aborted && clock.now() < at) {
     // eslint-disable-next-line no-await-in-loop -- one slice at a time, so a stop is seen
@@ -203,7 +233,9 @@ async function onTheTerminal<T>(smoke: () => Promise<T>): Promise<T> {
 
 export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
   if (options.onWindow && (options.onTick || options.watch)) {
-    throw new RangeError("onWindow sends each second's figures away: the live line and the checks read them where they are sent");
+    throw new RangeError(
+      "onWindow cannot be combined with onTick or watch: it sends each second's figures away, and the live line and the checks read them where they are sent"
+    );
   }
   const { load, signal } = options;
   const clock = options.clock ?? realClock;
@@ -315,6 +347,32 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
     // Cancelled once the load has ended, so no one-a-second wait leaves its timer behind.
     const over = new AbortController();
     const done = new Promise<void>((resolve) => over.signal.addEventListener("abort", () => resolve(), { once: true }));
+    // Every driver stops starting iterations at the load's stop, or once an iteration has failed (D-228); those running
+    // are then waited for, at most the grace (PF11).
+    const halt = new AbortController();
+    const stop = (): void => halt.abort();
+    signal?.addEventListener("abort", stop, { once: true });
+    if (signal?.aborted) stop();
+    let failure: { readonly error: unknown } | undefined;
+    const fail = (error: unknown): void => {
+      failure ??= { error };
+      halt.abort();
+    };
+    let running = 0;
+    let idle: (() => void) | undefined;
+    /** Runs one iteration, or what records it, counted while it runs: a throw fails the load. */
+    const tracked = async <R>(work: () => Promise<R> | R): Promise<R> => {
+      running += 1;
+      try {
+        return await work();
+      } catch (error) {
+        fail(error);
+        throw error;
+      } finally {
+        running -= 1;
+        if (running === 0) idle?.();
+      }
+    };
     const spans = new Map<string, { startMs: number; endMs?: number }>();
     const spanOf = (plan: Plan): GroupSpan => {
       const planned = plan.startAtMs + plan.warmUpMs;
@@ -405,7 +463,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
     let warming = false;
     const run = async (plan: Plan): Promise<void> => {
       const weighted = plan.mix.map(({ scenario, weight }) => ({ item: scenario, weight }));
-      if (plan.startAtMs > 0) await waitUntil(clock, loadStart + plan.startAtMs, signal);
+      if (plan.startAtMs > 0) await waitUntil(clock, loadStart + plan.startAtMs, halt.signal);
       // The warm-up: the model's first stretch, untimed and unmeasured. It picks from its own sequence, so the measured
       // load picks the same scenarios for a seed however many warm-up iterations ran.
       if (plan.warmUpMs > 0) {
@@ -416,8 +474,9 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
         const warmUp = {
           clock,
           pick: createPicker(weighted, plan.seed),
-          ...(signal ? { signal } : {}),
-          iterate: (scenario: LoadScenario, vu: number) => load.iterate(scenario, { vu, group: plan.name, timed: false }),
+          signal: halt.signal,
+          iterate: (scenario: LoadScenario, vu: number) =>
+            tracked(() => load.iterate(scenario, { vu, group: plan.name, timed: false })),
           onIteration: () => undefined,
         };
         const model = warmUpModel(plan.model, plan.warmUpMs);
@@ -425,10 +484,10 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
         else await runOpen({ ...warmUp, ...model });
         // The measured schedule begins when the warm-up's time is up, not when its last iteration happens to end: for a
         // load with one model as for each group.
-        await waitUntil(clock, loadStart + plan.startAtMs + plan.warmUpMs, signal);
+        await waitUntil(clock, loadStart + plan.startAtMs + plan.warmUpMs, halt.signal);
       }
       // A load stopped before its measured schedule begins measures nothing.
-      const skipped = signal?.aborted === true;
+      const skipped = halt.signal.aborted;
       if (!skipped) begin();
       if (!skipped) spans.set(plan.name, { startMs: clock.now() - loadStart });
       // The models whose arrivals count (PF8): an open one, and a paced closed one with a duration (its slots).
@@ -436,25 +495,32 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
         plan.model.kind === "open" || (plan.model.pacingMs !== undefined && plan.model.durationMs !== undefined);
       const driver = {
         clock,
-        ...(signal ? { signal } : {}),
+        signal: halt.signal,
         pick: createPicker(weighted, plan.seed),
         iterate: (scenario: LoadScenario, vu: number, due: number) => {
           const period = periodOf(due);
           series?.started(plan.name);
           if (counts) arrive(false, plan.model.kind === "closed");
-          return load.iterate(scenario, { vu, group: plan.name, timed: true, ...(period !== undefined ? { period } : {}) });
+          return tracked(() =>
+            load.iterate(scenario, { vu, group: plan.name, timed: true, ...(period !== undefined ? { period } : {}) })
+          );
         },
         onIteration: (completed: Parameters<LoadMeasurements["recordIteration"]>[0]) => {
-          iterations += 1;
-          const errorGroup = measurements.recordIteration(completed);
-          // The iteration has just ended, so now less its latency is when it was due, on the load's clock.
-          const ended = clock.now() - loadStart;
-          options.exemplars?.record(completed, {
-            group: plan.name,
-            intendedMs: ended - completed.latencyMs,
-            startMs: ended - completed.serviceMs,
-            ...(errorGroup !== undefined ? { errorGroup } : {}),
-          });
+          try {
+            iterations += 1;
+            const errorGroup = measurements.recordIteration(completed);
+            // The iteration has just ended, so now less its latency is when it was due, on the load's clock.
+            const ended = clock.now() - loadStart;
+            options.exemplars?.record(completed, {
+              group: plan.name,
+              intendedMs: ended - completed.latencyMs,
+              startMs: ended - completed.serviceMs,
+              ...(errorGroup !== undefined ? { errorGroup } : {}),
+            });
+          } catch (error) {
+            fail(error);
+            throw error;
+          }
         },
       };
       const onDrop = (due: number): void => {
@@ -476,11 +542,26 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       const span = spans.get(plan.name);
       if (span) span.endMs = clock.now() - loadStart;
     };
+    let abandoned = 0;
     try {
-      await Promise.all(plans.map(run));
+      // A driver that throws at once (a closed model's users) leaves the others' iterations running: they are waited for.
+      const ended = Promise.all(plans.map(run)).then(() => undefined, fail);
+      const quiet = async (): Promise<void> => {
+        await ended;
+        if (running > 0) await new Promise<void>((resolve) => (idle = resolve));
+      };
+      // Stopped or failed, the load waits for those running at most the grace, from the stop or the first failure.
+      const graceOver = new Promise<void>((resolve) => {
+        const arm = (): void => void clock.sleep(options.graceMs ?? STOP_GRACE_MS, over.signal).then(resolve);
+        if (halt.signal.aborted) arm();
+        else halt.signal.addEventListener("abort", arm, { once: true });
+      });
+      await Promise.race([quiet(), graceOver]);
+      abandoned = running;
       // A share with no group has nothing to run, and still measures (nothing) like any other.
-      if (!signal?.aborted) begin();
+      if (!halt.signal.aborted) begin();
     } finally {
+      signal?.removeEventListener("abort", stop);
       finished = true;
       over.abort();
       await watching;
@@ -489,6 +570,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       stopListening();
       stopHolding();
     }
+    if (failure) throw new LoadFailure(failure.error, abandoned);
     // What is left of the series: the second under way, and what the last ticks did not take.
     const unsent = series?.drain(true) ?? [];
     const builder = options.onWindow ? undefined : options.series?.builder;
@@ -505,6 +587,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       seed,
       stopped: signal?.aborted === true || cutAtLimit,
       ...(cutAtLimit ? { cutAtLimit: true as const } : {}),
+      ...(abandoned > 0 ? { abandoned } : {}),
       ...(health ? { generator: health.summary() } : {}),
       groups: plans.map(spanOf),
       ...(options.exemplars && !options.onWindow ? { exemplars: options.exemplars.candidates() } : {}),
