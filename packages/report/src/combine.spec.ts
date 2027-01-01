@@ -6,8 +6,10 @@ import type { Envelope } from "@cucumber/messages";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { fixtureEnvelopes, fixtureRun } from "./__tests__/helpers.js";
+import { cafeLoad } from "./__tests__/load-summary.js";
 import { inEnvironment, shardOf, urisOf } from "./__tests__/shards.js";
 import { buildReport, readHistoryFile, readReport } from "./build.js";
+import { LOAD_SUMMARY_MEDIA_TYPE } from "./app/media-types.js";
 import { AM3401, AM3413 } from "./errors.js";
 import type { Run, TreeNode } from "./model/types.js";
 
@@ -284,6 +286,33 @@ describe("streams of several environments", () => {
       AM3413,
       `the environment is "ci" in "${named}" and "${unnamed}" records none`
     );
+  });
+});
+
+describe("streams of several loads", () => {
+  /** The stream, with a load's summary attached to its run, as `autometa perf` attaches one. */
+  const withLoad = (envelopes: readonly Envelope[]): Envelope[] => {
+    const finished = envelopes.findIndex((envelope) => envelope.testRunFinished);
+    const summary = {
+      attachment: { mediaType: LOAD_SUMMARY_MEDIA_TYPE, body: JSON.stringify(cafeLoad()), contentEncoding: "IDENTITY" },
+    } as Envelope;
+    return [...envelopes.slice(0, finished), summary, ...envelopes.slice(finished)];
+  };
+
+  it("are refused: the report shows one load, and would read the first one's verdict for both", async () => {
+    const messages = [await stream("load-1.ndjson", withLoad(first)), await stream("load-2.ndjson", withLoad(second))];
+    await refusal(
+      readReport({ messages }),
+      AM3413,
+      'a load summary is in "load-1.ndjson" and another in "load-2.ndjson": a report shows one load'
+    );
+  });
+
+  it("combine when only one of them holds a load", async () => {
+    const run = await readReport({
+      messages: [await stream("with-load.ndjson", withLoad(first)), await stream("without.ndjson", second)],
+    });
+    expect(run.runAttachments.map((id) => run.attachments[id]?.mediaType)).toContain(LOAD_SUMMARY_MEDIA_TYPE);
   });
 });
 
