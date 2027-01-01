@@ -3,6 +3,7 @@
  * hooks, one untimed iteration of each scenario as a smoke gate, the measured load, then the `afterAll` hooks.
  * Nothing here reads config or the command line: the caller hands it the registered scenarios and the model.
  */
+import { perfDurationMs, type PerfConfig } from "@autometa/config";
 import type { EventDispatcher } from "@autometa/events";
 import { installConsoleCapture, isConsoleCaptured, releaseConsoleCapture } from "@autometa/executor/internal";
 import type { LoadTeardownFailure } from "@autometa/messages";
@@ -154,6 +155,10 @@ const WAIT_SLICE_MS = 100;
 
 /** How long a stopped or failed load waits for the iterations still running, by default (PF11). */
 export const STOP_GRACE_MS = 30_000;
+
+/** A load's grace in milliseconds: its environment's `perf.grace`, or {@link STOP_GRACE_MS}. */
+export const graceMsOf = (perf: Pick<PerfConfig, "grace">): number =>
+  perf.grace !== undefined ? perfDurationMs(perf.grace) : STOP_GRACE_MS;
 
 /**
  * What a load rejects with when an iteration, or what records it, threw (D-228): `cause` is the first to throw, and

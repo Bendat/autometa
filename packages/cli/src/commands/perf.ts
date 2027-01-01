@@ -14,7 +14,7 @@ import { DiagnosticError } from "@autometa/errors";
 import { redact, registerEnvironmentSecrets } from "@autometa/env";
 import { loadSummaryAttachment, type LoadTeardownFailure } from "@autometa/messages";
 import { teardownText } from "@autometa/messages/internal";
-import { NOT_A_DURATION_CODE, notADuration, parsePerfDuration, perfDurationMs } from "@autometa/config";
+import { NOT_A_DURATION_CODE, notADuration, parsePerfDuration } from "@autometa/config";
 import { releaseConsoleCapture } from "@autometa/executor/internal";
 import { installDefaultTransport } from "@autometa/http/internal";
 import { createUndiciTransport } from "@autometa/http/undici";
@@ -42,7 +42,7 @@ import { teardownFailuresOfLoad } from "../perf/teardown";
 import { describeModel, formatDuration, resolveLoadModel, type ModelOverrides } from "../perf/model";
 import { periodHeaderLine, periodPlanOf, resolveLoadPeriods } from "../perf/periods";
 import { liveLine, type LiveGroup } from "../perf/live-line";
-import { DEFAULT_GROUP, DEFAULT_SEED, runLoad, STOP_GRACE_MS } from "../perf/run-load";
+import { DEFAULT_GROUP, DEFAULT_SEED, graceMsOf, runLoad } from "../perf/run-load";
 import type { LoadModel } from "../perf/model";
 import type { RanLoad } from "../perf/outcome";
 import { registerLoadSecrets } from "../perf/secrets";
@@ -185,7 +185,7 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
   const seed = options.seed ?? DEFAULT_SEED;
   const workers = options.workers ?? perf.workers ?? 1;
   // How long the load waits for what is still running when it is stopped, fails or reaches its end (D-228).
-  const graceMs = perf.grace !== undefined ? perfDurationMs(perf.grace) : STOP_GRACE_MS;
+  const graceMs = graceMsOf(perf);
   if (workers > users) {
     throw new DiagnosticError(
       AM3607,
