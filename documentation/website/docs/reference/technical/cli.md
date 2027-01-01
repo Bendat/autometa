@@ -287,7 +287,7 @@ Tags are plain labels unless Autometa gives one a meaning, or keeps it for one. 
 | --- | --- | --- |
 | `@concurrent`, `@sequential` | Choose the execution mode of the scenarios under them. The names are not case-sensitive. | The hosts hand it to their own `describe`; the standalone runtime runs the scenarios one after another. |
 | `@serial` | The feature file runs last and alone when the run has [workers](#workers). On a feature, a rule, a scenario, an outline or an Examples block it takes the whole file. See [Serial files](#serial-files). | The standalone runtime. Under Vitest, Jest and Playwright it is a plain tag. |
-| `@perf`, `@perf:<anything>` | Reserved for the performance mode. The tag does nothing, and a scenario that carries one gets the warning [AM1028](./error-codes.md#am1028): rename it. | Every host. |
+| `@perf`, `@perf:weight=<number>` | Puts a scenario in the load of [`autometa perf`](#autometa-perf), and weights it. Any other `@perf:` tag puts it in too but means nothing more, and gets the warning [AM1028](./error-codes.md#am1028); a weight that is not a number above 0 is [AM3604](./error-codes.md#am3604). Under every other command the scenario runs as any other. | `autometa perf`. Checked by `verify` and the preflight; `steps` shows AM1028. |
 | `@scope(<group>)`, `@scope(<group>:<module>)` | Places a feature on a group or module of the [suite tree](../../concepts/how-autometa-decides-what-runs.md#overriding-scope-with-tags). | Every host. |
 | `@skip` | A scenario that carries it is skipped, not run. It is the default of [`test.skipTag`](#skipping-with-skip), which changes or turns off the tag. | Every host. |
 | `@id:<value>` | Names a scenario or outline, so a [quarantine](./quarantine.md) entry can name it as `"id": "<value>"` and keep naming it when the scenario is renamed or moved. | Every host. |
@@ -1005,8 +1005,8 @@ The report goes to standard error, so what a run writes to standard output is un
 | A node whose env would fail: a required key with no value, a value that does not parse ([AM2524](./error-codes.md#am2524)), or a `requires` that is not met under `env.onMissing: "fail"` ([AM2525](./error-codes.md#am2525)) | Prints an `Env` section, one entry per node, with the number of selected scenarios that fail on it and the words the run gives; never a value. The run continues, and those scenarios fail when they start, as they do without a preflight. A node whose scenarios would be *pending* prints nothing. Under `--strict` it stops. | `1` when the run ends, or `4` under `--strict` |
 | A step file that throws or does not compile ([AM1109](./error-codes.md#am1109)), that throws a diagnostic of its own while it loads (a mapping with a mistyped key: [AM4501](./error-codes.md#am4501), reported under that code), or that does something only a hook or step may do while it loads ([AM1108](./error-codes.md#am1108)) | Prints it and stops. When load errors and config errors are both present, `3` is used. | `3` |
 | An undefined or ambiguous step ([AM2101](./error-codes.md#am2101), [AM2102](./error-codes.md#am2102)), a table or doc string that does not fit its step's definition ([AM2301](./error-codes.md#am2301) to [AM2304](./error-codes.md#am2304), [AM2309](./error-codes.md#am2309), [AM2312](./error-codes.md#am2312)), a step defined only out of scope ([AM2103](./error-codes.md#am2103), [AM2104](./error-codes.md#am2104)), or a warning | Prints it and the run continues, with the scenarios failing as they did. | unchanged |
-| One `@id:` value on two scenarios ([AM2115](./error-codes.md#am2115)), a [quarantine](./quarantine.md) entry that has expired ([AM7002](./error-codes.md#am7002)) or names more than one scenario ([AM7004](./error-codes.md#am7004)), an entry that names none ([AM7003](./error-codes.md#am7003)), or a `@failing` or `@fails` tag ([AM2402](./error-codes.md#am2402)) | Prints it and the run continues. | unchanged |
-| An entry of `test.serial` that matches no feature file ([AM1027](./error-codes.md#am1027)), or a `@perf` or `@perf:...` tag, which is reserved ([AM1028](./error-codes.md#am1028)), or two scenarios that cannot be told apart ([AM2114](./error-codes.md#am2114)) | Prints it and the run continues. | unchanged |
+| One `@id:` value on two scenarios ([AM2115](./error-codes.md#am2115)), a `@perf:weight=` that is not a number above 0 ([AM3604](./error-codes.md#am3604)), a [quarantine](./quarantine.md) entry that has expired ([AM7002](./error-codes.md#am7002)) or names more than one scenario ([AM7004](./error-codes.md#am7004)), an entry that names none ([AM7003](./error-codes.md#am7003)), or a `@failing` or `@fails` tag ([AM2402](./error-codes.md#am2402)) | Prints it and the run continues. | unchanged |
+| An entry of `test.serial` that matches no feature file ([AM1027](./error-codes.md#am1027)), or a `@perf:` tag that performance mode does not read ([AM1028](./error-codes.md#am1028)), or two scenarios that cannot be told apart ([AM2114](./error-codes.md#am2114)) | Prints it and the run continues. | unchanged |
 | A quarantine file that is not valid ([AM7001](./error-codes.md#am7001)) | Prints it and stops, before anything starts. | `2` |
 | The same, under `--strict` | Prints it and stops. | `4` |
 | Information | Printed, and it never stops a run. | unchanged |
@@ -1485,6 +1485,56 @@ autometa steps --json | jq -r '.diagnostics[] | select(.code == "AM2101") | "\(.
 `--format github-matrix` on `list` is not an Autometa document: it prints a matrix on standard output, or nothing, with the error on standard error.
 
 ---
+
+## `autometa perf`
+
+Runs the scenarios tagged `@perf` as a load: many iterations, on many virtual users at once, against the origins the environment lists in `perf.targets` and nowhere else. It prints how long each scenario, step and HTTP call took, and how many failed. [Run your suite as a load test](../../how-to/running/run-a-load-test.md) walks through it.
+
+```bash
+autometa perf -e <environment> [paths...] [options]
+```
+
+`perf` runs in this process on the standalone runtime, whatever `runner` the config names. It loads the config, the step files and the features as `autometa run --standalone` does, then:
+
+1. Checks that the environment declares `perf` ([AM3603](./error-codes.md#am3603)), that the model keeps within its limits ([AM3602](./error-codes.md#am3602)), that at least one scenario is tagged for the load ([AM3605](./error-codes.md#am3605)), that with `perf.groups` each of those is selected by one group ([AM3610](./error-codes.md#am3610)), that `perf.periods` neither overlap nor pass the load's planned end ([AM3611](./error-codes.md#am3611)), and that every threshold names a scenario, step or period the load has ([AM3606](./error-codes.md#am3606)).
+2. Prints the environment, its targets, the model or [each group](../../how-to/running/scale-a-load-test.md#give-groups-of-scenarios-a-model-each), the [periods](../../how-to/running/scale-a-load-test.md#compare-periods) when it declares any, the limits and the mix.
+3. Runs each suite's `BeforeAll` hooks, then each scenario once, untimed. If one fails, the load does not start. Then, with `perf.warmUp`, the model runs that long unmeasured.
+4. Runs the load, refusing any request through `fetch` or Autometa's clients to an origin `perf.targets` does not list ([AM3601](./error-codes.md#am3601); [what is and is not checked](../../how-to/running/scale-a-load-test.md#what-the-target-guard-covers)).
+5. Runs the `AfterAll` hooks, prints the figures, and judges the thresholds (exit code `8` when one fails).
+
+A scenario is in the load when it or its feature carries `@perf` or any `@perf:` tag. `@perf:weight=N` sets its share of the mix (default 1, [AM3604](./error-codes.md#am3604) for a weight that is not a number above 0), and an outline's weight is shared by its rows. This is the command's own rule and not a tag expression: `-t` and `test.tagFilter` narrow the load further, and nothing widens it.
+
+### Options
+
+| Option | Description |
+| --- | --- |
+| `[paths...]` | Feature files, folders or globs to take the load's scenarios from. Default: the whole project. |
+| `-e, --environment <name>` | The environment whose `perf` block declares the load. Required in practice: `default` cannot declare one. |
+| `-c, --config <path>` | The config file, as for `run`. |
+| `-t, --tags <expression>` | Narrows the load further. |
+| `-g, --group <group>`, `-m, --module <module>` | Narrow the modules, as for `run`. |
+| `--vus <n>` | A closed model's virtual users, or an open model's `maxVus`. |
+| `--rate <n>` | An open model's arrivals a second, held steady. Replaces its `stages`. |
+| `--duration <duration>` | How long the load runs, a [duration](./configuration.md#durations-under-perf) with its unit: `30s`, `5m`, `1m30s`. A closed model runs for it in place of `iterations`. |
+| `--iterations <n>` | A closed model's iterations for each virtual user, in place of `duration`. |
+| `--seed <n>` | The seed the mix is picked with. Default: 1, so two loads of a suite run the same sequence. |
+| `--workers <n>` | How many processes carry the load. Default: 1, this process. Each [worker](../../how-to/running/scale-a-load-test.md#carry-more-users-with-workers) drives its share of the model with its own clock; the figures and the thresholds are of the whole load. No more workers than virtual users ([AM3607](./error-codes.md#am3607)). |
+| `--record-assertions` | Every iteration records its assertions, so the examples list what each step asserted, as [`perf.assertionRecords: "all"`](./configuration.md#perf) does, whatever the config says. For debugging: latencies include the cost. |
+| `--format messages[:path]` | Writes the load's [Messages stream](./messages.md), by default to `reports/run.ndjson`; the path is relative to the folder you run from, as for `run`: the head and the [run record](./messages.md#the-run-record) as any run writes them, then the warm-up iteration of each scenario as its test cases, with their ordinary results (a smoke failure shows with its steps), then the load-summary record as an attachment of the test run, then `testRunFinished`, `success: false` when a threshold failed or the load was stopped. The load's iterations are never test cases. Once only. |
+| `--format json:<path>` | Writes the [load-summary record](./messages.md#autometa-media-types) to the path, relative to the folder you run from: each group's model as run, a latency histogram per scenario, step and HTTP operation, the error groups and each threshold's outcome, redacted. Written when the load ran, whether it passed or not; not when it did not start. Repeatable. Any other format is refused before the load starts. |
+| `--dry-run` | Print the environment, model, limits and mix, and send nothing. |
+
+An override that does not fit the model is a usage error with exit code 2: `--rate` on a closed model, `--iterations` on an open one, or `--duration` alone on an open model with `stages`. With `perf.groups`, all four of `--vus`, `--rate`, `--duration` and `--iterations` are: each group's model is its own. `test.retries` and `test.repeat` do not apply: each iteration runs once, and the command says so when the config sets them.
+
+### Exit codes
+
+| Code | When |
+| --- | --- |
+| `0` | The load ran its course. |
+| `1` | A scenario failed its untimed run, a feature could not be loaded, or, while every threshold held, the load did not run its course: a worker ended before its share was done ([AM3608](./error-codes.md#am3608)), or a closed model that counts iterations reached `perf.limits.duration`. |
+| `2` | A usage error, AM3601 to AM3607, AM3610 or AM3611. |
+| `8` | A threshold failed: the load ran, and a bound on it was not met. With none declared, the run's error rate must stay below 1%. |
+| `130` | Stopped with Ctrl-C: no iteration starts after it, those running end, and the figures so far are printed. |
 
 ## `autometa list`
 
@@ -2036,7 +2086,7 @@ autometa verify [paths...] [options]
 | Stage | What it proves | Built on |
 | --- | --- | --- |
 | `parse` | the config loads and its keys are known; every event, support and step file imports (in [introspection mode](../../concepts/for-tool-authors/project-api.md#introspection-mode), as `steps` does, with the detectors as warnings); every feature file parses; `-g`, `-m`, `-t` and the paths name something that exists; a selected feature on a config group or module with no node is a warning ([AM2532](./error-codes.md#am2532)); the [quarantine file](./quarantine.md), if there is one, is valid ([AM7001](./error-codes.md#am7001)); two scenarios of a feature that nothing tells apart are a warning ([AM2114](./error-codes.md#am2114)) | `loadProject` and `resolveLoadedProject` |
-| `resolve` | every step of the verified scenarios binds to exactly one definition its feature's node can see: undefined ([AM2101](./error-codes.md#am2101)), ambiguous ([AM2102](./error-codes.md#am2102)) and out-of-scope ([AM2103](./error-codes.md#am2103), [AM2104](./error-codes.md#am2104)) steps are errors; on a suite tree, a step whose feature gives it a table or doc string its definition does not declare ([AM2302](./error-codes.md#am2302), [AM2309](./error-codes.md#am2309)), or lacks one it declares and does not make `.optional()` ([AM2301](./error-codes.md#am2301), [AM2309](./error-codes.md#am2309)), or writes a table header that does not fit the columns the definition declares ([AM2303](./error-codes.md#am2303), [AM2304](./error-codes.md#am2304), [AM2312](./error-codes.md#am2312)), is an error at the feature's line; [AM2105](./error-codes.md#am2105) to [AM2107](./error-codes.md#am2107) are warnings; a [quarantine](./quarantine.md) entry that has expired ([AM7002](./error-codes.md#am7002)) or names more than one scenario ([AM7004](./error-codes.md#am7004)) is an error, as is one `@id:` value on two scenarios ([AM2115](./error-codes.md#am2115)); one that names none ([AM7003](./error-codes.md#am7003)) and a `@failing` or `@fails` tag ([AM2402](./error-codes.md#am2402)) are warnings, as are a reserved `@perf` tag ([AM1028](./error-codes.md#am1028)) and, from the command itself, an entry of `test.serial` that matches no feature file ([AM1027](./error-codes.md#am1027)) | [`planProject`](../../concepts/for-tool-authors/project-api.md#planprojectmodel-options), as `autometa steps` and the [preflight](#the-preflight) use it |
+| `resolve` | every step of the verified scenarios binds to exactly one definition its feature's node can see: undefined ([AM2101](./error-codes.md#am2101)), ambiguous ([AM2102](./error-codes.md#am2102)) and out-of-scope ([AM2103](./error-codes.md#am2103), [AM2104](./error-codes.md#am2104)) steps are errors; on a suite tree, a step whose feature gives it a table or doc string its definition does not declare ([AM2302](./error-codes.md#am2302), [AM2309](./error-codes.md#am2309)), or lacks one it declares and does not make `.optional()` ([AM2301](./error-codes.md#am2301), [AM2309](./error-codes.md#am2309)), or writes a table header that does not fit the columns the definition declares ([AM2303](./error-codes.md#am2303), [AM2304](./error-codes.md#am2304), [AM2312](./error-codes.md#am2312)), is an error at the feature's line; [AM2105](./error-codes.md#am2105) to [AM2107](./error-codes.md#am2107) are warnings; a [quarantine](./quarantine.md) entry that has expired ([AM7002](./error-codes.md#am7002)) or names more than one scenario ([AM7004](./error-codes.md#am7004)) is an error, as is one `@id:` value on two scenarios ([AM2115](./error-codes.md#am2115)); one that names none ([AM7003](./error-codes.md#am7003)) and a `@failing` or `@fails` tag ([AM2402](./error-codes.md#am2402)) are warnings, as are a `@perf:` tag that performance mode does not read ([AM1028](./error-codes.md#am1028)); a perf weight that is not a number above 0 ([AM3604](./error-codes.md#am3604)) is an error and, from the command itself, an entry of `test.serial` that matches no feature file ([AM1027](./error-codes.md#am1027)) | [`planProject`](../../concepts/for-tool-authors/project-api.md#planprojectmodel-options), as `autometa steps` and the [preflight](#the-preflight) use it |
 | `bind` | for every bound step, the parameter types of the step's own runner convert the arguments the feature gives (every example row of an outline), exactly as a run does before it calls the handler; a transform that throws or rejects is [AM2110](./error-codes.md#am2110) | the executor's argument conversion, and the live table |
 
 A stage that did not run says why: `blocked-by:<stage>`. Without `--all-stages`, every stage after the first failing one is `blocked-by:` that stage. A warning does not fail a stage.

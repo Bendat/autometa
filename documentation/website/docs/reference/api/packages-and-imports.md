@@ -115,7 +115,7 @@ export const cafe = root.group("cafe", {
 });
 ```
 
-A fixture is a value a node builds for the steps and hooks beneath it, in the scope you give it (`run`, `worker`, `feature` or `scenario`), and tears down when the scope ends. `override(...)` replaces an inherited one, `layers(...)` lets one read another declared above it, and `packageFixture(...)` puts a fixture at the top of the world, as `httpClient` does for `http`. See [Fixtures](./suite-tree-api.md#fixtures).
+A fixture is a value a node builds for the steps and hooks beneath it, in the scope you give it (`run`, `worker`, `vu`, `feature` or `scenario`), and tears down when the scope ends. `override(...)` replaces an inherited one, `layers(...)` lets one read another declared above it, and `packageFixture(...)` puts a fixture at the top of the world, as `httpClient` does for `http`. See [Fixtures](./suite-tree-api.md#fixtures).
 
 ## Environment variables
 
