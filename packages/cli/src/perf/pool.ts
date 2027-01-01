@@ -105,17 +105,21 @@ function shareFor(options: LoadPoolOptions, k: number): Pick<LoadWorkerInit, "mo
 /** When a group's measured schedule is due to begin, on the load's clock. */
 const dueFrom = (group: PoolGroup): number => group.startAtMs + group.warmUpMs;
 
-/** A group over every worker that reported it: from the first to start measuring it to the last to finish it. */
+/**
+ * A group over every worker that ran it: from the first to start measuring it to the last to finish it. `lostAt` is
+ * when the load ended, when a worker that carried some of the group was lost.
+ */
 function spanOf(group: PoolGroup, reported: readonly GroupSpan[], lostAt: number | undefined): GroupSpan {
   const named = { name: group.name, scenarios: group.mix.map(({ scenario }) => scenario) };
+  const due = dueFrom(group);
   // A worker the load was stopped in before the group's turn reports it as taking no time.
   const ran = reported.filter((span) => span.name === group.name && span.endMs > span.startMs);
-  if (ran.length > 0) {
-    return { ...named, startMs: Math.min(...ran.map((span) => span.startMs)), endMs: Math.max(...ran.map((span) => span.endMs)) };
-  }
-  // A worker that was lost reports no span: its group ran, if its time had come, until the load ended.
-  const startMs = dueFrom(group);
-  return { ...named, startMs, endMs: Math.max(startMs, lostAt ?? startMs) };
+  // A worker that was lost reports no span: its part of the group ran, if its time had come, until the load ended,
+  // however soon the others were done with theirs.
+  const lost = lostAt !== undefined && lostAt > due ? [{ startMs: due, endMs: lostAt }] : [];
+  const spans = [...ran, ...lost];
+  if (spans.length === 0) return { ...named, startMs: due, endMs: due };
+  return { ...named, startMs: Math.min(...spans.map((span) => span.startMs)), endMs: Math.max(...spans.map((span) => span.endMs)) };
 }
 
 /**
@@ -209,6 +213,8 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
     graceTimer ??= setTimeout(endWaiting, graceMs + WORKER_REPORT_MS);
   };
   let lost = false;
+  // The groups the lost workers carried some of: those run on, for the time they were running, until the load ended.
+  const lostGroups = new Set<string>();
   let began = 0;
   const now = () => performance.now();
   // A load with one model is one group of the whole mix, warming up as `init` says.
@@ -260,6 +266,8 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
     health.stop();
     health = undefined;
   };
+  /** The groups each worker's share carries some of. */
+  const carried = new Map<number, readonly string[]>();
   const figuresIn = new Set<number>();
   const settle = (number: number): void => {
     figuresIn.add(number);
@@ -270,6 +278,7 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
       let ready = 0;
       let ended = 0;
       const lose = (number: number, error: Error): void => {
+        for (const name of carried.get(number) ?? []) lostGroups.add(name);
         if (!lost) {
           lost = true;
           options.onLost?.(number, error);
@@ -279,6 +288,7 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
       for (let k = 0; k < workers; k += 1) {
         const number = k + 1;
         const share = shareFor(options, k);
+        carried.set(number, share.loadGroups ? share.loadGroups.map((group) => group.name) : share.model ? [DEFAULT_GROUP] : []);
         const child = start(number);
         children.push(child);
         const state = { child, finished: false, inFlight: 0, ended: false };
@@ -344,10 +354,14 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
               iterations += message.done.iterations;
               options.series?.add(message.done.series ?? []);
               settle(number);
-              // Its tear-down has the grace too: a worker hung in it is ended, its figures counted.
+              // Its tear-down has the grace too: a worker hung in it is ended, its figures counted. One whose tear-down
+              // is over but whose process is still held open, by a request it cannot close, is ended as well; it is not
+              // listed, as its tear-down ran.
               bounds.push(
                 setTimeout(() => {
-                  if (!tornDown && !state.ended && alive(child)) endWorker(number, state);
+                  if (state.ended || !alive(child)) return;
+                  if (tornDown) child.kill("SIGKILL");
+                  else endWorker(number, state);
                 }, graceMs + WORKER_REPORT_MS)
               );
               break;
@@ -416,7 +430,8 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
   const paced = [...livePaced.values()].reduce<OpenModelSummary | undefined>(addArrivals, undefined);
   const generator = generatorOf(done.flatMap((each) => (each.generator ? [each.generator] : [])), own);
   const reported = done.flatMap((each) => each.groups ?? []);
-  const spans = groups.map((group) => spanOf(group, reported, lost ? elapsed() : undefined));
+  const endedAt = elapsed();
+  const spans = groups.map((group) => spanOf(group, reported, lostGroups.has(group.name) ? endedAt : undefined));
   const measured = spans.filter((span) => span.endMs > span.startMs);
   const exemplars = done.flatMap((each) => each.exemplars ?? []);
   const wallMs =

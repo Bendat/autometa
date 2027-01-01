@@ -185,6 +185,25 @@ describe("a stopped load's workers, past the grace (D-228)", () => {
     expect(took).toBeLessThan(GRACE_MS + WORKER_REPORT_MS + 500);
   });
 
+  it("ends a worker whose tear-down is over but whose process never exits, and lists it not", async () => {
+    // Worker 1 has said all it has to say, then holds its process open: a request its client cannot close, say.
+    const doneAt: number[] = [];
+    const { start, children } = standIns([0, 0], () => undefined, (worker, child) => {
+      if (worker === 1) return finish(child);
+      say(child, { type: "done", done: { figures: nothing, iterations: 1, series: [], groups: [] } });
+      say(child, { type: "torn-down", failures: [] });
+      doneAt.push(performance.now());
+    });
+    const pooled = await runPooledLoad(poolOf(start, undefined, vi.fn()));
+    const took = performance.now() - (doneAt[0] as number);
+    expect(children[0]?.killed).toEqual(["SIGKILL"]);
+    // Its tear-down ran: it is not one whose tear-down did not, and nothing of it failed.
+    expect(pooled.endedWorkers).toBeUndefined();
+    expect(pooled.teardownFailures).toBeUndefined();
+    expect(took).toBeGreaterThanOrEqual(GRACE_MS);
+    expect(took).toBeLessThan(GRACE_MS + WORKER_REPORT_MS + 500);
+  });
+
   it("ends a worker still waiting once the schedule's planned end and the grace are over, with no stop", async () => {
     const short: LoadModel = { kind: "open", stages: [{ durationMs: 200, from: 5, to: 5 }], maxVus: 4 };
     // Worker 1 ends with its share; worker 2 never sends its figures.

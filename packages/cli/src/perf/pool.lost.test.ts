@@ -160,6 +160,60 @@ describe("a worker lost before its share is done", () => {
   });
 });
 
+describe("a group one worker finished and another was lost in", () => {
+  it("spans until the load ended, not only the finished worker's time", async () => {
+    const outcome = await run(
+      (worker, child) => {
+        if (worker === 0) {
+          // Its share done at 100 ms of the group.
+          say(child, {
+            type: "done",
+            done: { figures: nothing, iterations: 1, series: [], groups: [{ name: "default", scenarios: [], startMs: 0, endMs: 100 }] },
+          });
+          say(child, { type: "torn-down", failures: [] });
+          exit(child, 0);
+        } else {
+          const sending = setInterval(() => say(child, window(1, 0)), 50);
+          setTimeout(() => {
+            clearInterval(sending);
+            exit(child, 3);
+          }, 400);
+        }
+      },
+      undefined,
+      { kind: "closed", vus: 2, durationMs: 1000 }
+    );
+    expect(outcome.groups?.[0]?.endMs).toBeGreaterThanOrEqual(390);
+    expect(outcome.wallMs).toBeGreaterThanOrEqual(390);
+  });
+
+  it("keeps the finished worker's span when the lost worker carried none of the group", async () => {
+    const group = (name: string, model: LoadModel) => ({ name, model, startAtMs: 0, warmUpMs: 0, mix: [] });
+    const outcome = await runPooledLoad({
+      readRunFixture: async () => ({ value: "" }),
+      workers: 2,
+      init: { cwd: "/", configPath: "/autometa.config.ts", environment: "load", featureFiles: [], mix: [], warmUpMs: 0, beforeRun: [] },
+      // One user: the second worker's share of the group is nothing.
+      groups: [group("search", { kind: "closed", vus: 1, durationMs: 1000 })],
+      seed: 1,
+      start: standIns((worker, child) => {
+        if (worker === 0) {
+          say(child, {
+            type: "done",
+            done: { figures: nothing, iterations: 1, series: [], groups: [{ name: "search", scenarios: [], startMs: 0, endMs: 100 }] },
+          });
+          say(child, { type: "torn-down", failures: [] });
+          exit(child, 0);
+        } else {
+          setTimeout(() => exit(child, 3), 400);
+        }
+      }),
+      onLost: vi.fn(),
+    });
+    expect(outcome.groups?.[0]).toMatchObject({ startMs: 0, endMs: 100 });
+  });
+});
+
 describe("the main process of a pooled load", () => {
   it("measures its own event loop, and keeps it apart from the processes that ran iterations", async () => {
     vi.useFakeTimers();

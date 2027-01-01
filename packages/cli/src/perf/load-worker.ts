@@ -16,6 +16,7 @@ import undici from "undici";
 import { registerEnvironmentSecrets } from "@autometa/env";
 import { loadExecutorConfig } from "../loaders/config";
 import { registerFeatures } from "../runtime/standalone-features";
+import { closeAgent } from "./agent-close";
 import { exemplarViewsOf } from "./exemplar-views";
 import { serializeError } from "../runtime/workers/protocol";
 import { createRunLink } from "../runtime/workers/run-link";
@@ -175,7 +176,8 @@ export function runLoadWorker(channel: LoadWorkerChannel): void {
       releaseConsoleCapture();
       guard.uninstall();
       restoreTransport();
-      await agent?.close();
+      // A request the grace abandoned can hold the client open: it closes within a bound, then is destroyed.
+      if (agent) await closeAgent(agent);
     }
   };
 
