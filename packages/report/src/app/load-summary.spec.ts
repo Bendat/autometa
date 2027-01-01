@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { LOAD_SUMMARY_MEDIA_TYPE as MESSAGES_LOAD_SUMMARY, type LoadSummaryRecord } from "@autometa/messages";
+import {
+  LOAD_SUMMARY_MEDIA_TYPE as MESSAGES_LOAD_SUMMARY,
+  type LoadSummaryPeriod,
+  type LoadSummaryRecord,
+  type LoadThresholdOutcome,
+} from "@autometa/messages";
 
 import {
   SCALE,
@@ -555,6 +560,51 @@ describe("errors a threshold gates, and whose they are", () => {
     expect(errorsFlag(onScenario)?.text).toBe("Errors · 2");
     const onStep = erring([...cafeLoad().thresholds, { target: "step", name: "the order is ready within {int} minutes", ...failedErrors }]);
     expect(errorsFlag(onStep)?.text).toBe("Errors · 2");
+  });
+
+  describe("a period's bound gates only the errors of its period", () => {
+    // The coffee's 9 errors: 4 while busy, 5 while quiet, all in its second step. The menu's 2: 1 in each.
+    const latency = must(cafeLoad().scenarios[0]).latency;
+    const period = (name: string, fromMs: number, coffee: number, menu: number): LoadSummaryPeriod => ({
+      name,
+      fromMs,
+      toMs: fromMs + 60_000,
+      scenarios: [
+        { id: "Order a coffee", latency, errors: coffee },
+        { id: "Read the menu", latency, errors: menu },
+      ],
+      steps: [{ definition: "the order is ready within {int} minutes", latency, errors: coffee }],
+      operations: [],
+    });
+    const inPeriods = (...bounds: LoadThresholdOutcome[]): LoadSummaryRecord => ({
+      ...erring([...cafeLoad().thresholds, ...bounds]),
+      periods: [period("busy", 0, 4, 1), period("quiet", 60_000, 5, 1)],
+    });
+    const busy = { period: "busy", ...failedErrors } as const;
+
+    it("a run bound: the quiet period's failures stay ungated", () => {
+      // 11 errors, less the busy period's 4 and 1.
+      expect(errorsFlag(inPeriods({ target: "run", ...busy }))?.text).toBe("Errors · 6");
+    });
+
+    it("a scenario bound: only that scenario's errors in that period", () => {
+      expect(errorsFlag(inPeriods({ target: "scenario", name: "Order a coffee", ...busy }))?.text).toBe("Errors · 7");
+    });
+
+    it("a step bound: only that step's errors in that period", () => {
+      expect(errorsFlag(inPeriods({ target: "step", name: "the order is ready within {int} minutes", ...busy }))?.text).toBe("Errors · 7");
+    });
+
+    it("the whole load's bound still gates every period's", () => {
+      const whole = { target: "scenario", name: "Order a coffee", ...failedErrors } as const;
+      expect(errorsFlag(inPeriods(whole))?.text).toBe("Errors · 2");
+    });
+
+    it("counts an error two bounds gate once: the whole load's step bound and the busy period's run bound", () => {
+      // The step bound gates all 9 of the coffee's; the busy run bound adds only the menu's 1 of the busy period.
+      const step = { target: "step", name: "the order is ready within {int} minutes", ...failedErrors } as const;
+      expect(errorsFlag(inPeriods(step, { target: "run", ...busy }))?.text).toBe("Errors · 1");
+    });
   });
 
   it("shows a scenario's own errors as its lead's evidence, not those of a scenario whose name begins with its name", () => {
