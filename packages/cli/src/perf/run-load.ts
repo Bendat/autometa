@@ -105,6 +105,11 @@ export interface RunLoadOptions {
    * tear-down: worker processes (PF38). What it returns is the load's figures.
    */
   readonly drive?: () => Promise<Omit<RanLoad, "kind" | "seed" | "stopped">>;
+  /**
+   * Awaited once the set-up is done (or was stopped before it began), before anything of the load: a worker reports
+   * ready here and waits for the pool's start, so its schedule is counted from the start, and set-up from none.
+   */
+  readonly afterSetUp?: () => Promise<void>;
   /** Keeps a few measured iterations in full (PF22): the outcome's `exemplars` are what it held. */
   readonly exemplars?: ExemplarRecorder;
   /**
@@ -304,6 +309,8 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       setUpBegun = true;
       await load.setUp();
     }
+    // Set up, or stopped before it: a worker says it is ready, and waits for the pool to start every worker together.
+    await options.afterSetUp?.();
     if (!stopped() && options.smoke !== false) {
       options.onPhase?.("smoke");
       // The smoke gate: each scenario once, untimed. One that fails here would fail every iteration.
@@ -599,6 +606,9 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       // A share with no group has nothing to run, and still measures (nothing) like any other.
       if (!halt.signal.aborted) begin();
     } finally {
+      // However the wait ended (the grace ran out, a stop, a failure, or every driver is done), no driver starts another
+      // iteration: one the grace abandoned may still end and leave its driver free to go on.
+      halt.abort();
       signal?.removeEventListener("abort", stop);
       finished = true;
       over.abort();

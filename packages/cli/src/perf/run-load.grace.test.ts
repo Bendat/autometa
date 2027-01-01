@@ -190,6 +190,33 @@ describe("a load whose schedule ends", () => {
   });
 });
 
+describe("a load whose grace ran out", () => {
+  /** A load whose iterations take 100 ms, and when each started, from the load's start. */
+  const slowLoad = (): { load: LoadRuntime; startedAt: number[] } => {
+    const startedAt: number[] = [];
+    const began = Date.now();
+    const { load } = fakeLoad(Array.from({ length: 50 }, () => 100));
+    const iterate = load.iterate.bind(load);
+    return {
+      load: { ...load, iterate: (...args: Parameters<LoadRuntime["iterate"]>) => (startedAt.push(Date.now() - began), iterate(...args)) } as LoadRuntime,
+      startedAt,
+    };
+  };
+
+  it.each([
+    ["closed", { kind: "closed", vus: 1, durationMs: 10 }],
+    ["open", { kind: "open", stages: [{ durationMs: 10, from: 100, to: 100 }], maxVus: 2 }],
+  ] as const)("starts nothing once it has returned, though a warm-up iteration outlived the grace: %s", async (_kind, model) => {
+    // The warm-up's iteration takes 100 ms; the schedule ends at 20 ms and its grace of 10 ms at 30.
+    const { load, startedAt } = slowLoad();
+    const result = await settled({ load, model, warmUpMs: 10, graceMs: 10 });
+    expect("value" in result && result.value).toMatchObject({ kind: "ran", abandoned: 1 });
+    expect(result.at).toBeLessThan(100);
+    expect(startedAt.length).toBeGreaterThan(0);
+    expect(startedAt.filter((at) => at > result.at)).toEqual([]);
+  });
+});
+
 describe("a load whose tear-down never ends", () => {
   const hung = (tearDown: () => Promise<never>): LoadRuntime => ({ ...fakeLoad([]).load, tearDown }) as unknown as LoadRuntime;
   const never = (): Promise<never> => new Promise<never>(() => undefined);
