@@ -210,6 +210,7 @@ function LoadVerdict({
         <>
           <p>{verdict.line}</p>
           {verdict.abandoned && <p class="t-failed">{verdict.abandoned}</p>}
+          {verdict.ended && <p class="t-failed">{verdict.ended}</p>}
           {record.generator?.overloaded && (
             <p class="t-pending">{generatorBottleneckText(record.generator)}</p>
           )}

@@ -458,6 +458,29 @@ export const teardownTimeoutError = (graceMs: number, during?: TeardownPlace): s
   `the tear-down was still running ${during ? `${placeText(during)} ` : ""}when the ${duration(graceMs)} grace ran out`;
 
 /**
+ * The iterations a load's grace abandoned (D-228): `3 iterations were still running when the 30 s grace ran out, and were
+ * abandoned.`, "at least" when a worker the grace ended had some, as its last window saw them. None when it abandoned none.
+ */
+export function abandonedText(record: Pick<LoadSummaryRecord, "abandoned" | "graceMs" | "endedWorkers">): string | undefined {
+  const { abandoned, graceMs, endedWorkers } = record;
+  if (abandoned <= 0) return undefined;
+  const iterations = `${endedWorkers.length > 0 ? "At least " : ""}${plural(abandoned, "iteration")}`;
+  return `${iterations} ${abandoned === 1 ? "was" : "were"} still running when the ${duration(graceMs)} grace ran out, and ${
+    abandoned === 1 ? "was" : "were"
+  } abandoned.`;
+}
+
+/** The workers a load's grace ended (D-228): `Worker 2 was ended after the 30 s grace; its teardown did not finish.` */
+export function endedWorkersText(record: Pick<LoadSummaryRecord, "graceMs" | "endedWorkers">): string | undefined {
+  const { graceMs, endedWorkers } = record;
+  if (endedWorkers.length === 0) return undefined;
+  const grace = `after the ${duration(graceMs)} grace`;
+  if (endedWorkers.length === 1) return `Worker ${endedWorkers[0]} was ended ${grace}; its teardown did not finish.`;
+  const listed = `${endedWorkers.slice(0, -1).join(", ")} and ${endedWorkers[endedWorkers.length - 1]}`;
+  return `Workers ${listed} were ended ${grace}; their teardowns did not finish.`;
+}
+
+/**
  * A failed tear-down in one line: `Teardown failed · fixture "session" (vu) · 200 users · the figures are complete`.
  * `figuresComplete: false` where they are not: the load did not start, or a worker was lost with its share.
  */

@@ -748,6 +748,21 @@ describe("iterations abandoned after the grace (D-228)", () => {
     expect(verdictOf(cafeLoad({ stopped: true, abandoned: 0 }))).not.toHaveProperty("abandoned");
     expect(verdictOf(cafeLoad({ stopped: true }))).not.toHaveProperty("abandoned");
   });
+
+  it("says the grace the load had, and at least as many when a worker was ended with some running", () => {
+    expect(verdictOf(cafeLoad({ stopped: true, abandoned: 2, graceMs: 5000 })).abandoned).toBe(
+      "2 iterations were still running when the 5 s grace ran out, and were abandoned."
+    );
+    expect(verdictOf(cafeLoad({ stopped: true, abandoned: 2, workers: 2, endedWorkers: [2] })).abandoned).toBe(
+      "At least 2 iterations were still running when the 30 s grace ran out, and were abandoned."
+    );
+  });
+
+  it("names the workers the grace ended, whatever the verdict, and none when it ended none", () => {
+    const ended = verdictOf(cafeLoad({ stopped: true, workers: 3, endedWorkers: [2, 3], graceMs: 10_000 }));
+    expect(ended.ended).toBe("Workers 2 and 3 were ended after the 10 s grace; their teardowns did not finish.");
+    expect(verdictOf(cafeLoad({ stopped: true }))).not.toHaveProperty("ended");
+  });
 });
 
 describe("the lead's evidence, worst first and all of it", () => {

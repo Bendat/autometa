@@ -555,8 +555,18 @@ export interface LoadSummaryRecord {
   readonly iterations: number;
   /** The load was stopped before it ran its course: by an interrupt, or by `stoppedBy`. */
   readonly stopped: boolean;
-  /** The iterations still running when a stopped or failed load's grace ran out, and abandoned (PF11, D-228): 0 normally. */
+  /**
+   * The iterations still running when a stopped or failed load's grace ran out, and abandoned (PF11, D-228): 0 normally.
+   * With a worker in `endedWorkers`, at least this many: such a worker's are counted as its last window saw them.
+   */
   readonly abandoned: number;
+  /** How long the load waited for the iterations running when it was stopped, failed or reached its end (D-228). */
+  readonly graceMs: number;
+  /**
+   * The workers the main process ended once the grace was over (D-228), still waiting on their iterations or in their
+   * tear-down, by number, in order: none normally. Their tear-down did not finish.
+   */
+  readonly endedWorkers: readonly number[];
   /**
    * The iterations that were due on a schedule, and how many never ran: an open model's arrivals that found no free
    * virtual user, and a paced closed model's slots left unrun when its duration ended. A paced closed model that ran

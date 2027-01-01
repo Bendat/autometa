@@ -76,6 +76,8 @@ const LOAD_SUMMARY: LoadSummaryRecord = {
   iterations: 2,
   stopped: false,
   abandoned: 0,
+  graceMs: 30_000,
+  endedWorkers: [],
   arrivals: { arrived: 2, dropped: 0 },
   histogram: { floorMs: 0.001, growth: 1.0201, bucketsPerBar: 12 },
   scenarios: [{ scenario: "The café under load › Order a coffee", uri: "features/cafe.feature", group: "default", share: 1, latency: HISTOGRAM, service: HISTOGRAM, errors: 0, late: 0 }],
@@ -309,6 +311,30 @@ describe("record schemas", () => {
     }
     for (const abandoned of [-1, 1.5, "2"]) {
       expect(validateRecord(schema, { ...LOAD_SUMMARY, abandoned }), String(abandoned)).not.toEqual([]);
+    }
+  });
+
+  it("requires the load's grace, as whole milliseconds of 0 or more (D-228)", () => {
+    const schema = RECORD_SCHEMAS[LOAD_SUMMARY_MEDIA_TYPE]!;
+    const { graceMs: _graceMs, ...without } = LOAD_SUMMARY;
+    expect(validateRecord(schema, without)).not.toEqual([]);
+    for (const graceMs of [0, 5000]) {
+      expect(validateRecord(schema, { ...LOAD_SUMMARY, graceMs }), String(graceMs)).toEqual([]);
+    }
+    for (const graceMs of [-1, 2.5, "30s"]) {
+      expect(validateRecord(schema, { ...LOAD_SUMMARY, graceMs }), String(graceMs)).not.toEqual([]);
+    }
+  });
+
+  it("requires the workers the grace ended, each a worker's number once, none normally (D-228)", () => {
+    const schema = RECORD_SCHEMAS[LOAD_SUMMARY_MEDIA_TYPE]!;
+    const { endedWorkers: _endedWorkers, ...without } = LOAD_SUMMARY;
+    expect(validateRecord(schema, without)).not.toEqual([]);
+    for (const endedWorkers of [[], [2], [1, 3]]) {
+      expect(validateRecord(schema, { ...LOAD_SUMMARY, endedWorkers }), JSON.stringify(endedWorkers)).toEqual([]);
+    }
+    for (const endedWorkers of [[0], [2, 2], [1.5], "2"]) {
+      expect(validateRecord(schema, { ...LOAD_SUMMARY, endedWorkers }), JSON.stringify(endedWorkers)).not.toEqual([]);
     }
   });
 

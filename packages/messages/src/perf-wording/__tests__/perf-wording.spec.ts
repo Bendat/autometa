@@ -6,7 +6,9 @@ import {
   duration,
   generatorBottleneckText,
   mainProcessLagText,
+  abandonedText,
   assertionRecordsText,
+  endedWorkersText,
   groupRunText,
   groupText,
   modelLength,
@@ -523,5 +525,39 @@ describe("what is said of a load that kept assertion records", () => {
       "Assertion records were kept in every iteration: latencies include their cost."
     );
     expect(assertionRecordsText({})).toBeUndefined();
+  });
+});
+
+describe("what a load's grace left behind (D-228)", () => {
+  it("says how many iterations it abandoned, with the grace the load had", () => {
+    expect(abandonedText({ abandoned: 1, graceMs: 30_000, endedWorkers: [] })).toBe(
+      "1 iteration was still running when the 30 s grace ran out, and was abandoned."
+    );
+    expect(abandonedText({ abandoned: 3, graceMs: 5000, endedWorkers: [] })).toBe(
+      "3 iterations were still running when the 5 s grace ran out, and were abandoned."
+    );
+    expect(abandonedText({ abandoned: 0, graceMs: 30_000, endedWorkers: [] })).toBeUndefined();
+  });
+
+  it("says at least, when a worker the grace ended had some running: those are counted as its last window saw them", () => {
+    expect(abandonedText({ abandoned: 1, graceMs: 30_000, endedWorkers: [2] })).toBe(
+      "At least 1 iteration was still running when the 30 s grace ran out, and was abandoned."
+    );
+    expect(abandonedText({ abandoned: 4, graceMs: 30_000, endedWorkers: [1, 2] })).toBe(
+      "At least 4 iterations were still running when the 30 s grace ran out, and were abandoned."
+    );
+  });
+
+  it("names the workers the grace ended, whose tear-down did not finish", () => {
+    expect(endedWorkersText({ graceMs: 30_000, endedWorkers: [2] })).toBe(
+      "Worker 2 was ended after the 30 s grace; its teardown did not finish."
+    );
+    expect(endedWorkersText({ graceMs: 10_000, endedWorkers: [1, 3] })).toBe(
+      "Workers 1 and 3 were ended after the 10 s grace; their teardowns did not finish."
+    );
+    expect(endedWorkersText({ graceMs: 30_000, endedWorkers: [1, 2, 4] })).toBe(
+      "Workers 1, 2 and 4 were ended after the 30 s grace; their teardowns did not finish."
+    );
+    expect(endedWorkersText({ graceMs: 30_000, endedWorkers: [] })).toBeUndefined();
   });
 });

@@ -6,8 +6,10 @@ import type {
   LoadThresholdOutcome,
 } from "@autometa/messages";
 import {
+  abandonedText,
   count,
   duration,
+  endedWorkersText,
   LEVEL_WORD,
   metricKind,
   modelLength,
@@ -588,13 +590,9 @@ export interface Verdict {
   readonly line: string;
   /** The iterations a stopped load abandoned after its grace, said whatever the verdict (D-228): absent when none. */
   readonly abandoned?: string;
+  /** The workers the grace ended, whose tear-down did not finish, said whatever the verdict (D-228): absent when none. */
+  readonly ended?: string;
 }
-
-/** The iterations abandoned after the grace, in words (D-228). */
-const abandonedText = (count: number): string =>
-  count === 1
-    ? "1 iteration was still running when the 30 s grace ran out, and was abandoned."
-    : `${count} iterations were still running when the 30 s grace ran out, and were abandoned.`;
 
 /** What failed, without its name, so a verdict's length is fixed (D-218 L3): `a step's p95`, `the run's errorRate`. */
 const whoseMetric = (outcome: LoadThresholdOutcome): string =>
@@ -612,14 +610,17 @@ export function verdictOf(record: LoadSummaryRecord): Verdict {
     record.targets.join(", "),
   ].join(" · ");
   // A stop the run exits non-zero for (a lost worker, a stopOnFail bound) is red; only an interrupt is amber (D-218).
-  const { abandoned } = record;
+  // What the grace left behind is said whatever the verdict, and never hidden behind another line (D-228).
+  const abandoned = abandonedText(record);
+  const ended = endedWorkersText(record);
   const verdict = (tone: Verdict["tone"], label: string, headline: string): Verdict => ({
     tone,
     label,
     headline,
     flagged,
     line,
-    ...(abandoned > 0 ? { abandoned: abandonedText(abandoned) } : {}),
+    ...(abandoned ? { abandoned } : {}),
+    ...(ended ? { ended } : {}),
   });
   const { reached, planned } = reachedOfPlanned(record);
   const at = planned === undefined ? reached : `${reached} of ${planned}`;

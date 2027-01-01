@@ -96,6 +96,19 @@ When("I read the menu, slowly", async ({ http, ensure }) => {
   await new Promise((resolve) => setTimeout(resolve, 400));
   ensure((await http.route("menu").get()).status).toBe(200);
 });
+let waits = 0;
+// After the untimed run, the till never opens: every timed iteration waits for ever.
+When("I wait at a till that never opens", async () => {
+  waits += 1;
+  if (waits > 1) await new Promise(() => undefined);
+});
+let jams = 0;
+// Each iteration takes 50 ms; worker 2 jams its whole process after 25 of them, so it says nothing more.
+When("I use the till, which jams in worker 2", async () => {
+  jams += 1;
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  if (process.env.AUTOMETA_WORKER === "2" && jams > 25) for (;;);
+});
 Then("the café is closed", ({ ensure }) => {
   ensure("open").toBe("closed");
 });
@@ -566,6 +579,54 @@ export default defineConfig({
     );
     lines = [];
     expect((await perf()).exitCode).toBe(8);
+  });
+
+  it("waits perf.grace for an iteration still running when it is stopped, then abandons it and says so (D-228)", { timeout: 60_000 }, async () => {
+    project(
+      `Feature: The café under load
+
+  @perf
+  Scenario: Wait at the till
+    When I wait at a till that never opens
+`,
+      `{ targets: [process.env.PERF_TEST_CAFE as string], model: { kind: "closed", vus: 1, duration: "20s" }, grace: "1s" }`
+    );
+    const interrupt = new AbortController();
+    setTimeout(() => interrupt.abort(), 1500);
+    const began = Date.now();
+    const { exitCode } = await perf({ interrupt: interrupt.signal, formats: ["json:reports/load.json"] });
+    expect(exitCode).toBe(130);
+    // Stopped at 1.5 s, then the 1 s grace: not the 30 s default.
+    expect(Date.now() - began).toBeLessThan(15_000);
+    expect(lines).toContain("1 iteration was still running when the 1 s grace ran out, and was abandoned.");
+    const record = JSON.parse(readFileSync(join(dir, "reports", "load.json"), "utf8")) as LoadSummaryRecord;
+    expect(validateRecord(LOAD_SUMMARY_SCHEMA, record)).toEqual([]);
+    expect(record).toMatchObject({ stopped: true, abandoned: 1, graceMs: 1000, endedWorkers: [] });
+  });
+
+  it("ends a worker whose process is jammed once the grace is over, and names it (D-228)", { timeout: 120_000 }, async () => {
+    project(
+      `Feature: The café under load
+
+  @perf
+  Scenario: Use the till
+    When I use the till, which jams in worker 2
+`,
+      `{ targets: [process.env.PERF_TEST_CAFE as string], model: { kind: "closed", vus: 2, duration: "2s" }, workers: 2, grace: "1s" }`
+    );
+    const began = Date.now();
+    const { exitCode } = await perf({ formats: ["json:reports/load.json"] });
+    // The schedule's end, the grace and the moment a worker has to report: not the 30 s default.
+    expect(Date.now() - began).toBeLessThan(30_000);
+    expect(lines).toContain("Worker 2 was ended after the 1 s grace; its teardown did not finish.");
+    expect(lines.find((line) => line.startsWith("At least "))).toMatch(
+      /^At least \d+ iterations? (was|were) still running when the 1 s grace ran out, and (was|were) abandoned\.$/u
+    );
+    const record = JSON.parse(readFileSync(join(dir, "reports", "load.json"), "utf8")) as LoadSummaryRecord;
+    expect(validateRecord(LOAD_SUMMARY_SCHEMA, record)).toEqual([]);
+    expect(record).toMatchObject({ workers: 2, graceMs: 1000, endedWorkers: [2] });
+    expect(record.abandoned).toBeGreaterThan(0);
+    expect({ exitCode }).toEqual({ exitCode: 0 });
   });
 
   it("refuses more workers than the load has virtual users", { timeout: 60_000 }, async () => {
