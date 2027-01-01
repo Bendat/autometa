@@ -809,6 +809,38 @@ describe("one disclosure idiom (D-218 L6)", () => {
     expect(step.querySelector(".ld-op")).toBeNull();
     expect(step.querySelector("table")?.textContent).toContain("printReceipt");
   });
+
+  it("adds up its table to the step's mean, the operations the record folds a row of their own", async () => {
+    const base = cafeLoad();
+    const espresso = must(base.steps[0]);
+    const calls = [...espresso.operations, { key: "printReceipt", count: 100, totalMs: 1_000 }];
+    const sums = async (folded?: { operations: number; count: number; totalMs: number }) => {
+      const record = cafeLoad({
+        steps: [{ ...espresso, operations: calls, ...(folded ? { otherOperations: folded } : {}) }, ...base.steps.slice(1)],
+      });
+      const document = await open(record);
+      await openScenario(document, "Order a coffee");
+      const step = must(all(document, ".step").find((each) => each.textContent?.includes("I order an espresso")));
+      must(step.querySelector<HTMLElement>(".ld-step-disc > .disc-btn")).click();
+      await tick();
+      must([...step.querySelectorAll<HTMLElement>(".seg button")][1]).click();
+      await tick();
+      const table = must(step.querySelector("table"));
+      const rows = [...table.querySelectorAll("tbody tr, tfoot tr")].map((row) => ({
+        name: row.querySelector("th")?.textContent ?? "",
+        ms: Number((row.querySelector("td")?.textContent ?? "").replace(/[^0-9.]/g, "")),
+        calls: row.querySelectorAll("td")[1]?.textContent ?? "",
+      }));
+      return rows;
+    };
+    const mean = Math.round(espresso.meanMs);
+    const plain = await sums();
+    expect(plain.map((row) => row.name)).not.toContain("3 other operations");
+    expect(Math.abs(plain.reduce((sum, row) => sum + row.ms, 0) - mean)).toBeLessThanOrEqual(plain.length);
+    const withFolded = await sums({ operations: 3, count: 250, totalMs: 1_000 });
+    expect(withFolded.find((row) => row.name === "3 other operations")).toMatchObject({ ms: 10, calls: "250" });
+    expect(Math.abs(withFolded.reduce((sum, row) => sum + row.ms, 0) - mean)).toBeLessThanOrEqual(withFolded.length);
+  });
 });
 
 describe("empty sections (D-218 L4)", () => {
@@ -1279,6 +1311,31 @@ describe("the load over time (D-220 PF58)", () => {
     // No legend: each line is named at its end, in a colour of its own.
     const colours = within(card, "g.ld-panel g[class^='ld-s']").map((each) => classes(each)[0]);
     expect(colours).toEqual(["ld-s1", "ld-s2", "ld-s3", "ld-s4"]);
+  });
+
+  it("draws a target measured in one window as a dot, and one measured in two as a line with none", async () => {
+    // "Read the menu" is the second scenario: its p95, the fourth threshold's, is in the scenarios' windows.
+    const only = (windows: readonly number[]) =>
+      cafeOverTime({
+        series: cafeSeries((point, at) => ({
+          ...point,
+          p95: { ...point.p95, scenarios: [point.p95.scenarios[0] ?? null, windows.includes(at) ? 90 : null] },
+        })),
+      });
+    const menuLine = async (windows: readonly number[]): Promise<HTMLElement> => {
+      const { card } = await overTime(only(windows));
+      const p95 = must(within(card, "g.ld-panel")[1]);
+      return must(within(p95, "g[class^='ld-s']").find((line) => line.querySelector("title")?.textContent === "Read the menu"));
+    };
+    const lone = await menuLine([25]);
+    expect(within(lone, "circle.ld-dot")).toHaveLength(1);
+    expect(within(lone, "path.ld-line").map((path) => path.getAttribute("d"))).toEqual([expect.stringMatching(/^M[^L]*$/)]);
+    for (const windows of [[25, 26], [25, 30]]) {
+      // eslint-disable-next-line no-await-in-loop -- one report after the other
+      const joined = await menuLine(windows);
+      expect(within(joined, "circle.ld-dot")).toHaveLength(0);
+      expect(within(joined, "path.ld-line")[0]?.getAttribute("d")).toContain("L");
+    }
   });
 
   it("draws a held bound neutral and a failed one red", async () => {

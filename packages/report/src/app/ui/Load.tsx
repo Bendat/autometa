@@ -730,7 +730,7 @@ function OperationLine({ record, step, index }: { record: LoadSummaryRecord; ste
 }
 
 function OperationTable({ record, step }: { record: LoadSummaryRecord; step: Step }) {
-  const { operations, outsideMs } = roundedBreakdown(step);
+  const { operations, other, outsideMs } = roundedBreakdown(step);
   return (
     <div class="ld-scroll">
       <table class="t">
@@ -771,6 +771,15 @@ function OperationTable({ record, step }: { record: LoadSummaryRecord; step: Ste
           })}
         </tbody>
         <tfoot>
+          {other && (
+            // What the record folds: no percentiles of its own, but its time, so the rows add up to the step's mean.
+            <tr>
+              <th scope="row">{plural(other.operations, "other operation")}</th>
+              <td class="num">{count(other.ms)} ms</td>
+              <td class="num">{count(step.otherOperations?.count ?? 0)}</td>
+              <td colSpan={4} />
+            </tr>
+          )}
           <tr>
             <th scope="row">Outside requests</th>
             <td class="num">{count(outsideMs)} ms</td>
