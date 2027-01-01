@@ -96,7 +96,7 @@ describe("a load that sends its figures away", () => {
     const onWindow = () => undefined;
     await expect(runLoad({ load, onWindow, onTick: () => undefined })).rejects.toThrow(RangeError);
     await expect(runLoad({ load, onWindow, watch: { everyMs: 1000, check: () => undefined } })).rejects.toThrow(
-      "onWindow sends each second's figures away"
+      "onWindow cannot be combined with onTick or watch"
     );
   });
 });
