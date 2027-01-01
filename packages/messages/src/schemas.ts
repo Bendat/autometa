@@ -312,6 +312,7 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
     wallMs: { type: "number", minimum: 0 },
     iterations: { type: "integer", minimum: 0 },
     stopped: { type: "boolean" },
+    abandoned: { type: "integer", minimum: 0 },
     arrivals: {
       type: "object",
       required: ["arrived", "dropped"],

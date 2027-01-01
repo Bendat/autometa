@@ -297,6 +297,16 @@ describe("record schemas", () => {
     );
   });
 
+  it("accepts the iterations a load abandoned after its grace, as a whole number of 0 or more (D-228)", () => {
+    const schema = RECORD_SCHEMAS[LOAD_SUMMARY_MEDIA_TYPE]!;
+    for (const abandoned of [0, 3]) {
+      expect(validateRecord(schema, { ...LOAD_SUMMARY, abandoned }), String(abandoned)).toEqual([]);
+    }
+    for (const abandoned of [-1, 1.5, "2"]) {
+      expect(validateRecord(schema, { ...LOAD_SUMMARY, abandoned }), String(abandoned)).not.toEqual([]);
+    }
+  });
+
   it('accepts a load that kept assertion records in every iteration, and no other word for it', () => {
     const schema = RECORD_SCHEMAS[LOAD_SUMMARY_MEDIA_TYPE]!;
     expect(validateRecord(schema, { ...LOAD_SUMMARY, assertionRecords: "all" })).toEqual([]);

@@ -192,6 +192,16 @@ describe("the load-summary record", () => {
     expect(record).not.toHaveProperty("exemplars");
   });
 
+  it("counts the iterations a stopped load abandoned after its grace, 0 when it abandoned none (D-228)", () => {
+    expect(record.abandoned).toBe(0);
+    const abandoned = loadSummaryOf({ ...input, outcome: { ...outcome, abandoned: 2 } });
+    expect(abandoned.abandoned).toBe(2);
+    // It round-trips: written as JSON, valid against the schema, and read back as it was.
+    const read = JSON.parse(JSON.stringify(abandoned)) as typeof abandoned;
+    expect(validateRecord(LOAD_SUMMARY_SCHEMA, read)).toEqual([]);
+    expect(read.abandoned).toBe(2);
+  });
+
   it("is valid against its schema, as JSON", () => {
     expect(validateRecord(LOAD_SUMMARY_SCHEMA, JSON.parse(JSON.stringify(record)))).toEqual([]);
   });

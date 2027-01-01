@@ -644,3 +644,17 @@ describe("the verdict follows the run's exit code", () => {
     );
   });
 });
+
+describe("iterations abandoned after the grace (D-228)", () => {
+  it("are said in the verdict whenever there are any, whatever it reads, and never when there are none", () => {
+    const line = (abandoned: number) => "2 iterations were still running when the 30 s grace ran out, and were abandoned.".replace("2", String(abandoned));
+    expect(verdictOf(cafeLoad({ stopped: true, abandoned: 2 })).abandoned).toBe(line(2));
+    expect(verdictOf(cafeLoad({ stopped: true, abandoned: 1 })).abandoned).toBe(
+      "1 iteration was still running when the 30 s grace ran out, and was abandoned."
+    );
+    // A failed verdict says it too: it is never hidden behind another.
+    expect(verdictOf(cafeLoad({ abandoned: 3 }))).toMatchObject({ label: "Failed", abandoned: line(3) });
+    expect(verdictOf(cafeLoad({ stopped: true, abandoned: 0 }))).not.toHaveProperty("abandoned");
+    expect(verdictOf(cafeLoad({ stopped: true }))).not.toHaveProperty("abandoned");
+  });
+});
