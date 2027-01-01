@@ -79,9 +79,9 @@ export interface RunLoadOptions {
   readonly smoke?: boolean;
   /**
    * Called once a second during the measured load with what was measured since the last call, which is then forgotten
-   * here: how a worker sends its figures to the main process (PF26). With it, the outcome's figures and iterations are
-   * only those after the last call. Not with `onTick` or `watch`: the figures so far are where the windows are sent,
-   * which shows and checks them (a worker's go to the main process).
+   * here: how a worker sends its figures to the main process (PF26). With it, the outcome's figures, iterations,
+   * arrivals and paced slots are only those after the last call. Not with `onTick` or `watch`: the figures so far are
+   * where the windows are sent, which shows and checks them (a worker's go to the main process).
    */
   readonly onWindow?: (window: {
     readonly figures: LoadFigures;
@@ -573,6 +573,11 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       }
     }
     if (failure) throw new LoadFailure(failure.error, abandoned);
+    /** Of counts so far, those not sent with a window: all of them without onWindow, as with the figures. */
+    const notSent = (total: OpenModelSummary, sentSoFar: OpenModelSummary): OpenModelSummary => ({
+      arrived: total.arrived - sentSoFar.arrived,
+      dropped: total.dropped - sentSoFar.dropped,
+    });
     // What is left of the series: the second under way, and what the last ticks did not take.
     const unsent = series?.drain(true) ?? [];
     const builder = options.onWindow ? undefined : options.series?.builder;
@@ -584,8 +589,8 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       ...(options.onWindow && series ? { seriesSeconds: unsent } : {}),
       wallMs: started === undefined ? 0 : clock.now() - started,
       iterations: iterations - sent,
-      ...(live ? { arrivals: { ...live } } : {}),
-      ...(livePaced ? { paced: { ...livePaced } } : {}),
+      ...(live ? { arrivals: notSent(live, sentArrivals) } : {}),
+      ...(livePaced ? { paced: notSent(livePaced, sentPaced) } : {}),
       seed,
       stopped: signal?.aborted === true || cutAtLimit,
       ...(cutAtLimit ? { cutAtLimit: true as const } : {}),
