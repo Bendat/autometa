@@ -4,8 +4,8 @@
 "@autometa/cli": patch
 ---
 
-Part of performance mode (`autometa perf`, landing in stages): internal seams for a load, with no change to an
-ordinary run. The suite tree keeps a store per virtual user and says which fixture or hook a failed tear-down
-belonged to; the executor lets two runs of one scenario be open in one process; the cli's standalone run shares its
-set-up. The suite tree's shared epoch moves to version 2, so a process that loads two copies of `@autometa/suite-tree`
-from different releases is refused with AM1021 rather than failing a fixture's cleanup.
+Two runs of one scenario open at once in one process each conclude with their own result: a run that ends pending
+while another run of the same scenario passes is reported pending, not passed. An error raised as a worker's scopes
+end says which fixture or hook failed, with its message unchanged. The suite tree's shared state moves to version 2,
+so a process that loads two copies of `@autometa/suite-tree` from different releases is refused with AM1021 rather
+than failing a fixture's cleanup.
