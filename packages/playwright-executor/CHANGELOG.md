@@ -1,5 +1,27 @@
 # @autometa/playwright-executor
 
+## 1.0.2
+
+### Patch Changes
+
+- Updated dependencies [d6abd7fce]
+- Updated dependencies [a927bf181]
+- Updated dependencies [2e01bb326]
+- Updated dependencies [75a7b0c4e]
+- Updated dependencies [ef52d3a64]
+- Updated dependencies [4c89a1a36]
+- Updated dependencies [75a7b0c4e]
+- Updated dependencies [ef52d3a64]
+- Updated dependencies [51892816c]
+- Updated dependencies [32123723c]
+- Updated dependencies [e84a8f2b9]
+- Updated dependencies [053d97bdb]
+  - @autometa/config@1.2.0
+  - @autometa/executor@1.0.2
+  - @autometa/messages@1.2.0
+  - @autometa/scopes@1.1.0
+  - @autometa/test-builder@1.0.2
+
 ## 1.0.1
 
 ### Patch Changes

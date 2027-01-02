@@ -1,5 +1,45 @@
 # @autometa/project
 
+## 1.1.0
+
+### Minor Changes
+
+- 51892816c: Performance mode: `@autometa/project` exports the grammar of the tags a load reads (`readPerfTag`, `isPerfTag`,
+  `perfValueAdvice`, `PERF_TAG`, `PERF_TAG_PREFIX`, `PERF_WEIGHT_PREFIX`, `PERF_GRAMMAR_TEXT`) and the AM3604 code, and
+  `TreeScope` names `vu`, one virtual user of a load.
+- ef52d3a64: Performance mode: `@perf` and `@perf:weight=<number>` are no longer reserved tags. A scenario tagged with them runs in
+  an ordinary run as any other, and joins a load under `autometa perf`. A `@perf:` tag the load does not read warns
+  (AM1028) with the tag it likely meant. A weight that is not a number above 0 is an integrity error (AM3604): `verify`
+  lists it, the preflight of `autometa run` prints it while the run goes on, and `--strict` stops the run on it.
+- e84a8f2b9: - A module that `modules.discover` finds in a folder with no `node.*` file needs no empty node: it runs on its
+  parent's node with no AM2532 warning. `Config.resolve` names such modules in `implicitModules`.
+  - `autometa verify` checks the arguments of a step on a group or module with no node, with the parameter types of the
+    node it runs on.
+  - `autometa --version --verbose` lists the installed version of each Autometa package.
+  - `autometaVersion` in the `--json` documents of `list`, `steps`, `verify` and `env check` is the installed
+    `@autometa/autometa`'s version, as `--version` prints it.
+  - `@autometa/autometa` exports the `Cleanup` type.
+
+### Patch Changes
+
+- a927bf181: A parameter type takes an optional `resolve(value, world)`: it is given what the transformer returned and the scenario's
+  world, and its result is the step's argument. The transformer is still given the captured text only.
+
+  - `resolve` runs with the step, within its timeout, and is not called once the step has ended. The fixtures it reads
+    are ready for it: in step text, in a declared table's column and in a mapped HTTP step's table.
+  - A step's `step.started` event carries the captured text for such an argument, and `step.completed` the resolved
+    value.
+  - `autometa verify` runs the transformer and leaves the step for the run, without calling `resolve`.
+  - A transformer or `resolve` that throws has the parameter type's name in front of its message.
+  - An asynchronous transformer's value reaches the handler and a mapped HTTP step table, as its type says. It used to
+    arrive as a promise.
+
+- Updated dependencies [d6abd7fce]
+- Updated dependencies [75a7b0c4e]
+- Updated dependencies [ef52d3a64]
+- Updated dependencies [e84a8f2b9]
+  - @autometa/config@1.2.0
+
 ## 1.0.1
 
 ### Patch Changes

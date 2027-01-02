@@ -1,5 +1,62 @@
 # @autometa/messages
 
+## 1.2.0
+
+### Minor Changes
+
+- 2e01bb326: Performance mode: the load-summary record counts the iterations a load abandoned when its grace ran out
+  (`abandoned`, 0 normally, and at least that many when a worker was ended). `autometa perf` says how many after its
+  summary, and the report's Load tab says so in the load's verdict.
+- ef52d3a64: Performance mode: `perf.grace` (a duration, default `"30s"`) says how long a load waits for the iterations still
+  running when it is stopped, fails or reaches its end, and for its tear-down. The load-summary record keeps it as
+  `graceMs`, and lists the workers the grace ended in `endedWorkers`, each with whether it was ended `during` the load,
+  its last figures missing, or its tear-down. A worker the grace ended fails the load: `autometa perf` exits with 1, or 8
+  when a threshold failed, and the report's verdict says Failed and names it.
+- 75a7b0c4e: Performance mode: the load-summary record, one per load, with its media type
+  (`application/vnd.autometa.load-summary+json`) and JSON schema (`LOAD_SUMMARY_SCHEMA`, `loadSummaryAttachment`).
+  `autometa perf --format json:<path>` writes it alone, and the Messages stream attaches it to the test run.
+
+  - **The load as run:** its `groups` (each with its model, start, warm-up and measured span; a load with `perf.model`
+    is one group, `default`), its `periods`, the seed, the environment and its targets, how many `workers` carried it,
+    and its `arrivals`, with the slots a paced load dropped.
+  - **Latency:** a histogram per scenario, step and HTTP operation, kept as `offset` and `counts`. Each scenario and
+    step carries its feature's `uri`, so two of one name in two features are two entries.
+  - **Where a step's time goes:** its `totalMs`, `meanMs` and `operations` (the HTTP calls it made, by operation), its
+    `parts` per chart bar and its `bands`, the mean parts of its typical iterations and its slow ones. A step keeps its
+    eight operations with the most time, and any a threshold names, and folds the rest into `otherOperations`, so the
+    record stays small and every figure still adds up.
+  - **Over time:** a `series` of at most 600 windows, each with every group's arrivals, completed iterations, errors,
+    drops and active users, and the p95 of each bounded target and each scenario (up to 40 scenarios).
+  - **The verdict:** each threshold's outcome, with the bound read as `comparison` and `figure` in the unit it was
+    measured in, `stopOnFail` when it was declared with it, and the `uri` a scenario threshold resolved to. `stoppedBy`
+    says what stopped the load: a `stopOnFail` bound, `{ worker, error }` or `{ limit: "duration", durationMs }`.
+  - **The generator:** an optional `generator`, the load generator's event-loop delay and CPU, and with workers
+    `generator.mainProcess`, the command's own process apart from the workers.
+  - **Examples:** `exemplars`, the iterations the load kept in full, each as a scenario view. In those views,
+    `ViewAttachment.body` holds a text attachment's body, masked and capped.
+  - **What went wrong after:** `teardownFailures`, each with the fixture (and its scope) or hook that failed, or the
+    worker that ended while tearing down, its masked error and how many users or workers it failed in. It is absent when
+    every tear-down passed. `assertionRecords: "all"` marks a load that recorded every iteration's assertions.
+
+  `MessagesMapper.finish` takes `attachments`, records of the run as a whole such as this one, each written as an
+  attachment of the test run right before `testRunFinished`. `@autometa/messages/internal` holds the wording the cli
+  and the report share for a load; it is not public API.
+
+- 32123723c: Performance mode: a load's tear-down is bounded by its grace, after a stop, a failure or the end of its schedule. A
+  tear-down still running when the grace runs out is a teardown failure of kind `timeout` in the load-summary record,
+  with its `graceMs` and, when it is known, the fixture or hook it was still in, and the load goes on to its summary.
+- 053d97bdb: A scenario view's hook item says its kind (`hook`, such as `beforeStep`), as its events say it. The report
+  reads it, so a `BeforeStep` hook after the first step is shown as a set-up hook, not an `After` one. A view
+  without it, written by an earlier version, shows the hook's label as it is.
+
+### Patch Changes
+
+- 4c89a1a36: A load counts an iteration as a late start only when it started more than 50 ms after it was due, the loop delay
+  generator health holds healthy. Before, any start more than 1 ms late counted, so ordinary timer jitter was flagged on
+  a healthy run: a sample load on loopback showed about 550 late starts of 970 iterations. The terminal summary says
+  `N iterations started more than 50 ms late`, and the report's Late starts flag and the load-summary record's `late`
+  follow the same rule. A late start's latency still counts from when it was due.
+
 ## 1.1.0
 
 ### Minor Changes

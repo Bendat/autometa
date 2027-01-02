@@ -1,5 +1,86 @@
 # @autometa/report
 
+## 1.1.0
+
+### Minor Changes
+
+- bdffc6a57: Performance mode: the report draws a run's load summary in a new Load tab. The Overview has a line for it, and a run
+  with a load and no scenarios of its own opens on it.
+
+  - **Verdict:** a gate line that says what failed without quoting names ("1 of 4 thresholds failed: a step's p95."),
+    the failed thresholds as rows, worst first, and the held ones folded to one line. Pressing a failed row shows its
+    evidence. The card also names a `stopOnFail` bound or a worker that stopped the load, a worker the grace ended, and
+    the iterations abandoned. The full thresholds table is under Run details as "All thresholds".
+  - **Over time:** completed iterations a second per group against the planned rate, and the p95 of each bounded
+    target against its bound, on one time axis, readable from the keyboard.
+  - **Periods:** a card that compares each period with the baseline, failed targets first.
+  - **Scenarios and steps:** the Scenarios list opens on _Needs attention_ when anything is flagged, worst first. Rows
+    carry at most three chips (`Failed · step p95 1.55 s`, `Errors · 9`) and the p95 against a scenario's own bound.
+    Same-named scenarios of two features are two rows, each with its file, and the Features tab's picker narrows the
+    list to a group or module.
+  - **Where a step's time goes:** the operations with the most time and the time outside requests, the rest folded
+    behind `N other requests`. For a slow or failed step, two bars compare its typical iterations with its slowest 5%,
+    or with those over its bound, part by part. A request threshold that several steps call says "Called by N steps".
+  - **Examples:** a scenario's and an error group's example iterations, each opening as a scenario view with its steps,
+    HTTP exchanges and logs. A failed bound's card, and a stopped load's, links to one.
+  - **Run details:** whether every iteration recorded its assertions, so latencies include the cost, and whether the
+    generator or the command's own process fell behind.
+  - Red marks only what failed, amber a flag, and green a pass. Sections with nothing in them are left out, and long
+    summaries are clamped to two lines, shown whole on hover or focus.
+  - Two streams that each hold a load are refused when combined into one report.
+
+- fb8de5546: A scenario has a Timeline tab beside its steps: a row for each hook and step on one time axis, with a bar for each HTTP
+  request a step made, from its start to the end of its response. Three or more requests in a row to one method and path
+  fold into a row with a tick for each, which unfolds. A bar is read on hover, or from the keyboard. The tab is there when
+  at least two steps or hooks ran, or one made at least two requests, and it shows nothing the Steps tab does not.
+- e93b66efb: The Steps tab folds three or more HTTP exchanges in a row to one method and path into one line, as the Timeline does:
+  `GET /orders/{id} × 40`, with the slowest call's time, how many ended with an error status or no response, and Show calls
+  to unfold them. The line also says how many panel notes are inside it. A log, screenshot or other attachment between two calls keeps them apart.
+  A record or a coverage file that names a method or a path
+  is now masked once it is parsed, so a secret-shaped value written as a JSON escape is not shown by any view.
+- 8709fdad2: A scenario's Timeline marks each assertion on its step's bar, at the time its verdict was reached: passed ones
+  quietly, failures and soft failures in the failure colour. Passed assertions that crowd one another are shown as
+  one mark with their number; failures are never merged.
+
+### Patch Changes
+
+- 0fa1bc2d5: Trimming trailing slashes from module group roots and ledger paths, and trailing newlines from a report's log
+  entries, now takes linear time.
+- 2e01bb326: Performance mode: the load-summary record counts the iterations a load abandoned when its grace ran out
+  (`abandoned`, 0 normally, and at least that many when a worker was ended). `autometa perf` says how many after its
+  summary, and the report's Load tab says so in the load's verdict.
+- ef52d3a64: Performance mode: `perf.grace` (a duration, default `"30s"`) says how long a load waits for the iterations still
+  running when it is stopped, fails or reaches its end, and for its tear-down. The load-summary record keeps it as
+  `graceMs`, and lists the workers the grace ended in `endedWorkers`, each with whether it was ended `during` the load,
+  its last figures missing, or its tear-down. A worker the grace ended fails the load: `autometa perf` exits with 1, or 8
+  when a threshold failed, and the report's verdict says Failed and names it.
+- 4c89a1a36: A load counts an iteration as a late start only when it started more than 50 ms after it was due, the loop delay
+  generator health holds healthy. Before, any start more than 1 ms late counted, so ordinary timer jitter was flagged on
+  a healthy run: a sample load on loopback showed about 550 late starts of 970 iterations. The terminal summary says
+  `N iterations started more than 50 ms late`, and the report's Late starts flag and the load-summary record's `late`
+  follow the same rule. A late start's latency still counts from when it was due.
+- 8a5cd20f8: In every scenario view, a log entry is titled **Log**, or **Console** for console output, with its level when it is
+  not info, in place of its media type, which shows on hover. The Features tab's filter toggles are now `.toggle`,
+  so `.chip` means one thing in the report's styles.
+- 053d97bdb: A scenario view's hook item says its kind (`hook`, such as `beforeStep`), as its events say it. The report
+  reads it, so a `BeforeStep` hook after the first step is shown as a set-up hook, not an `After` one. A view
+  without it, written by an earlier version, shows the hook's label as it is.
+- Updated dependencies [d6abd7fce]
+- Updated dependencies [a927bf181]
+- Updated dependencies [2e01bb326]
+- Updated dependencies [75a7b0c4e]
+- Updated dependencies [ef52d3a64]
+- Updated dependencies [4c89a1a36]
+- Updated dependencies [75a7b0c4e]
+- Updated dependencies [51892816c]
+- Updated dependencies [ef52d3a64]
+- Updated dependencies [32123723c]
+- Updated dependencies [e84a8f2b9]
+- Updated dependencies [053d97bdb]
+  - @autometa/config@1.2.0
+  - @autometa/project@1.1.0
+  - @autometa/messages@1.2.0
+
 ## 1.0.1
 
 ### Patch Changes

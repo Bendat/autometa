@@ -1,5 +1,85 @@
 # @autometa/suite-tree
 
+## 1.1.0
+
+### Minor Changes
+
+- 4c055bf79: Assertion ergonomics:
+
+  - A facet's `ensure` is typed with the domain matchers its context names:
+    `FacetContext<Need, { toBeOnTheMenu: typeof toBeOnTheMenu }>`.
+  - A facet's context hands it the world's built-ins (`log`, `attach`, `skip`, `unique`, `run`,
+    `cleanup`, `scenario`, `feature`, `is`), so its need says only what the suite adds.
+  - `scenario.startedAt` says when the scenario began.
+  - A facet that uses `attach`, `skip`, `scenario`, `feature` or `unique` where the world has none
+    fails with `AM2510`, naming the member and the scope.
+  - A node matcher's failure names its subject in its first line, `ensure(cups).toBeEven()`, when the
+    chain or the matcher names one.
+  - A passing assertion record compares what the matcher read: `toHaveLength` keeps the length and
+    `toHaveProperty` the property, not the whole received value.
+  - A node's domain matchers are typed on the chains `each`, `toSatisfyAll` and `toSatisfyAny` give
+    their callbacks, and after `as`, `map`, `pluck` and `prop`.
+
+  `ScenarioInfo` gains `startedAt`, and `FacetContext` gains `is`, `log`, `attach`, `skip`, `unique`,
+  `run`, `cleanup`, `scenario` and `feature`. Code that builds either object itself, such as a test
+  double, has to add them.
+
+- 457697bf1: An asynchronous custom matcher can be awaited. `await ensure(order).toBeStored()` waits for the verdict and fails
+  at that line; before, it returned at once and the failure was reported when the step ended. One that is not awaited
+  is still waited for by the step, as before, and an awaited failure is reported once.
+
+  Nothing that compiled stops compiling: the chain is still chained on as before. Every link after an asynchronous
+  matcher can also be awaited, and `await ensure(order).toBeStored().toBe(order)` waits for `toBeStored`. A chain of
+  synchronous matchers is unchanged, and is not thenable.
+
+  A matcher's definition also exposes `check` in its type, so one matcher can compose another.
+
+- a927bf181: A parameter type takes an optional `resolve(value, world)`: it is given what the transformer returned and the scenario's
+  world, and its result is the step's argument. The transformer is still given the captured text only.
+
+  - `resolve` runs with the step, within its timeout, and is not called once the step has ended. The fixtures it reads
+    are ready for it: in step text, in a declared table's column and in a mapped HTTP step's table.
+  - A step's `step.started` event carries the captured text for such an argument, and `step.completed` the resolved
+    value.
+  - `autometa verify` runs the transformer and leaves the step for the run, without calling `resolve`.
+  - A transformer or `resolve` that throws has the parameter type's name in front of its message.
+  - An asynchronous transformer's value reaches the handler and a mapped HTTP step table, as its type says. It used to
+    arrive as a promise.
+
+- ef52d3a64: Performance mode: a fixture can have the scope `vu`, one instance for each virtual user of a load. It is built on the
+  user's first read, kept for the user's iterations and torn down when the load ends or is stopped, so a user signs in
+  once. A build that fails is tried again in the user's next iteration. Each worker and each load group has its own
+  users, and the smoke gate is a user of its own. On every other run there is one user per process, and `vu` behaves as
+  `worker`.
+
+  - A `vu` fixture reads fixtures of `run`, `worker` and `vu` scope. A `worker`, `run` or `feature` fixture cannot read
+    it (AM2513). `unique` on a `vu` fixture's world gives each user names of its own.
+  - A step definition can say it is a load's set-up with `{ perf: "setup" }`. In a load the step still runs in every
+    iteration and its failures count, but it is listed quietly under its scenario and its HTTP calls are not tabled as
+    operations. Every other step, a `Given` included, is timed. Ordinary runs ignore the option, and any other value is
+    refused when the step is registered (AM2502).
+  - An HTTP client of a `vu` fixture that is used after its user has ended says so. During a load, the fetch and undici
+    transports check each redirect hop against the load's targets before following it; nothing changes without a load.
+
+### Patch Changes
+
+- 51892816c: Two runs of one scenario open at once in one process each conclude with their own result: a run that ends pending
+  while another run of the same scenario passes is reported pending, not passed. An error raised as a worker's scopes
+  end says which fixture or hook failed, with its message unchanged. The suite tree's shared state moves to version 2,
+  so a process that loads two copies of `@autometa/suite-tree` from different releases is refused with AM1021 rather
+  than failing a fixture's cleanup.
+- 7a6bde9db: A tear-down that `autometa perf` watches is followed as it runs, so a load whose tear-down is still running when its
+  grace runs out can name the fixture or hook it was in.
+- Updated dependencies [4c055bf79]
+- Updated dependencies [457697bf1]
+- Updated dependencies [a927bf181]
+- Updated dependencies [ef52d3a64]
+- Updated dependencies [51892816c]
+  - @autometa/assertions@1.1.0
+  - @autometa/executor@1.0.2
+  - @autometa/scopes@1.1.0
+  - @autometa/runner@1.0.2
+
 ## 1.0.1
 
 ### Patch Changes

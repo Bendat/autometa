@@ -1,5 +1,186 @@
 # @autometa/cli
 
+## 1.2.0
+
+### Minor Changes
+
+- ef52d3a64: Performance mode: `autometa perf -e <environment>` runs the scenarios tagged `@perf` as a load against the origins
+  the environment's `perf.targets` lists, measures it and judges it by its thresholds.
+
+  **Run a load**
+
+  - It prints the environment, model, limits and mix first, runs each scenario once untimed as a smoke gate, warms up
+    for `perf.warmUp`, then runs the measured load from the start of its model. A scenario that fails the smoke gate
+    stops the command before anything is measured.
+  - `--vus`, `--rate`, `--duration` and `--iterations` override the model within `perf.limits` (AM3602). `--seed` picks
+    the mix (default 1, so two loads run the same sequence), and the header says how to repeat it:
+    `Workers: 4 · repeat with --seed 4711 --workers 4`. `--dry-run` prints the plan and sends nothing.
+  - An environment with no `perf` is AM3603, and a suite with nothing tagged is AM3605.
+  - A quarantined `@perf` scenario is not skipped: it runs and counts in the figures, and the header says
+    `quarantine is ignored under load: <scenario>` for each.
+
+  **Shape the load**
+
+  - A closed model of virtual users, paced or not, or an open model of arrivals a second in stages. `perf.groups` runs
+    several models side by side, each over the scenarios its tag expression selects, with its own `startAt` and
+    `warmUp`. `@perf:weight=N` sets a scenario's share of its mix, and an outline's rows share its weight.
+  - `--workers <n>` (or `perf.workers`) spreads the load over worker processes and adds up what each measured. More
+    workers than virtual users is refused (AM3607). The smoke gate runs once, in the command's process, and the load
+    starts once every worker has run its set-up.
+
+  **Keep it to its targets**
+
+  - A request to an origin `perf.targets` does not list is refused before it is sent and stops the load (AM3601),
+    whether it comes from an Autometa HTTP client, `fetch` or undici's `request()`. The check is on before the support
+    and step files are imported, in the command and in each worker.
+  - Every redirect hop is checked too, including those undici's redirect interceptor follows, and a global dispatcher
+    the suite sets during the load is put behind the same check. A request with no absolute URL is refused. Clients
+    that open sockets themselves, such as `node:http`, are not checked.
+  - An HTTP client created without a transport sends with the undici transport, which takes about half the CPU of
+    `fetch`. `perf.transport: "fetch"` switches back, a client given its own transport keeps it, and the header names
+    the one in use.
+
+  **Set up and tear down**
+
+  - Only the features and rules with a scenario in the load are set up: an untagged feature's `BeforeFeature` and
+    `BeforeRule` hooks do not run. With workers, a `run` fixture, `BeforeRun` and `AfterRun` run once for the whole load.
+  - Each virtual user has its own `vu` fixtures, so a user can sign in once and keep its session. A step declared with
+    `{ perf: "setup" }` runs in every iteration but is listed quietly, and its HTTP calls are not tabled as operations.
+  - A `BeforeRun` or `BeforeAll` hook that throws still has what was set up torn down. A tear-down that fails after
+    the load keeps the figures: the summary names the fixture or hook, in how many users or workers it failed, and
+    whether the smoke gate failed the same way, and the command exits 1.
+
+  **Read what it measured**
+
+  - The summary gives each scenario's, step's and HTTP operation's latency and errors. Same-named scenarios in two
+    features are kept apart by their file. A step's time is split into its requests, by operation, and the rest (test
+    code, fixtures, assertions, waits), and the summary compares its typical iterations with its slow ones.
+  - For a closed model without pacing, one line says latency is service time. A paced closed load counts the slots
+    its users fell behind on as dropped.
+  - The load measures its generator: when the event loop is held up 50 ms or more (p99) for five seconds, the summary
+    says the generator may be the bottleneck. With workers, it says so of the command's own process separately.
+  - With two or more groups the summary has a `Groups` block, and with `perf.periods` a `Periods` block that compares
+    each target with the baseline, failed targets first.
+  - A live line shows users, iterations a second, p95, error rate and progress on a terminal while the load runs.
+
+  **Judge it**
+
+  - `perf.thresholds` bounds the run, a scenario, a step or an HTTP operation, and `perf.thresholds.periods` bounds one
+    period. With none declared, the run's error rate must stay below 1%. A failed threshold exits 8.
+  - A threshold naming a scenario or step the load does not have is refused before it starts (AM3606). So is one whose
+    scenario name two features share (AM3609), with the qualified form to copy:
+    `"features/kiosk.feature: Order a coffee"`.
+  - `stopOnFail` stops a load whose bound keeps failing: it is checked once a second after its `delay`, and stops the
+    load once it has failed for a `hold`, `dropped` bounds included. The summary names the bound and how long it failed.
+
+  **Keep examples and outputs**
+
+  - A few iterations of each scenario are kept in full as examples: its three slowest, the first three failures of
+    each error group, and a typical one. The summary names an example under each scenario that failed. Iterations'
+    console output is dropped except an example's; the smoke gate prints it as usual.
+  - Only the smoke gate records what each step asserted, since recording costs a load about a third of its
+    throughput. `perf.assertionRecords: "all"`, or `--record-assertions` for one run, records it for every iteration,
+    and the header, summary and report say that latencies include the cost.
+  - `--format json:<path>` writes the load-summary record, and `--format messages[:path]` the Messages stream with the
+    record attached to the test run, which the report draws in its Load tab. Both paths are relative to the folder you
+    run from. The load's iterations are never test cases, and `testRunFinished` has `success: false` when a threshold
+    failed or the load was stopped.
+  - Everything the command writes is masked as its records are, on the terminal and in files, including the error it
+    stops on and its warnings.
+
+  **Stop it**
+
+  - Ctrl-C stops the load with 130 and prints the figures so far. `perf.limits.duration` stops a load that runs past it
+    (exit 1), and a worker that ends before its share is done stops the load (AM3608, exit 1). Either way the figures
+    so far are printed and judged, and a threshold that also failed makes it 8.
+  - A load that is stopped, fails or reaches its end waits `perf.grace` (30 s) for what is still running, then abandons
+    it and says how many iterations it left. It ends a worker still waiting, which fails the load. A request an
+    abandoned iteration was waiting on is cancelled once the load is over. An interrupt during set-up or the smoke gate
+    gives what is running the same grace, then exits 130 having measured nothing.
+
+- ef52d3a64: Performance mode: `@perf` and `@perf:weight=<number>` are no longer reserved tags. A scenario tagged with them runs in
+  an ordinary run as any other, and joins a load under `autometa perf`. A `@perf:` tag the load does not read warns
+  (AM1028) with the tag it likely meant. A weight that is not a number above 0 is an integrity error (AM3604): `verify`
+  lists it, the preflight of `autometa run` prints it while the run goes on, and `--strict` stops the run on it.
+- e84a8f2b9: - A module that `modules.discover` finds in a folder with no `node.*` file needs no empty node: it runs on its
+  parent's node with no AM2532 warning. `Config.resolve` names such modules in `implicitModules`.
+  - `autometa verify` checks the arguments of a step on a group or module with no node, with the parameter types of the
+    node it runs on.
+  - `autometa --version --verbose` lists the installed version of each Autometa package.
+  - `autometaVersion` in the `--json` documents of `list`, `steps`, `verify` and `env check` is the installed
+    `@autometa/autometa`'s version, as `--version` prints it.
+  - `@autometa/autometa` exports the `Cleanup` type.
+
+### Patch Changes
+
+- 0fa1bc2d5: Paths and feature text written into generated code now have `<`, U+2028 and U+2029 escaped. The values they hold are
+  unchanged.
+- b4167bb62: Paths and feature text written into generated modules now have `<`, U+2028 and U+2029 escaped. The values they hold
+  are unchanged.
+- 0fa1bc2d5: Trimming trailing slashes from module group roots and ledger paths, and trailing newlines from a report's log
+  entries, now takes linear time.
+- a927bf181: A parameter type takes an optional `resolve(value, world)`: it is given what the transformer returned and the scenario's
+  world, and its result is the step's argument. The transformer is still given the captured text only.
+
+  - `resolve` runs with the step, within its timeout, and is not called once the step has ended. The fixtures it reads
+    are ready for it: in step text, in a declared table's column and in a mapped HTTP step's table.
+  - A step's `step.started` event carries the captured text for such an argument, and `step.completed` the resolved
+    value.
+  - `autometa verify` runs the transformer and leaves the step for the run, without calling `resolve`.
+  - A transformer or `resolve` that throws has the parameter type's name in front of its message.
+  - An asynchronous transformer's value reaches the handler and a mapped HTTP step table, as its type says. It used to
+    arrive as a promise.
+
+- 8a67a03c8: Peer dependencies on `@autometa/env` and `@autometa/openapi` are caret ranges (`^1.0.0`, not an exact
+  version), so a minor release of either no longer forces a major release of the packages that peer on
+  them, and a project can take a newer minor of either side.
+- 2e01bb326: Performance mode: the load-summary record counts the iterations a load abandoned when its grace ran out
+  (`abandoned`, 0 normally, and at least that many when a worker was ended). `autometa perf` says how many after its
+  summary, and the report's Load tab says so in the load's verdict.
+- 9d2f91eba: `@autometa/cli` now depends on `@autometa/assertions` and on `undici`, which `autometa perf` uses for its transport
+  and its target checks.
+- 4c89a1a36: A load counts an iteration as a late start only when it started more than 50 ms after it was due, the loop delay
+  generator health holds healthy. Before, any start more than 1 ms late counted, so ordinary timer jitter was flagged on
+  a healthy run: a sample load on loopback showed about 550 late starts of 970 iterations. The terminal summary says
+  `N iterations started more than 50 ms late`, and the report's Late starts flag and the load-summary record's `late`
+  follow the same rule. A late start's latency still counts from when it was due.
+- 51892816c: Two runs of one scenario open at once in one process each conclude with their own result: a run that ends pending
+  while another run of the same scenario passes is reported pending, not passed. An error raised as a worker's scopes
+  end says which fixture or hook failed, with its message unchanged. The suite tree's shared state moves to version 2,
+  so a process that loads two copies of `@autometa/suite-tree` from different releases is refused with AM1021 rather
+  than failing a fixture's cleanup.
+- 32123723c: Performance mode: a load's tear-down is bounded by its grace, after a stop, a failure or the end of its schedule. A
+  tear-down still running when the grace runs out is a teardown failure of kind `timeout` in the load-summary record,
+  with its `graceMs` and, when it is known, the fixture or hook it was still in, and the load goes on to its summary.
+- Updated dependencies [4c055bf79]
+- Updated dependencies [457697bf1]
+- Updated dependencies [0ca1fe204]
+- Updated dependencies [584027fe0]
+- Updated dependencies [d6abd7fce]
+- Updated dependencies [0fa1bc2d5]
+- Updated dependencies [a927bf181]
+- Updated dependencies [8a67a03c8]
+- Updated dependencies [2e01bb326]
+- Updated dependencies [75a7b0c4e]
+- Updated dependencies [ef52d3a64]
+- Updated dependencies [4c89a1a36]
+- Updated dependencies [75a7b0c4e]
+- Updated dependencies [51892816c]
+- Updated dependencies [ef52d3a64]
+- Updated dependencies [51892816c]
+- Updated dependencies [ef52d3a64]
+- Updated dependencies [7a6bde9db]
+- Updated dependencies [32123723c]
+- Updated dependencies [e84a8f2b9]
+- Updated dependencies [053d97bdb]
+  - @autometa/suite-tree@1.1.0
+  - @autometa/assertions@1.1.0
+  - @autometa/http@3.0.0
+  - @autometa/config@1.2.0
+  - @autometa/executor@1.0.2
+  - @autometa/project@1.1.0
+  - @autometa/messages@1.2.0
+
 ## 1.1.0
 
 ### Minor Changes
