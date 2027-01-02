@@ -906,6 +906,7 @@ describe("a built-in check after an asynchronous matcher", () => {
     extendEnsure({
       matchers: { passesLater: () => new Promise<void>((resolve) => setTimeout(resolve, 1)) },
       track: () => undefined,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
     }) as any;
 
   it("gives the chain, not a promise, and is recorded when it runs", async () => {
