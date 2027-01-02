@@ -21,6 +21,8 @@ const CAFE_URL_VARIABLE = "PERF_TEST_CAFE";
 const ELSEWHERE_URL_VARIABLE = "PERF_TEST_ELSEWHERE";
 /** A secret by `reporting.redact`: made up, for this test. */
 const TILL_CODE_VARIABLE = "CAFE_TILL_CODE";
+/** Where the suite below hangs on a ticker: `set-up`, `worker set-up` (a worker's alone), or none. */
+const HANG_VARIABLE = "PERF_TEST_HANG";
 
 const packageDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const workRoot = join(packageDir, ".conformance", "perf-command");
@@ -77,6 +79,14 @@ export const root = defineSuite({
   },
 });
 const { When, Then } = root;
+
+// Set-up that hangs on a response that streams and never ends: everywhere, or in a worker alone.
+root.BeforeFeature(async () => {
+  const hang = process.env.PERF_TEST_HANG;
+  if (hang === "set-up" || (hang === "worker set-up" && process.env.AUTOMETA_PERF_WORKER !== undefined)) {
+    await (await fetch(process.env.PERF_TEST_CAFE + "/ticker")).text();
+  }
+});
 
 When("I read the menu", async ({ http, ensure }) => {
   ensure((await http.route("menu").get()).status).toBe(200);
@@ -136,6 +146,10 @@ When("I fetch a ticker that never ends", async () => {
   await response.text();
 });
 When("I pay with till {word}", () => undefined);
+// From the first iteration, the smoke pass's: it reads a ticker that never ends.
+When("I read a ticker from the start", async () => {
+  await (await fetch(process.env.PERF_TEST_CAFE + "/ticker")).text();
+});
 When("I wait at a till that never opens", async () => {
   waits += 1;
   if (waits > 1) await new Promise(() => undefined);
@@ -151,6 +165,19 @@ Then("the café is closed", ({ ensure }) => {
   ensure("open").toBe("closed");
 });
 `;
+
+/** `promise`, or a rejection once `ms` have passed: a hang fails the test rather than timing it out. */
+const within = async <T,>(ms: number, promise: Promise<T>): Promise<T> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const bound = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`still running after ${ms} ms`)), ms);
+  });
+  try {
+    return await Promise.race([promise, bound]);
+  } finally {
+    clearTimeout(timer);
+  }
+};
 
 const write = (dir: string, files: Record<string, string>): void => {
   for (const [path, content] of Object.entries(files)) {
@@ -848,6 +875,50 @@ export default defineConfig({
     const by = Date.now() + 2000;
     while (cafe.streaming() > 0 && Date.now() < by) await new Promise((resolve) => setTimeout(resolve, 20));
     expect(cafe.streaming()).toBe(0);
+  });
+
+  describe.each([1, 2])("interrupted before the load, over %i process(es)", (workers) => {
+    // What the command says: this process's set-up or smoke iteration abandoned, or, a worker's set-up, a stopped load.
+    const abandonedHere = /^The load did not start: it was interrupted, and .* was still running when the .* grace ran out, and was abandoned\.$/u;
+    // A worker's share stopped in its set-up sends figures of nothing: the load was stopped, and measured nothing.
+    const stoppedShares = /^The load was stopped before it ran its course: these figures cover what ran\.$/u;
+    it.each([
+      ["set-up", "set-up", "When I read the menu", abandonedHere],
+      ["smoke pass", "", "When I read a ticker from the start", abandonedHere],
+      ...(workers > 1 ? [["set-up of the workers alone", "worker set-up", "When I read the menu", stoppedShares] as const] : []),
+    ])("abandons a %s that never ends once the grace is over, and exits 130", { timeout: 60_000 }, async (_, hang, step, said) => {
+      project(
+        `Feature: The café under load
+
+  @perf
+  Scenario: Read the ticker
+    ${step}
+`,
+        `{ targets: [process.env.PERF_TEST_CAFE as string], model: { kind: "closed", vus: 2, duration: "20s" }, grace: "0s" }`
+      );
+      process.env[HANG_VARIABLE] = hang;
+      try {
+        const interrupt = new AbortController();
+        const open = cafe.streaming();
+        // Interrupted once the ticker is open: the set-up or the smoke pass is waiting on it.
+        void (async () => {
+          while (cafe.streaming() === open) await new Promise((resolve) => setTimeout(resolve, 20));
+          interrupt.abort();
+        })();
+        let interruptedAt = 0;
+        interrupt.signal.addEventListener("abort", () => (interruptedAt = Date.now()), { once: true });
+        const { exitCode } = await within(20_000, perf({ interrupt: interrupt.signal, workers }));
+        expect(exitCode).toBe(130);
+        expect(Date.now() - interruptedAt).toBeLessThan(workers > 1 ? 1500 : 500);
+        expect(lines.filter((line) => said.test(line))).toHaveLength(1);
+        // What the load abandoned is let go: the ticker's connection closes within a moment of the command's end.
+        const by = Date.now() + 2000;
+        while (cafe.streaming() > open && Date.now() < by) await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(cafe.streaming()).toBe(open);
+      } finally {
+        delete process.env[HANG_VARIABLE];
+      }
+    });
   });
 
   it("ends a worker whose process is jammed once the grace is over, and names it (D-228)", { timeout: 120_000 }, async () => {

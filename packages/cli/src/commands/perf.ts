@@ -13,7 +13,7 @@ import { dirname, resolve } from "node:path";
 import { DiagnosticError } from "@autometa/errors";
 import { redact, registerEnvironmentSecrets } from "@autometa/env";
 import { loadSummaryAttachment, type LoadTeardownFailure } from "@autometa/messages";
-import { figuresComplete, teardownText } from "@autometa/messages/internal";
+import { duration as durationText, figuresComplete, teardownText } from "@autometa/messages/internal";
 import { NOT_A_DURATION_CODE, notADuration, parsePerfDuration } from "@autometa/config";
 import { releaseConsoleCapture } from "@autometa/executor/internal";
 import { resolveProjectCacheDir, resolveProjectRoot, toRelative } from "@autometa/project";
@@ -41,7 +41,7 @@ import { periodHeaderLine, periodPlanOf, resolveLoadPeriods } from "../perf/peri
 import { liveLine, type LiveGroup } from "../perf/live-line";
 import { DEFAULT_GROUP, DEFAULT_SEED, graceMsOf, runLoad } from "../perf/run-load";
 import type { LoadModel } from "../perf/model";
-import type { RanLoad } from "../perf/outcome";
+import type { LoadOutcome, RanLoad } from "../perf/outcome";
 import { registerLoadSecrets } from "../perf/secrets";
 import { runPooledLoad } from "../perf/pool";
 import { selectLoad, type WeightedScenario } from "../perf/selection";
@@ -162,6 +162,15 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
     interrupt.dispose();
   }
 }
+
+/**
+ * Interrupted in the set-up or the smoke pass, with it still running once the grace ran out: `The load did not start: it
+ * was interrupted, and its set-up was still running when the 30 s grace ran out, and was abandoned.`
+ */
+const cutShortText = (outcome: Extract<LoadOutcome, { kind: "cut-short" }>): string => {
+  const what = outcome.phase === "set-up" ? "its set-up" : `the smoke iteration of ${outcome.scenario ?? "a scenario"}`;
+  return `The load did not start: it was interrupted, and ${what} was still running when the ${durationText(outcome.graceMs)} grace ran out, and was abandoned.`;
+};
 
 /** Interrupted before a load started: nothing was sent, and the command exits as an interrupted load does. */
 const interruptedBeforeTheLoad = (write: (line: string) => void): PerfCommandResult => {
@@ -518,6 +527,15 @@ async function runPerfWithin(options: PerfCommandOptions, interrupt: AbortSignal
           throw teardownRefusal;
         }
         return { exitCode: SMOKE_FAILED_EXIT_CODE };
+      }
+      if (outcome.kind === "cut-short") {
+        // Only a stop comes before the load: a refusal is thrown above, so this is the interrupt.
+        write(cutShortText(outcome));
+        writeTeardownFailures(write, teardownFailuresOfLoad(outcome.teardownFailures ?? []), { figuresComplete: false });
+        if (teardownRefusal !== undefined) {
+          throw teardownRefusal;
+        }
+        return { exitCode: 130 };
       }
       // Named only when nothing else stopped the load first.
       const limited = outcome.cutAtLimit === true && lostWorker === undefined && stoppedBy === undefined;

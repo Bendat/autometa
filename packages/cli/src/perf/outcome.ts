@@ -31,6 +31,18 @@ export interface SmokeFailure {
 
 export type LoadOutcome =
   | {
+      /**
+       * Stopped before the load started, with its set-up or a smoke iteration still running once the grace from the
+       * stop ran out: that was abandoned, and nothing was measured.
+       */
+      readonly kind: "cut-short";
+      readonly phase: "set-up" | "smoke";
+      /** The smoke iteration abandoned: its scenario's full name. */
+      readonly scenario?: string;
+      readonly graceMs: number;
+      readonly teardownFailures?: readonly LoadTeardownFailure[];
+    }
+  | {
       readonly kind: "smoke-failed";
       readonly failures: readonly SmokeFailure[];
       readonly teardownFailures?: readonly LoadTeardownFailure[];

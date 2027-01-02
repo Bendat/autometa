@@ -328,3 +328,57 @@ describe("a load whose open driver is abandoned", () => {
     expect(dropped).toMatchObject({ passed: false, measured: 4 });
   });
 });
+
+describe("a load stopped before it starts (D-228)", () => {
+  const never = (): Promise<never> => new Promise<never>(() => undefined);
+
+  it("abandons a set-up that never ends once the grace from the stop is over, and tears down", async () => {
+    const stop = new AbortController();
+    let tornDown = 0;
+    const { load } = fakeLoad([]);
+    const tearDown = async (): Promise<[]> => {
+      tornDown += 1;
+      return [];
+    };
+    const hung = { ...load, setUp: never, tearDown } as unknown as LoadRuntime;
+    setTimeout(() => stop.abort(), 300);
+    const { value, at } = await settled({ load: hung, smoke: true, signal: stop.signal, model: { kind: "closed", vus: 1, durationMs: 5000 } });
+    expect(value).toEqual({ kind: "cut-short", phase: "set-up", graceMs: 1000 });
+    expect(at).toBeGreaterThanOrEqual(1300);
+    expect(at).toBeLessThan(1500);
+    expect(tornDown).toBe(1);
+  });
+
+  it("goes on as a share stopped before it started, in a worker, with nothing measured", async () => {
+    const stop = new AbortController();
+    const { load, started } = fakeLoad([]);
+    const hung = { ...load, setUp: never } as unknown as LoadRuntime;
+    setTimeout(() => stop.abort(), 300);
+    const { value, at } = await settled({ load: hung, signal: stop.signal, model: { kind: "closed", vus: 1, durationMs: 5000 } });
+    expect(value).toMatchObject({ kind: "ran", stopped: true, iterations: 0 });
+    expect(at).toBeLessThan(1500);
+    expect(started()).toBe(0);
+  });
+
+  it("abandons a smoke iteration that never ends once the grace from the stop is over, and runs no more", async () => {
+    const stop = new AbortController();
+    const { load, started } = fakeLoad(["hang", 10]);
+    const two = [...mix, { scenario: scenario("Pay for it"), weight: 1 }];
+    setTimeout(() => stop.abort(), 300);
+    const { value, at } = await settled({ load, mix: two, smoke: true, signal: stop.signal, model: { kind: "closed", vus: 1, durationMs: 5000 } });
+    expect(value).toEqual({ kind: "cut-short", phase: "smoke", scenario: "Order a coffee", graceMs: 1000 });
+    expect(at).toBeGreaterThanOrEqual(1300);
+    expect(at).toBeLessThan(1500);
+    expect(started()).toBe(1);
+  });
+
+  it("waits for a slow set-up that ends within the grace, then starts no load", async () => {
+    const stop = new AbortController();
+    const { load, started } = fakeLoad([]);
+    const slow = { ...load, setUp: () => new Promise((resolve) => setTimeout(resolve, 500)) } as unknown as LoadRuntime;
+    setTimeout(() => stop.abort(), 300);
+    const { value } = await settled({ load: slow, signal: stop.signal, model: { kind: "closed", vus: 1, durationMs: 5000 } });
+    expect(value).toMatchObject({ kind: "ran", stopped: true, iterations: 0 });
+    expect(started()).toBe(0);
+  });
+});

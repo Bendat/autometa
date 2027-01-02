@@ -406,6 +406,14 @@ environments: {
 - **A failed load says why first.** The error that failed it is printed as any error is, with its exit code, and the
   iterations its grace abandoned on the line after it.
 
+- **The set-up and the smoke pass have it too.** Interrupted before the load starts, a `BeforeFeature` hook or smoke
+  iteration still running when the grace from the interrupt runs out is abandoned, and cancelled as an iteration's
+  requests are. The tear-down then runs with its own grace, and the command exits with `130`, having measured nothing:
+
+  ```text
+  The load did not start: it was interrupted, and its set-up was still running when the 10 s grace ran out, and was abandoned.
+  ```
+
 With [workers](./scale-a-load-test.md#carry-more-users-with-workers), each worker has the grace, and a second more to
 report. One still waiting then, on its iterations or its tear-down, is ended, and the record lists it in
 `endedWorkers`. One still waiting on its iterations had not sent its last figures: its iterations are counted as its

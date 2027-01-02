@@ -161,6 +161,9 @@ const WAIT_SLICE_MS = 100;
 /** How long a stopped or failed load waits for the iterations still running, by default (PF11). */
 export const STOP_GRACE_MS = 30_000;
 
+/** What set-up or a smoke iteration came to when the grace from a stop ran out first. */
+const ABANDONED: unique symbol = Symbol("abandoned");
+
 /** A load's grace in milliseconds: its environment's `perf.grace`, or {@link STOP_GRACE_MS}. */
 export const graceMsOf = (perf: Pick<PerfConfig, "grace">): number =>
   perf.grace !== undefined ? perfDurationMs(perf.grace) : STOP_GRACE_MS;
@@ -307,6 +310,31 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       teardownFailureOf(failure, smokePassOnly || (options.smoke !== false && failure.virtualUser === SMOKE_USER_ID))
     );
   };
+  /**
+   * `work` before the load, set-up or a smoke iteration, which a stop ends as it ends the load's iterations: once the
+   * grace from the stop is over, whatever is still running is abandoned, and {@link ABANDONED} is what it came to.
+   */
+  const untilStopped = async <T>(work: Promise<T>): Promise<T | typeof ABANDONED> => {
+    if (signal === undefined) return work;
+    // Aborted once it is settled, which also takes the listener off the stop.
+    const over = new AbortController();
+    const graceOver = new Promise<typeof ABANDONED>((resolve) => {
+      const arm = (): void =>
+        void clock.sleep(graceMs, over.signal).then(() => {
+          if (!over.signal.aborted) resolve(ABANDONED);
+        });
+      if (signal.aborted) arm();
+      else signal.addEventListener("abort", arm, { once: true, signal: over.signal });
+    });
+    try {
+      const ended = await Promise.race([work, graceOver]);
+      // What it says once it does end is not waited for.
+      if (ended === ABANDONED) work.catch(() => undefined);
+      return ended;
+    } finally {
+      over.abort();
+    }
+  };
   const loaded = async (): Promise<LoadOutcome> => {
     // The stop is read again at each step of getting ready: a load stopped before it starts sets nothing up, one stopped
     // during its set-up runs no smoke pass, and one stopped during the smoke pass runs no more of it. None starts a worker.
@@ -315,23 +343,32 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
     if (!stopped()) {
       options.onPhase?.("set-up");
       setUpBegun = true;
-      await load.setUp();
+      // A worker's share (no smoke pass here) goes on as a share stopped before it started, with nothing measured: the
+      // main process, not a worker, says the load did not start.
+      const setUp = await untilStopped(load.setUp());
+      if (setUp === ABANDONED && options.smoke !== false) return { kind: "cut-short", phase: "set-up", graceMs };
     }
     // Set up, or stopped before it: a worker says it is ready, and waits for the pool to start every worker together.
     await options.afterSetUp?.();
     if (!stopped() && options.smoke !== false) {
       options.onPhase?.("smoke");
       // The smoke gate: each scenario once, untimed. One that fails here would fail every iteration.
+      let abandonedIn: string | undefined;
       const failures = await onTheTerminal(async () => {
         const failed: SmokeFailure[] = [];
         for (const { scenario } of mix) {
           if (stopped()) break;
           // eslint-disable-next-line no-await-in-loop -- one at a time, before any load
-          const result = await load.iterate(scenario, { vu: 0, timed: false });
+          const result = await untilStopped(load.iterate(scenario, { vu: 0, timed: false }));
+          if (result === ABANDONED) {
+            abandonedIn = scenario.fullName;
+            break;
+          }
           if ("error" in result) failed.push({ scenario: scenario.fullName, error: result.error });
         }
         return failed;
       });
+      if (abandonedIn !== undefined) return { kind: "cut-short", phase: "smoke", scenario: abandonedIn, graceMs };
       if (failures.length > 0) {
         return { kind: "smoke-failed", failures };
       }
@@ -668,6 +705,6 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
     }
     throw error;
   }
-  const failed = await tearDown(outcome.kind === "smoke-failed" || options.drive !== undefined);
+  const failed = await tearDown(outcome.kind !== "ran" || options.drive !== undefined);
   return failed.length === 0 ? outcome : { ...outcome, teardownFailures: [...(outcome.teardownFailures ?? []), ...failed] };
 }

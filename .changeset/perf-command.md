@@ -31,4 +31,5 @@ the environment's `perf.targets` lists, and judges it by its thresholds.
 - A load that is stopped, fails or reaches its end waits `perf.grace` (30 s) for what is still running, then
   abandons it and says so, and ends a worker still waiting, which fails the load (exit 1, or 8 when a threshold
   failed). A load that fails prints the error that failed it, with its own exit code, and then what its grace
-  abandoned.
+  abandoned. An interrupt during the set-up or the smoke pass gives what is running there the same grace, then
+  abandons it and exits 130.
