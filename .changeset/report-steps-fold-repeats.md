@@ -1,5 +1,5 @@
 ---
-"@autometa/report": patch
+"@autometa/report": minor
 ---
 
 The Steps tab folds three or more HTTP exchanges in a row to one method and path into one line, as the Timeline does:
