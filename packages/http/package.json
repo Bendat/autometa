@@ -112,7 +112,7 @@
   "peerDependencies": {
     "@autometa/env": "workspace:^1.0.0",
     "@autometa/openapi": "workspace:^1.0.0",
-    "@autometa/suite-tree": "workspace:^1.1.0",
+    "@autometa/suite-tree": "workspace:*",
     "undici": "^7.0.0"
   },
   "peerDependenciesMeta": {
