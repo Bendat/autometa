@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 import { runPooledLoad, WORKER_REPORT_MS, type LoadPoolOptions } from "./pool";
 import type { LoadMainMessage, LoadWorkerMessage } from "./pool-protocol";
 import type { LoadModel } from "./model";
+import { TIMER_SLACK_MS } from "./__tests__/timing";
 
 const nothing = { scenarios: [], steps: [], operations: [], errors: {}, unattributed: 0 };
 
@@ -156,7 +157,7 @@ describe("a group cut short by a worker that reported no span", () => {
     const pooled = await within(BOUND_MS, runPooledLoad(poolOf(start)));
     const [span] = pooled.groups ?? [];
     expect(span?.startMs).toBe(0);
-    expect(span?.endMs).toBeGreaterThanOrEqual(20);
+    expect(span?.endMs).toBeGreaterThanOrEqual(20 - TIMER_SLACK_MS);
     // Well short of the tear-down's end, whatever the machine's timers slip.
     expect(span?.endMs).toBeLessThan(TEARDOWN_MS / 2);
     expect(pooled.wallMs).toBeLessThan(TEARDOWN_MS / 2);
