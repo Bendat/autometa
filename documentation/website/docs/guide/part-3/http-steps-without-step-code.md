@@ -282,8 +282,8 @@ Feature: An order made out to the wrong name
         attached HTTP check failed: Counter Order (text/plain, 389 B)
 
         EnsureError: mapped in src/glue/orders/counter/counter.pack.ts:49 → response 'Counter Order' body must contain expected values
-        ensure(received).toEqual(expected)
-        Expected values to be deeply equal
+        contains(expected)
+        Expected the received value to contain the expected values
 
         a masked field differs: $.customer
 
