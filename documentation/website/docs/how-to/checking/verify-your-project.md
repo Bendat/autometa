@@ -296,7 +296,7 @@ Feature: Delivery
 Environment: default | Total: 2 | Passed: 1 | Failed: 1 | Duration: 19 ms
 ```
 
-A tree's parameter transformer is a pure function of the matched text and never sees the world, in `bind` as in a run: one that reads `this.app` throws on its first use, so `bind` reports it as `AM2110` instead of passing a project that would fail.
+A transformer can [take the world](../steps-and-data/cucumber-expressions.md#read-the-scenario-in-a-transformer), which `bind` does not have. It calls such a transformer with a stand-in: when the transformer reads it, the step is counted as left for the run ("convert arguments with the scenario's world") and not reported, and when it throws before reading it, that is `AM2110`. What a transformer does before it first reads the world happens in `verify` too. `this` is not the world, in `bind` or in a run: a transformer that reads `this.app` throws, and `bind` reports it.
 
 ## A block that holds nothing to run
 

@@ -54,11 +54,12 @@ class WorldNeeded extends Error {
  * reads the scenario's world (`runtime.world.app`) cannot be judged without a scenario, so the read is
  * recognised and the step is counted as left for the run rather than failed.
  */
-const absentWorld = (): object =>
+const absentWorld = (onRead: () => void): object =>
   new Proxy(
     {},
     {
       get: (_target, property) => {
+        onRead();
         throw new WorldNeeded(String(property));
       },
     }
@@ -186,7 +187,11 @@ const checkEach = async (model: ProjectModel, plan: ProjectPlan, loaded: LoadedP
   const compilers = new Map<unknown, ReturnType<typeof createExpressionCompiler>>();
   const matchers = new Map<unknown, Map<StepId, StepArgumentMatcher<object>>>();
   const seen = new Set<string>();
-  const world = absentWorld();
+  // A transform that catches the stand-in's error and throws its own still needed the world.
+  let readWorld = false;
+  const world = absentWorld(() => {
+    readWorld = true;
+  });
   const environmentOfNode = (live as { readonly environmentOf?: (node: string) => { getPlan(): { parameterRegistry?: unknown } } | undefined }).environmentOf;
 
   for (const scenario of plan.scenarios) {
@@ -284,10 +289,11 @@ const checkEach = async (model: ProjectModel, plan: ProjectPlan, loaded: LoadedP
             }
             byDefinition.set(id, matcher);
           }
+          readWorld = false;
           await settle(matcher(text, world));
           checked += 1;
         } catch (error) {
-          if (needsWorld(error)) {
+          if (readWorld || needsWorld(error)) {
             worldBound += 1;
             continue;
           }

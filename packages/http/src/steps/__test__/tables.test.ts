@@ -160,6 +160,24 @@ describe("steps data table conversion and merging", () => {
     }
   });
 
+  it("gives a column type that takes the world the step's world, last", () => {
+    const parameterTypes = [
+      { name: "order", regexp: [/\w+/], transformer: (nickname: string, world: { orders: Map<string, number> }) => world.orders.get(nickname) },
+      { name: "size", regexp: [/\w+/], transformer: (...received: string[]) => received.length },
+    ];
+    const rows = parseStepTable(
+      [["order", "size"], ["latte", "large"]],
+      {
+        stepLabel: "I refund",
+        config: { shape: "rows", types: { order: "order", size: "size" } },
+        parameterTypes,
+        world: { orders: new Map([["latte", 7]]) },
+      }
+    );
+
+    expect(rows).toEqual([{ order: 7, size: 1 }]);
+  });
+
   it("runs a custom column type once for each cell it reads", () => {
     let calls = 0;
     const parameterTypes = [{ name: "shots", regexp: [/\d+/], transformer: (text: string) => { calls += 1; return Number(text); } }];

@@ -782,6 +782,7 @@ function buildTechnicalHttpStepsPack<
               stepLabel,
               ...(options.fields ? { fields: options.fields } : {}),
               parameterTypes,
+              world,
             })
           );
         }

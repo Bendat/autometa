@@ -153,7 +153,7 @@ export async function runScenarioExecution<World>(
             step: pickleStep,
             pickle,
             ...(pickle.rule ? { rule: pickle.rule } : {}),
-            metadata: { index, args, definitionId: step.id },
+            metadata: { index, args: eventArguments(args), definitionId: step.id },
           });
           if (isAttemptEnded(execution)) {
             return "stop";
@@ -335,7 +335,7 @@ export async function runScenarioExecution<World>(
                   index,
                   status,
                   durationMs,
-                  args,
+                  args: eventArguments(args),
                   definitionId: step.id,
                   ...(status === "failed" ? { error: reportedError } : {}),
                 },
@@ -476,6 +476,21 @@ async function emitSkippedStep(
     ...base,
     metadata: { index, status: "skipped", durationMs: 0, args: [], ...definition },
   });
+}
+
+/**
+ * An argument a suite tree converts once the step is running (its transformer takes the world), by a symbol both
+ * packages know. An event says what it was converted to, or the captured text while it has not been.
+ */
+const DEFERRED_ARGUMENT = Symbol.for("@autometa/deferred-argument");
+
+function eventArguments(args: unknown[]): unknown[] {
+  const deferred = (arg: unknown): arg is { readonly text: unknown; readonly settled?: { readonly value: unknown } } =>
+    typeof arg === "object" && arg !== null && DEFERRED_ARGUMENT in arg;
+  if (!args.some(deferred)) {
+    return args;
+  }
+  return args.map((arg) => (deferred(arg) ? (arg.settled ? arg.settled.value : arg.text) : arg));
 }
 
 function resolveStepArguments<World>(

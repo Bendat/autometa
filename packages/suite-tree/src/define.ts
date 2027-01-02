@@ -8,7 +8,13 @@ import type { FacetContext, FacetDef, FacetMatcherNeed, MatcherDef, Narrowing, P
 export interface ParameterTypeDefinition<N extends string, T> {
   readonly name: N;
   readonly regexp: RegExp | readonly RegExp[];
-  readonly transformer: (this: unknown, ...groups: string[]) => T;
+  /**
+   * Turns the captured text into the step's argument; it may be asynchronous. It is called with the regexp's capture
+   * groups (the whole match when there are none). When it declares one parameter more than that, it is given the
+   * scenario's world there, last: `(text, world) => ...`. The world is `any` unless you annotate it: a parameter type
+   * is declared before the node that registers it, and a regexp's type does not say how many groups it has.
+   */
+  readonly transformer: (this: unknown, first: string, ...rest: any[]) => T;
 }
 
 /** The characters Cucumber Expressions reserve in a parameter name: `{name}` could not be written with them. */
@@ -37,6 +43,18 @@ export function isTreeParameterTypeDefinition(value: unknown): value is Paramete
  *   regexp: /\d{3}/,
  *   transformer: (text) => Number(text),
  * });
+ * ```
+ *
+ * A transformer that needs the scenario declares the world after the text. Annotate it with the world of a node above
+ * the one that registers the type:
+ *
+ * ```ts
+ * export const order = defineParameterType({
+ *   name: "order",
+ *   regexp: /the \w+ order/,
+ *   transformer: (nickname, world: WorldOf<typeof base>) => world.state.orders.get(nickname),
+ * });
+ * export const counter = base.module("counter", { parameterTypes: [order] });
  * ```
  */
 export function defineParameterType<const N extends string, T>(

@@ -28,6 +28,7 @@ import { ScopeStore, fixtureSurface, prepare, resolveFixture, runningFactory, ty
 import { getPackSlotRefs, setStepContext } from "./internal";
 import { definePlaywrightMembers, playwrightFixturesOf } from "./playwright-members";
 import { currentVirtualUser } from "./virtual-user";
+import { convertParameter, takesWorld } from "./parameter-world";
 import { converterFunctions, readStepData, stepDataProblems, undeclaredStepData, undeclaredStepDataError, type ReadStepData } from "./step-data";
 
 /** The parameter-type registry the runner holds, which a table's cell types are looked up in. */
@@ -899,6 +900,55 @@ const refuseTheRunOnAHostThatIsNotWhole = (request: EnvironmentRequest): void =>
   }
 };
 
+/**
+ * An argument whose transformer takes the world, converted when the step runs. The executor's events read `text` until
+ * it is `settled`, by the symbol both packages know.
+ */
+const DEFERRED_ARGUMENT = Symbol.for("@autometa/deferred-argument");
+
+interface DeferredParameter {
+  readonly [DEFERRED_ARGUMENT]: true;
+  readonly type: ParameterType;
+  readonly groups: readonly unknown[];
+  readonly text: unknown;
+  settled?: { readonly value: unknown };
+}
+
+const deferParameter = (type: ParameterType, groups: readonly unknown[]): DeferredParameter => ({
+  [DEFERRED_ARGUMENT]: true,
+  type,
+  groups,
+  text: groups.length === 1 ? groups[0] : groups,
+});
+
+const isDeferred = (value: unknown): value is DeferredParameter =>
+  typeof value === "object" && value !== null && DEFERRED_ARGUMENT in value;
+
+/** The step's arguments as its handler receives them: deferred ones converted in order, and promises awaited. */
+const convertParameters = async (parameters: readonly unknown[], world: object): Promise<unknown[]> => {
+  const converted: unknown[] = [];
+  try {
+    for (const parameter of parameters) {
+      if (!isDeferred(parameter)) {
+        converted.push(await parameter);
+        continue;
+      }
+      const value = await convertParameter(parameter.type, parameter.groups, world);
+      parameter.settled = { value };
+      converted.push(value);
+    }
+  } catch (error) {
+    // An asynchronous argument after the one that failed is not awaited any more: its rejection is not a new failure.
+    for (const parameter of parameters) {
+      if (!isDeferred(parameter)) {
+        Promise.resolve(parameter).catch(() => undefined);
+      }
+    }
+    throw error;
+  }
+  return converted;
+};
+
 /** Builds the environment one feature runs in. See the file's comment. */
 export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentResult => {
   const { chain } = request;
@@ -925,7 +975,13 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
   const definitionOf = (type: ParameterType, name: string) => ({
     name,
     pattern: [...type.regexp],
-    transform: (value: unknown) => type.transformer(...(Array.isArray(value) ? (value as string[]) : [value as string])),
+    transform: (value: unknown, context: { readonly world: unknown }) => {
+      const groups = Array.isArray(value) ? (value as unknown[]) : [value];
+      // A table cell is read inside the step, with its world. A step's arguments are matched before the step starts.
+      return !takesWorld(type) || fixtureInfo.has(context.world as object)
+        ? convertParameter(type, groups, context.world)
+        : deferParameter(type, groups);
+    },
     useForSnippets: false,
     preferForRegexpMatch: false,
   });
@@ -1103,6 +1159,7 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
         const world = treeWorld(raw, nodeChain, "scenario", host);
         return withStep(raw, world, { node: nodeChain[nodeChain.length - 1]?.path ?? "root", scope: "scenario", soft: modeOf(nodeChain) === "soft" }, (invocation) =>
           runHandler(world, invocation, registration.handler, async () => {
+            const converted = await convertParameters(parameters, world);
             // Read through the declarations once the fixtures are ready, still inside the step: the step's timeout bounds the
             // conversion, and a converter that runs after the step ended is cancelled (its `signal`).
             const read = await readStepData(registration.options, { table: given.getDataTable()?.raw(), docString: given.getDocstringInfo() }, registryOf(registration), world, invocation.controller.signal);
@@ -1114,11 +1171,14 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
             }
             declaredData.set(raw, read);
             try {
-              return await registration.handler.apply(world, [...parameters, world]);
+              return await registration.handler.apply(world, [...converted, world]);
             } finally {
               declaredData.delete(raw);
             }
-          }, converterFunctions(registration.options, presence))
+          }, [
+            ...parameters.filter(isDeferred).map((parameter) => parameter.type.transformer as (...args: never[]) => unknown),
+            ...converterFunctions(registration.options, presence),
+          ])
         );
       });
     const timeout = registration.options.timeout;

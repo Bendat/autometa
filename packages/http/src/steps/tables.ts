@@ -1,4 +1,5 @@
 import { isAbsent, isNullMarker, parseJsonCell, plainValue, readMarker } from "@autometa/gherkin";
+import { transformerArguments } from "@autometa/suite-tree/internal";
 import { bytesOf, describeNonJsonBody, parseContentType } from "../content-type";
 import type { HTTPResponse } from "../http-response";
 import { didYouMean, httpStepsError } from "./errors";
@@ -30,7 +31,8 @@ export interface TableConfig {
 export interface NodeParameterTypeLike {
   readonly name: string;
   readonly regexp: readonly RegExp[];
-  readonly transformer: (...groups: string[]) => unknown;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  readonly transformer: (...args: any[]) => unknown;
 }
 
 export interface ParseTableContext {
@@ -39,6 +41,8 @@ export interface ParseTableContext {
   readonly fields?: Readonly<Record<string, string>>;
   readonly config?: TableConfig;
   readonly parameterTypes?: readonly NodeParameterTypeLike[];
+  /** The step's world, for a parameter type whose transformer takes it. */
+  readonly world?: unknown;
 }
 
 /** The doc string a step declared, as the world has it: its content, and the content type written after the opening quotes. */
@@ -240,7 +244,8 @@ function convertCell(
       if (match) {
         try {
           const groups = match.slice(1);
-          return param.transformer(...(groups.length > 0 ? groups : [cell]));
+          const captured = groups.length > 0 ? groups : [cell];
+          return param.transformer(...transformerArguments(param.transformer, param.regexp, captured, ctx.world));
         } catch (error) {
           throw httpStepsError(
             "AM4505",

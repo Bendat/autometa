@@ -32,3 +32,5 @@ export {
 } from "./parameter-flags";
 
 export type { CachedStep, StepDiff, StepDiffList, LimitedStepDiffs } from "./types";
+
+export { transformerArguments, transformerTakesWorld } from "./world-argument";

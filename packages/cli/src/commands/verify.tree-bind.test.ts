@@ -287,6 +287,79 @@ shop.Given("a {girth} coffee", () => undefined);
   });
 });
 
+describe("verify: a parameter type whose transformer takes the world", () => {
+  it("leaves the step for the run once the world is read, and still fails what throws without reading it", async () => {
+    const dir = join(base, "world-taking");
+    const files: Record<string, string> = {
+      "autometa.config.ts": `import { defineConfig } from "@autometa/config";
+
+export default defineConfig({
+  default: { runner: "vitest", roots: { features: ["features"], steps: ["steps/root.steps.ts"] } },
+});
+`,
+      "steps/root.steps.ts": `import { defineParameterType, defineSuite } from "@autometa/autometa";
+
+const order = defineParameterType({
+  name: "order",
+  regexp: /the \\w+ order/,
+  transformer: (nickname, world) => world.state.orders.get(nickname),
+});
+// It answers a failed read with its own error: still the run's to judge.
+const guest = defineParameterType({
+  name: "guest",
+  regexp: /[A-Z]\\w+/,
+  transformer: async (name, world) => {
+    try {
+      return world.state.guests.get(name);
+    } catch {
+      throw new Error(\`no guest \${name}\`);
+    }
+  },
+});
+// The world is declared and not read on this path.
+const table = defineParameterType({
+  name: "table",
+  regexp: /table \\w+/,
+  transformer: (text, world) => {
+    const number = Number(text.slice(6));
+    if (Number.isNaN(number)) {
+      throw new Error(\`\${text} has no number\`);
+    }
+    return number > 100 ? world.state.tables.get(number) : number;
+  },
+});
+
+export const root = defineSuite({ parameterTypes: [order, guest, table] });
+root.Given("I open {order}", () => undefined);
+root.Given("I greet {guest}", () => undefined);
+root.Given("I seat them at {table}", () => undefined);
+`,
+      "features/orders.feature": `Feature: Orders
+
+  Scenario: Left for the run
+    Given I open the first order
+    Given I greet Johnny
+    Given I seat them at table 4
+
+  Scenario: Fails
+    Given I seat them at table nine
+`,
+    };
+    for (const [path, content] of Object.entries(files)) {
+      const target = join(dir, ...path.split("/"));
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, content, "utf8");
+    }
+    const env = { ...process.env };
+    delete env.AUTOMETA_ENVIRONMENT;
+    const { report } = await verifyProject({ cwd: dir, env, allStages: true });
+
+    expect(report.diagnostics.filter((entry) => entry.severity === "error").map((entry) => [entry.code, entry.location?.line])).toEqual([["AM2110", 9]]);
+    expect(report.diagnostics[0]?.message).toContain("table nine has no number");
+    expect(JSON.stringify(report)).toContain("2 steps convert arguments with the scenario's world");
+  });
+});
+
 describe("verify: a parameter type whose regexp has the u flag", () => {
   it("matches and binds accented text, as the run does", async () => {
     const dir = join(base, "unicode");

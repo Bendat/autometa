@@ -1,6 +1,6 @@
 import { posix } from "node:path";
 
-import { applyCucumberExtensions, rememberPatterns } from "@autometa/cucumber-expressions";
+import { applyCucumberExtensions, rememberPatterns, transformerArguments } from "@autometa/cucumber-expressions";
 import { sharedState } from "@autometa/errors";
 import { ParameterType, ParameterTypeRegistry } from "@cucumber/cucumber-expressions";
 
@@ -362,9 +362,12 @@ export const collectTreeDefinitions = (
     const meta = nodes.get(node);
     for (const level of meta ? chainOf(meta) : []) {
       for (const type of level.own.parameterTypes) {
-        // As suite-tree's `definitionOf` calls it when a feature runs (D-100 1.3): a pure function of the matched text, with
-        // no world, and the parameter-type record as `this`. A transformer that reads `this.app` fails here as it does there.
-        const parameterType = new ParameterType(type.name, [...type.regexp], Object, (...groups: string[]) => type.transformer(...groups), true, false);
+        // As suite-tree's `definitionOf` calls it when a feature runs: the captured text, then the world for a transformer
+        // that takes it (Cucumber passes `verify`'s stand-in as `this` here), and the parameter-type record as `this`.
+        const convert = function (this: unknown, ...groups: string[]): unknown {
+          return type.transformer(...(transformerArguments(type.transformer, type.regexp, groups, this) as string[]));
+        };
+        const parameterType = new ParameterType(type.name, [...type.regexp], Object, convert, true, false);
         rememberPatterns(parameterType, type.regexp);
         parameterRegistry.defineParameterType(parameterType);
       }

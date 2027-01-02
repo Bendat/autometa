@@ -1106,6 +1106,7 @@ function buildHttpStepsPack(
               ...(config.fields ? { fields: config.fields } : {}),
               ...(action.def.table ? { config: action.def.table } : {}),
               parameterTypes,
+              world,
             })
           : undefined;
 
@@ -1402,6 +1403,7 @@ function buildHttpStepsPack(
               ...(config.fields ? { fields: config.fields } : {}),
               ...(check.def.table ? { config: check.def.table } : {}),
               parameterTypes,
+              world,
             })
           : undefined;
 

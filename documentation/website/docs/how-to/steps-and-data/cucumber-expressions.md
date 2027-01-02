@@ -119,7 +119,55 @@ const size = defineParameterType({ name: "size", regexp: /small|medium|large/, t
 export const orders = root.group("orders", { parameterTypes: [size] });
 ```
 
-A transformer receives the matched text and nothing else. To look something up (a product in a database, say), have the type return the key, and do the lookup in the step through a [fixture](../../guide/suite-tree.md#fixtures), where a failure names the step.
+## Read the scenario in a transformer
+
+A transformer that declares **one parameter more than its pattern has capture groups** is given the scenario's world there, last, as a step handler is. A feature can then name something an earlier step made, and the handler receives the thing itself:
+
+```ts title="src/suite.ts"
+import { defineParameterType, defineSuite, slot, type WorldOf } from "@autometa/autometa";
+
+type Order = { readonly number: number; readonly drink: string };
+
+export const root = defineSuite({ state: { orders: slot<Map<string, Order>>() } });
+
+const order = defineParameterType({
+  name: "order",
+  regexp: /the (\w+) order/,
+  transformer: (nickname, world: WorldOf<typeof root>) => {
+    const found = world.state.has("orders") ? world.state.orders.get(nickname) : undefined;
+    if (found === undefined) {
+      throw new Error(`no order is called "the ${nickname} order" in this scenario`);
+    }
+    return found;
+  },
+});
+
+export const counter = root.group("counter", { parameterTypes: [order] });
+
+counter.When("I order a {word} as the {word} order", (drink, nickname, { state }) => {
+  const orders = state.has("orders") ? state.orders : (state.orders = new Map());
+  orders.set(nickname, { number: orders.size + 1, drink });
+});
+
+counter.Then("{order} is a {word}", (found, drink, { ensure }) => {
+  ensure(found.drink).toBe(drink);
+});
+```
+
+```gherkin title="features/counter/orders.feature"
+Scenario: An order by its nickname
+  When I order a latte as the first order
+  Then the first order is a latte
+```
+
+- **Which parameter is the world.** Count the capture groups: `(text, world)` for a pattern with one group or none, `(hours, minutes, world)` for two. An optional group that did not take part is passed as `undefined`, so the world stays in its place. With a list of patterns, count the one with the most groups.
+- **It must be a declared parameter.** A rest parameter (`...args`) or a parameter with a default does not ask for the world.
+- **Its type.** The world is `any` unless you annotate it: a parameter type is declared before the node that registers it, and a `RegExp`'s type does not say how many groups it has. Annotate it with the world of a node **above** the one that lists the type, as here: `WorldOf<typeof counter>` would make `counter` refer to itself.
+- **When it runs.** When the step runs, after its `BeforeStep` hooks, within the step's timeout. What it throws fails the step, with `parameter type {order}:` in front of the message. It may be asynchronous, and reads fixtures as a handler does.
+- **Events.** A step's `step.started` event carries the captured text for such an argument, and `step.completed` the converted value.
+- **`autometa verify`** has no scenario. It calls the transformer with a stand-in world, and a step whose conversion reads it is counted as left for the run, not checked and not failed. `autometa list` and a dry run call no such transformer.
+
+A transformer that declares only the text is given nothing else. For a lookup outside the scenario (a product in a database, say), a transformer may read a [fixture](../../guide/suite-tree.md#fixtures) from its world.
 
 ## A JSON value in step text
 
