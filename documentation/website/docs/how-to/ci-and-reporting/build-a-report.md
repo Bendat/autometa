@@ -9,6 +9,8 @@ slug: /how-to/ci-and-reporting/build-a-report
 
 This page turns a run into one HTML file you can open in a browser, with the project's groups and modules and a history of earlier runs.
 
+[See a sample report](../../reference/technical/sample-reports.md).
+
 ## Before you start
 
 You have a suite that passes or fails under `pnpm exec autometa run --standalone`. The commands below were run on `examples/cafe-guide` in the Autometa repository, the finished project of the [café guide](../../guide/part-1/the-cafe.md).

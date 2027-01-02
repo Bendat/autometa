@@ -214,6 +214,7 @@ const sidebars = {
         "reference/technical/terminal-output",
         "reference/technical/quarantine",
         "reference/technical/report",
+        "reference/technical/sample-reports",
       ],
     },
   ],
