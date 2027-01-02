@@ -152,6 +152,13 @@ describe("exchange notes in a folded run", () => {
     expect(all(step, ".xnote")).toHaveLength(2);
   });
 
+  it("are said quietly: only what is wrong draws the eye", async () => {
+    const panels = await notes("quiet.mjs", NOTE_ERRORS);
+    const { step } = await steps(withCalls(polls((at) => (at === 7 ? 503 : 200))), panels);
+    const marked = all(must(folds(step)[0]), ".tl-wrong").map((mark) => squash(mark.textContent));
+    expect(marked).toEqual(["1 flagged"]);
+  });
+
   it("count each note on each exchange, and say one in the singular", async () => {
     const one = await steps(withCalls(polls((at) => (at === 7 ? 503 : 200))), await notes("one.mjs", NOTE_ERRORS));
     expect(squash(must(folds(one.step)[0]).textContent)).toContain("· 1 note");

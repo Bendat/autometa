@@ -467,7 +467,7 @@ function ExchangeRun({ method, path, lines }: { method: string; path: string; li
         <span>slowest {fmtMs(slowestMs)}</span>
         {wrong > 0 && <span class="tl-wrong">{wrong} flagged</span>}
         {notes > 0 && (
-          <span class="tl-wrong">
+          <span>
             <span aria-hidden="true">· </span>
             {plural(notes, "note")}
           </span>
