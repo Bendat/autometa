@@ -1100,7 +1100,7 @@ function buildHttpStepsPack(
         const rawTable = extractRawTable(world["table"]);
         const hasTable = rawTable !== undefined;
         const parsedTable = hasTable
-          ? parseStepTable(rawTable, {
+          ? await parseStepTable(rawTable, {
               stepLabel: action.expression,
               ...(callSite ? { location: callSite } : {}),
               ...(config.fields ? { fields: config.fields } : {}),
@@ -1397,7 +1397,7 @@ function buildHttpStepsPack(
         const rawTable = extractRawTable(world["table"]);
         const hasTable = rawTable !== undefined;
         const parsedTable = hasTable
-          ? parseStepTable(rawTable, {
+          ? await parseStepTable(rawTable, {
               stepLabel: check.expression,
               ...(callSite ? { location: callSite } : {}),
               ...(config.fields ? { fields: config.fields } : {}),

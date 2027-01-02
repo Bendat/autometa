@@ -778,7 +778,7 @@ function buildTechnicalHttpStepsPack<
           const parameterTypes = stepCtx?.chain.flatMap((node) => node.own.parameterTypes) ?? [];
           // A check compares with `#null` and `#notpresent` as matchers: the cells go to them as the words they were written as.
           expectedTemplate = tableForMatchers(
-            parseStepTable(rawTable as readonly (readonly string[])[], {
+            await parseStepTable(rawTable as readonly (readonly string[])[], {
               stepLabel,
               ...(options.fields ? { fields: options.fields } : {}),
               parameterTypes,

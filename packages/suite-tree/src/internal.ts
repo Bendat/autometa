@@ -144,7 +144,6 @@ export { currentVirtualUser, runAsVirtualUser } from "./virtual-user";
 export { teardownFailuresOf } from "./teardown-failure";
 export type { TeardownOrigin } from "./teardown-failure";
 export { envOutcome } from "./env-runtime";
-export { transformerArguments } from "@autometa/cucumber-expressions";
 export type { EnvOutcome, EnvOutcomeInput } from "./env-runtime";
 
 /**

@@ -160,22 +160,39 @@ describe("steps data table conversion and merging", () => {
     }
   });
 
-  it("gives a column type that takes the world the step's world, last", () => {
+  it("resolves a column type's value with the step's world, after its transformer", async () => {
     const parameterTypes = [
-      { name: "order", regexp: [/\w+/], transformer: (nickname: string, world: { orders: Map<string, number> }) => world.orders.get(nickname) },
-      { name: "size", regexp: [/\w+/], transformer: (...received: string[]) => received.length },
-    ];
-    const rows = parseStepTable(
-      [["order", "size"], ["latte", "large"]],
       {
-        stepLabel: "I refund",
-        config: { shape: "rows", types: { order: "order", size: "size" } },
-        parameterTypes,
-        world: { orders: new Map([["latte", 7]]) },
-      }
+        name: "order",
+        regexp: [/\w+/],
+        transformer: (nickname: string) => nickname,
+        resolve: (nickname: unknown, world: unknown) => (world as { orders: Map<string, number> }).orders.get(nickname as string),
+      },
+      { name: "guest", regexp: [/\w+/], transformer: async (name: string) => name.toUpperCase(), resolve: async (name: unknown) => `${String(name)}!` },
+    ];
+    const rows = await parseStepTable(
+      [["order", "guest"], ["latte", "nia"]],
+      { stepLabel: "I refund", config: { shape: "rows", types: { order: "order", guest: "guest" } }, parameterTypes, world: { orders: new Map([["latte", 7]]) } }
     );
 
-    expect(rows).toEqual([{ order: 7, size: 1 }]);
+    expect(rows).toEqual([{ order: 7, guest: "NIA!" }]);
+  });
+
+  it("names the column when resolve rejects", async () => {
+    const parameterTypes = [
+      {
+        name: "order",
+        regexp: [/\w+/],
+        transformer: (nickname: string) => nickname,
+        resolve: async (nickname: unknown) => {
+          throw new Error(`no order ${String(nickname)}`);
+        },
+      },
+    ];
+
+    await expect(
+      Promise.resolve(parseStepTable([["order", "latte"]], { stepLabel: "I refund", config: { types: { order: "order" } }, parameterTypes }))
+    ).rejects.toThrow(/AM4505.*column "order" converter \{order\} failed on "latte": no order latte/u);
   });
 
   it("runs a custom column type once for each cell it reads", () => {

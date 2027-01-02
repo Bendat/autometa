@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { defineParameterType, defineSuite, resetRegistry, slot } from "../index";
 import { runFeature } from "./run-feature";
 
-/* A parameter type's transformer that declares one more parameter than its regexp has capture groups gets the world, last. */
+/* A parameter type's `resolve` is given what the transformer returned and the step's world, once the step is running. */
 
 const feature = (...steps: string[]) => `Feature: F\n  Scenario: S\n${steps.map((step) => `    ${step}`).join("\n")}\n`;
 
@@ -12,12 +12,13 @@ beforeEach(() => {
   resetRegistry();
 });
 
-describe("a transformer that declares the world", () => {
-  it("reads the scenario's state to resolve a nickname", async () => {
+describe("a parameter type with resolve", () => {
+  it("resolves a nickname from the scenario's state", async () => {
     const order = defineParameterType({
       name: "order",
       regexp: /the \w+ order/,
-      transformer: (nickname, world) => world.state.orders.get(nickname),
+      transformer: (nickname) => nickname,
+      resolve: (nickname, world) => world.state.orders.get(nickname),
     });
     const root = defineSuite({ state: { orders: slot<Map<string, number>>() }, parameterTypes: [order] });
     let seen: unknown;
@@ -32,14 +33,19 @@ describe("a transformer that declares the world", () => {
     expect(seen).toBe(41);
   });
 
-  it("gets the world after every capture group", async () => {
-    let received: unknown[] = [];
+  it("gives the transformer the capture groups only, and resolve its value and the world", async () => {
+    let transformed: unknown[] = [];
+    let resolved: unknown[] = [];
     const span = defineParameterType({
       name: "span",
       regexp: /(\d+)h(\d+)/,
-      transformer: (hours, minutes, world) => {
-        received = [hours, minutes, typeof world.state, typeof world.log];
-        return Number(hours) * 60 + Number(minutes);
+      transformer(...groups) {
+        transformed = groups;
+        return Number(groups[0]) * 60 + Number(groups[1]);
+      },
+      resolve: (...received: [number, any]) => {
+        resolved = [received.length, received[0], typeof received[1].state, typeof received[1].log];
+        return received[0] + 1;
       },
     });
     const root = defineSuite({ parameterTypes: [span] });
@@ -49,34 +55,19 @@ describe("a transformer that declares the world", () => {
     });
 
     expect(await runFeature(root, feature("Given it takes 1h30"))).toEqual([]);
-    expect(received).toEqual(["1", "30", "object", "function"]);
-    expect(seen).toBe(90);
+    expect(transformed).toEqual(["1", "30"]);
+    expect(resolved).toEqual([2, 90, "object", "function"]);
+    expect(seen).toBe(91);
   });
 
-  it("keeps the world in its place when an optional group did not take part", async () => {
-    let received: unknown[] = [];
-    const size = defineParameterType({
-      name: "size",
-      regexp: /(small|large)(?: (iced))?/,
-      transformer: (volume, iced, world) => {
-        received = [volume, iced, typeof world?.state];
-        return volume;
-      },
-    });
-    const root = defineSuite({ parameterTypes: [size] });
-    root.Given("a {size} coffee", () => undefined);
-
-    expect(await runFeature(root, feature("Given a small coffee"))).toEqual([]);
-    expect(received).toEqual(["small", undefined, "object"]);
-  });
-
-  it("awaits an asynchronous transformer that reads the world", async () => {
+  it("awaits an asynchronous transformer, then an asynchronous resolve", async () => {
     const shout = defineParameterType({
       name: "shout",
       regexp: /\w+/,
-      transformer: async (text, world) => {
+      transformer: async (text) => text.toUpperCase(),
+      resolve: async (value, world) => {
         await Promise.resolve();
-        return `${text}:${world.step.text}`;
+        return `${value}:${world.step.text}`;
       },
     });
     const root = defineSuite({ parameterTypes: [shout] });
@@ -86,66 +77,140 @@ describe("a transformer that declares the world", () => {
     });
 
     expect(await runFeature(root, feature("Given say hi"))).toEqual([]);
-    expect(seen).toBe("hi:say hi");
+    expect(seen).toBe("HI:say hi");
   });
 
-  it("fails the step at the step, with the parameter type's name", async () => {
+  it("runs resolve after the BeforeStep hooks and the transformer, before the handler", async () => {
+    const calls: string[] = [];
+    const guest = defineParameterType({
+      name: "guest",
+      regexp: /[A-Z]\w+/,
+      transformer: (name) => {
+        calls.push("transformer");
+        return name;
+      },
+      resolve: (name) => {
+        calls.push("resolve");
+        return name;
+      },
+    });
+    const root = defineSuite({ parameterTypes: [guest] });
+    root.BeforeStep(() => {
+      calls.push("BeforeStep");
+    });
+    root.Given("I greet {guest}", () => {
+      calls.push("step");
+    });
+
+    expect(await runFeature(root, feature("Given I greet Johnny", "Given I greet Nia"))).toEqual([]);
+    expect(calls).toEqual(["BeforeStep", "transformer", "resolve", "step", "BeforeStep", "transformer", "resolve", "step"]);
+  });
+
+  it("reads an asynchronous fixture, as a handler does", async () => {
+    const member = defineParameterType({
+      name: "member",
+      regexp: /[A-Z]\w+/,
+      transformer: (name) => name,
+      resolve: (name, { app }) => app.members.get(name),
+    });
+    const root = defineSuite({
+      fixtures: () => ({ members: async () => new Map([["Johnny", 7]]) }),
+      parameterTypes: [member],
+    } as never) as any;
+    let seen: unknown;
+    root.Given("I greet {member}", (value: unknown) => {
+      seen = value;
+    });
+
+    expect(await runFeature(root, feature("Given I greet Johnny"))).toEqual([]);
+    expect(seen).toBe(7);
+  });
+
+  it("fails the step at the step, with the parameter type's name, when resolve throws or rejects", async () => {
     const order = defineParameterType({
       name: "order",
       regexp: /\w+/,
-      transformer: (nickname, world): number => {
+      transformer: (nickname) => nickname,
+      resolve: (nickname, world): number => {
         throw new Error(`no order called ${nickname} in ${world.scenario.name}`);
       },
     });
-    const root = defineSuite({ parameterTypes: [order] });
+    const drink = defineParameterType({
+      name: "drink",
+      regexp: /\w+/,
+      transformer: (text) => text,
+      resolve: async (text): Promise<string> => {
+        throw new Error(`no ${text} left`);
+      },
+    });
+    const root = defineSuite({ parameterTypes: [order, drink] });
     let ran = false;
     root.Given("I open {order}", () => {
       ran = true;
     });
+    root.Given("I pour {drink}", () => {
+      ran = true;
+    });
 
-    const failures = await runFeature(root, feature("Given I open latte"));
-    expect(failures).toHaveLength(1);
-    expect(failures[0]).toContain("parameter type {order}: no order called latte in S");
+    expect(await runFeature(root, feature("Given I open latte"))).toEqual(["S: parameter type {order}: no order called latte in S"]);
+    expect(await runFeature(root, feature("Given I pour mocha"))).toEqual(["S: parameter type {drink}: no mocha left"]);
     expect(ran).toBe(false);
   });
 
-  it("is given the world of a table cell too", async () => {
+  it("resolves a table cell, whether or not resolve is asynchronous", async () => {
     const order = defineParameterType({
       name: "order",
       regexp: /\w+/,
-      transformer: (nickname, world) => `${nickname}@${world.scenario.name}`,
+      transformer: (nickname) => nickname.toUpperCase(),
+      resolve: (nickname, world) => `${nickname}@${world.scenario.name}`,
     });
-    const root = defineSuite({ parameterTypes: [order] });
+    const guest = defineParameterType({
+      name: "guest",
+      regexp: /[A-Z]\w+/,
+      transformer: async (name) => name,
+      resolve: async (name, world) => `${name}@${world.scenario.name}`,
+    });
+    const root = defineSuite({ parameterTypes: [order, guest] });
     let seen: unknown;
-    root.Given("these orders", { table: root.tableOf({ name: "order" }) }, (world) => {
+    root.Given("these orders", { table: root.tableOf({ name: "order", by: "guest" }) }, (world) => {
       seen = world.table.hashes();
     });
 
-    expect(await runFeature(root, `${feature("Given these orders")}      | name  |\n      | latte |\n`)).toEqual([]);
-    expect(seen).toEqual([{ name: "latte@S" }]);
+    expect(await runFeature(root, `${feature("Given these orders")}      | name  | by     |\n      | latte | Johnny |\n`)).toEqual([]);
+    expect(seen).toEqual([{ name: "LATTE@S", by: "Johnny@S" }]);
+  });
+
+  it("refuses a resolve that is not a function", () => {
+    expect(() => defineParameterType({ name: "order", regexp: /\w+/, transformer: (text) => text, resolve: "orders" as never })).toThrow(
+      'defineParameterType("order"): resolve must be a function.'
+    );
   });
 });
 
-describe("a transformer of the step text only", () => {
-  it("is called with the text and nothing else", async () => {
-    let received: unknown[] = [];
+describe("a parameter type without resolve", () => {
+  it("calls the transformer with the text alone, so parseInt reads no radix from the world", async () => {
+    const cups = defineParameterType({ name: "cups", regexp: /\d+/, transformer: parseInt as (text: string) => number });
+    let received = 0;
     const single = defineParameterType({
       name: "single",
       regexp: /\d+/,
-      transformer(text) {
-        // eslint-disable-next-line prefer-rest-params
-        received = Array.from(arguments);
+      transformer: (text: string, ...rest: string[]) => {
+        received = 1 + rest.length;
         return Number(text);
       },
     });
-    const root = defineSuite({ parameterTypes: [single] });
-    root.Given("{single} cups", () => undefined);
+    const root = defineSuite({ parameterTypes: [cups, single] });
+    let seen: unknown[] = [];
+    root.Given("{cups} cups and {single} spoons", (first, second) => {
+      seen = [first, second];
+    });
 
-    expect(await runFeature(root, feature("Given 2 cups"))).toEqual([]);
-    expect(received).toEqual(["2"]);
+    expect(await runFeature(root, feature("Given 12 cups and 2 spoons"))).toEqual([]);
+    expect(seen).toEqual([12, 2]);
+    expect(received).toBe(1);
   });
 
-  it("names the parameter type when it throws", async () => {
+  it("names the parameter type when the transformer throws", async () => {
     const size = defineParameterType({
       name: "size",
       regexp: /\w+/,
@@ -156,8 +221,7 @@ describe("a transformer of the step text only", () => {
     const root = defineSuite({ parameterTypes: [size] });
     root.Given("a {size} coffee", () => undefined);
 
-    const failures = await runFeature(root, feature("Given a huge coffee"));
-    expect(failures).toEqual(["S: parameter type {size}: no huge size"]);
+    expect(await runFeature(root, feature("Given a huge coffee"))).toEqual(["S: parameter type {size}: no huge size"]);
   });
 
   it("gives the handler the value of an asynchronous transformer, as its type says", async () => {

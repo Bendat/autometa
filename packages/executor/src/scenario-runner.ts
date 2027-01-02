@@ -479,10 +479,10 @@ async function emitSkippedStep(
 }
 
 /**
- * An argument a suite tree converts once the step is running (its transformer takes the world), by a symbol both
- * packages know. An event says what it was converted to, or the captured text while it has not been.
+ * An argument a suite tree resolves once the step is running (its parameter type has `resolve`), by a symbol both
+ * packages know. An event says what it was resolved to, or the captured text while it has not been.
  */
-const DEFERRED_ARGUMENT = Symbol.for("@autometa/deferred-argument");
+const DEFERRED_ARGUMENT = Symbol.for("@autometa/suite-tree/deferred-argument");
 
 function eventArguments(args: unknown[]): unknown[] {
   const deferred = (arg: unknown): arg is { readonly text: unknown; readonly settled?: { readonly value: unknown } } =>

@@ -1,5 +1,4 @@
 import { isAbsent, isNullMarker, parseJsonCell, plainValue, readMarker } from "@autometa/gherkin";
-import { transformerArguments } from "@autometa/suite-tree/internal";
 import { bytesOf, describeNonJsonBody, parseContentType } from "../content-type";
 import type { HTTPResponse } from "../http-response";
 import { didYouMean, httpStepsError } from "./errors";
@@ -31,8 +30,8 @@ export interface TableConfig {
 export interface NodeParameterTypeLike {
   readonly name: string;
   readonly regexp: readonly RegExp[];
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  readonly transformer: (...args: any[]) => unknown;
+  readonly transformer: (...groups: string[]) => unknown;
+  readonly resolve?: (value: unknown, world: unknown) => unknown;
 }
 
 export interface ParseTableContext {
@@ -41,7 +40,7 @@ export interface ParseTableContext {
   readonly fields?: Readonly<Record<string, string>>;
   readonly config?: TableConfig;
   readonly parameterTypes?: readonly NodeParameterTypeLike[];
-  /** The step's world, for a parameter type whose transformer takes it. */
+  /** The step's world, for a parameter type's `resolve`. */
   readonly world?: unknown;
 }
 
@@ -242,16 +241,27 @@ function convertCell(
       const anchored = new RegExp(`^(?:${pattern.source})$`, pattern.flags.replace(/[gy]/g, ""));
       const match = anchored.exec(cell);
       if (match) {
-        try {
-          const groups = match.slice(1);
-          const captured = groups.length > 0 ? groups : [cell];
-          return param.transformer(...transformerArguments(param.transformer, param.regexp, captured, ctx.world));
-        } catch (error) {
-          throw httpStepsError(
+        const failed = (error: unknown) =>
+          httpStepsError(
             "AM4505",
             `'${ctx.stepLabel}': column "${columnLabel}" converter {${typeName}} failed on ${JSON.stringify(cell)}: ${error instanceof Error ? error.message : String(error)}`,
             { ...locOpt, cause: error }
           );
+        try {
+          const groups = match.slice(1);
+          const transformed = param.transformer(...(groups.length > 0 ? groups : [cell]));
+          const resolved = resolveCell(param, transformed, ctx.world);
+          if (!isThenable(resolved)) {
+            return resolved;
+          }
+          const settled = Promise.resolve(resolved).catch((error: unknown) => {
+            throw failed(error);
+          });
+          // Marked handled: a later cell may fail the table before this one is awaited.
+          settled.catch(() => undefined);
+          return settled;
+        } catch (error) {
+          throw failed(error);
         }
       }
     }
@@ -268,6 +278,22 @@ function convertCell(
     `'${ctx.stepLabel}': unknown table column type "${typeName}" for "${columnLabel}".${didYouMean(typeName, knownTypes)}`,
     locOpt
   );
+}
+
+const isThenable = (value: unknown): value is PromiseLike<unknown> =>
+  (typeof value === "object" || typeof value === "function") && value !== null && typeof (value as { then?: unknown }).then === "function";
+
+/** A column type's `resolve`, given what its transformer returned (once it has) and the step's world. */
+function resolveCell(param: NodeParameterTypeLike, value: unknown, world: unknown): unknown {
+  if (param.resolve === undefined) {
+    return value;
+  }
+  return isThenable(value) ? Promise.resolve(value).then((settled) => param.resolve?.(settled, world)) : param.resolve(value, world);
+}
+
+/** Builds a value from its cells at once, or once every asynchronous cell has settled. */
+function fromCells(cells: readonly unknown[], build: (values: readonly unknown[]) => unknown): unknown {
+  return cells.some(isThenable) ? Promise.all(cells).then(build) : build(cells);
 }
 
 function lookupColumnType(
@@ -297,7 +323,8 @@ export function parseStepTable(rawTable: readonly (readonly string[])[], ctx: Pa
   const shape = ctx.config?.shape ?? (width === 2 ? "keyValue" : "rows");
 
   if (shape === "keyValue") {
-    let acc: unknown = {};
+    const paths: string[] = [];
+    const cells: unknown[] = [];
     for (const row of rawTable) {
       if (row.length < 2) {
         throw httpStepsError(
@@ -310,27 +337,25 @@ export function parseStepTable(rawTable: readonly (readonly string[])[], ctx: Pa
       const rawVal = row[1] ?? "";
       const path = resolveFieldPath(rawKey, ctx.fields);
       const typeName = lookupColumnType(rawKey, path, ctx.config?.types);
-      const converted = convertCell(rawVal, typeName, rawKey, ctx);
-      acc = setPathValue(acc, path, converted);
+      paths.push(path);
+      cells.push(convertCell(rawVal, typeName, rawKey, ctx));
     }
-    return acc;
+    return fromCells(cells, (values) => values.reduce<unknown>((acc, value, at) => setPathValue(acc, paths[at] as string, value), {}));
   }
 
   const headers = rawTable[0] ?? [];
-  const rows: unknown[] = [];
-  for (let rowIndex = 1; rowIndex < rawTable.length; rowIndex++) {
-    const row = rawTable[rowIndex] ?? [];
-    let item: unknown = {};
-    for (let col = 0; col < headers.length; col++) {
-      const rawHeader = headers[col] ?? "";
-      const path = resolveFieldPath(rawHeader, ctx.fields);
-      const typeName = lookupColumnType(rawHeader, path, ctx.config?.types);
-      const converted = convertCell(row[col] ?? "", typeName, rawHeader, ctx);
-      item = setPathValue(item, path, converted);
-    }
-    rows.push(item);
-  }
-  return rows;
+  const columns = headers.map((rawHeader) => {
+    const path = resolveFieldPath(rawHeader, ctx.fields);
+    return { rawHeader, path, typeName: lookupColumnType(rawHeader, path, ctx.config?.types) };
+  });
+  const cells = rawTable.slice(1).flatMap((row) => columns.map(({ rawHeader, typeName }, col) => convertCell(row[col] ?? "", typeName, rawHeader, ctx)));
+  return fromCells(cells, (values) =>
+    rawTable
+      .slice(1)
+      .map((_row, rowIndex) =>
+        columns.reduce<unknown>((item, { path }, col) => setPathValue(item, path, values[rowIndex * columns.length + col]), {})
+      )
+  );
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {

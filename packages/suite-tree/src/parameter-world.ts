@@ -1,27 +1,23 @@
 /**
- * A parameter type's transformer that declares one more parameter than its regexp has capture groups is given the
- * scenario's world there, last, as a step handler is (`@autometa/cucumber-expressions` holds the rule). The others are
- * called as before, with the captured text only.
- *
- * Step arguments are matched before the step starts, and the world a transformer is given is the step's own, so such a
- * conversion is put off: the matcher returns a deferred argument, which the step converts once it is running.
+ * A parameter type's `transformer` takes the captured text and is called when the step is matched. Its `resolve` takes
+ * what the transformer returned and the step's world, so it is called once the step is running. Both may be asynchronous,
+ * and what either throws says which parameter type it was.
  */
-import { transformerArguments, transformerTakesWorld } from "@autometa/cucumber-expressions";
 import { isScenarioPendingError } from "@autometa/executor";
 
 import type { ParameterType } from "./types";
 
-export const takesWorld = (type: ParameterType): boolean => transformerTakesWorld(type.transformer, type.regexp);
-
-/** What the transformer threw, with the parameter type's name in front of its message. The error stays the same object. */
+/** What was thrown, with the parameter type's name in front of its message. An `Error` stays the same object. */
 const named = (name: string, error: unknown): unknown => {
-  // A transformer that skips the scenario has not failed.
+  // A conversion that skips the scenario has not failed.
   if (isScenarioPendingError(error)) {
     return error;
   }
   const prefix = `parameter type {${name}}: `;
   if (!(error instanceof Error)) {
-    return Object.assign(new Error(`${prefix}${String(error)}`), { cause: error });
+    const wrapped: Error & { cause?: unknown } = new Error(`${prefix}${String(error)}`);
+    wrapped.cause = error;
+    return wrapped;
   }
   const { message, stack } = error;
   if (!message.startsWith(prefix) && Object.isExtensible(error)) {
@@ -36,17 +32,32 @@ const named = (name: string, error: unknown): unknown => {
 const isThenable = (value: unknown): value is PromiseLike<unknown> =>
   (typeof value === "object" || typeof value === "function") && value !== null && typeof (value as { then?: unknown }).then === "function";
 
-/** Calls the transformer with the captured groups, and with `world` after them when it takes it. */
-export const convertParameter = (type: ParameterType, groups: readonly unknown[], world: unknown): unknown => {
-  const received = transformerArguments(type.transformer, type.regexp, groups, world);
+/** Runs a conversion. A promise it returns is marked handled: a step that never gets to await it has failed already. */
+const attempt = (name: string, convert: () => unknown): unknown => {
   try {
-    const value = type.transformer(...(received as string[]));
-    return isThenable(value)
-      ? Promise.resolve(value).catch((error: unknown) => {
-          throw named(type.name, error);
-        })
-      : value;
+    const value = convert();
+    if (!isThenable(value)) {
+      return value;
+    }
+    const converted = Promise.resolve(value).catch((error: unknown) => {
+      throw named(name, error);
+    });
+    converted.catch(() => undefined);
+    return converted;
   } catch (error) {
-    throw named(type.name, error);
+    throw named(name, error);
   }
 };
+
+/** What the transformer makes of the captured groups. */
+export const transformParameter = (type: ParameterType, groups: readonly unknown[]): unknown =>
+  attempt(type.name, () => type.transformer(...(groups as string[])));
+
+/** What `resolve` makes of the transformer's value, which it waits for first. A type without `resolve` keeps the value. */
+export const resolveParameter = (type: ParameterType, value: unknown, world: unknown): unknown =>
+  attempt(type.name, () => {
+    if (type.resolve === undefined) {
+      return value;
+    }
+    return isThenable(value) ? Promise.resolve(value).then((settled) => type.resolve?.(settled, world)) : type.resolve(value, world);
+  });

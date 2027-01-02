@@ -5,23 +5,27 @@ import { refuseUnknownKeys } from "./unknown-keys";
 import type { FacetContext, FacetDef, FacetMatcherNeed, MatcherDef, Narrowing, ParameterType } from "./types";
 
 /** What `defineParameterType` takes in the tree: Cucumber's own shape (D-27). */
-export interface ParameterTypeDefinition<N extends string, T> {
+export interface ParameterTypeDefinition<N extends string, T, R = Awaited<T>> {
   readonly name: N;
   readonly regexp: RegExp | readonly RegExp[];
   /**
-   * Turns the captured text into the step's argument; it may be asynchronous. It is called with the regexp's capture
-   * groups (the whole match when there are none). When it declares one parameter more than that, it is given the
-   * scenario's world there, last: `(text, world) => ...`. The world is `any` unless you annotate it: a parameter type
-   * is declared before the node that registers it, and a regexp's type does not say how many groups it has.
+   * Turns the captured text into a value; it may be asynchronous. It is given the regexp's capture groups (the whole
+   * match when there are none) and nothing else, and `autometa verify` calls it.
    */
-  readonly transformer: (this: unknown, first: string, ...rest: any[]) => T;
+  readonly transformer: (this: unknown, ...groups: string[]) => T;
+  /**
+   * Turns the transformer's value into the step's argument, with the scenario's world; it may be asynchronous. It runs
+   * when the step runs, after its `BeforeStep` hooks, and `autometa verify`, `list` and a dry run never call it. The world
+   * is `any` unless you annotate it: a parameter type is declared before the node that registers it.
+   */
+  readonly resolve?: (this: unknown, value: Awaited<T>, world: any) => R;
 }
 
 /** The characters Cucumber Expressions reserve in a parameter name: `{name}` could not be written with them. */
 const RESERVED_NAME_CHARACTERS = ["{", "}", "(", ")", "\\", "/"];
 
 /** The keys of a parameter type's definition (D-104): Cucumber's `useForSnippets` and `preferForRegexpMatch` are not among them. */
-const PARAMETER_TYPE_KEYS = ["name", "regexp", "transformer"] as const;
+const PARAMETER_TYPE_KEYS = ["name", "regexp", "transformer", "resolve"] as const;
 
 export function isTreeParameterTypeDefinition(value: unknown): value is ParameterTypeDefinition<string, unknown> {
   return (
@@ -45,25 +49,26 @@ export function isTreeParameterTypeDefinition(value: unknown): value is Paramete
  * });
  * ```
  *
- * A transformer that needs the scenario declares the world after the text. Annotate it with the world of a node above
- * the one that registers the type:
+ * A type that needs the scenario adds `resolve`, which is given the transformer's value and the world. Annotate the world
+ * with that of a node above the one that registers the type:
  *
  * ```ts
  * export const order = defineParameterType({
  *   name: "order",
  *   regexp: /the \w+ order/,
- *   transformer: (nickname, world: WorldOf<typeof base>) => world.state.orders.get(nickname),
+ *   transformer: (nickname) => nickname,
+ *   resolve: (nickname, world: WorldOf<typeof base>) => world.state.orders.get(nickname),
  * });
  * export const counter = base.module("counter", { parameterTypes: [order] });
  * ```
  */
-export function defineParameterType<const N extends string, T>(
-  definition: ParameterTypeDefinition<N, T>
-): ParameterType<N, Awaited<T>> {
+export function defineParameterType<const N extends string, T, R = Awaited<T>>(
+  definition: ParameterTypeDefinition<N, T, R>
+): ParameterType<N, Awaited<R>> {
   if (typeof definition !== "object" || definition === null || Array.isArray(definition)) {
     throw invalid("defineParameterType needs a definition: { name, regexp, transformer }.");
   }
-  const { name, regexp, transformer } = definition;
+  const { name, regexp, transformer, resolve } = definition;
   refuseUnknownKeys(
     typeof name === "string" ? `defineParameterType("${name}")` : "defineParameterType",
     "key",
@@ -89,13 +94,17 @@ export function defineParameterType<const N extends string, T>(
   if (typeof transformer !== "function") {
     throw invalid(`defineParameterType("${name}"): transformer must be a function.`);
   }
+  if (resolve !== undefined && typeof resolve !== "function") {
+    throw invalid(`defineParameterType("${name}"): resolve must be a function.`);
+  }
   const value = Object.freeze({
     kind: "parameterType" as const,
     name,
     regexp: Object.freeze(patterns as RegExp[]),
     transformer,
+    ...(resolve !== undefined ? { resolve } : {}),
   });
-  return value as unknown as ParameterType<N, Awaited<T>>;
+  return value as unknown as ParameterType<N, Awaited<R>>;
 }
 
 /**

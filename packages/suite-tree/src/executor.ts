@@ -28,7 +28,7 @@ import { ScopeStore, fixtureSurface, prepare, resolveFixture, runningFactory, ty
 import { getPackSlotRefs, setStepContext } from "./internal";
 import { definePlaywrightMembers, playwrightFixturesOf } from "./playwright-members";
 import { currentVirtualUser } from "./virtual-user";
-import { convertParameter, takesWorld } from "./parameter-world";
+import { resolveParameter, transformParameter } from "./parameter-world";
 import { converterFunctions, readStepData, stepDataProblems, undeclaredStepData, undeclaredStepDataError, type ReadStepData } from "./step-data";
 
 /** The parameter-type registry the runner holds, which a table's cell types are looked up in. */
@@ -901,50 +901,42 @@ const refuseTheRunOnAHostThatIsNotWhole = (request: EnvironmentRequest): void =>
 };
 
 /**
- * An argument whose transformer takes the world, converted when the step runs. The executor's events read `text` until
- * it is `settled`, by the symbol both packages know.
+ * An argument of a parameter type with `resolve`, resolved when the step runs. The executor's events read `text` until it
+ * is `settled`, by the symbol both packages know.
  */
-const DEFERRED_ARGUMENT = Symbol.for("@autometa/deferred-argument");
+const DEFERRED_ARGUMENT = Symbol.for("@autometa/suite-tree/deferred-argument");
 
 interface DeferredParameter {
   readonly [DEFERRED_ARGUMENT]: true;
   readonly type: ParameterType;
-  readonly groups: readonly unknown[];
+  /** What the transformer returned, which may still be a promise. */
+  readonly value: unknown;
+  /** The captured text, for an event sent before the argument is resolved. */
   readonly text: unknown;
   settled?: { readonly value: unknown };
 }
 
-const deferParameter = (type: ParameterType, groups: readonly unknown[]): DeferredParameter => ({
+const deferParameter = (type: ParameterType, groups: readonly unknown[], value: unknown): DeferredParameter => ({
   [DEFERRED_ARGUMENT]: true,
   type,
-  groups,
+  value,
   text: groups.length === 1 ? groups[0] : groups,
 });
 
 const isDeferred = (value: unknown): value is DeferredParameter =>
   typeof value === "object" && value !== null && DEFERRED_ARGUMENT in value;
 
-/** The step's arguments as its handler receives them: deferred ones converted in order, and promises awaited. */
+/** The step's arguments as its handler receives them: deferred ones resolved in order, and promises awaited. */
 const convertParameters = async (parameters: readonly unknown[], world: object): Promise<unknown[]> => {
   const converted: unknown[] = [];
-  try {
-    for (const parameter of parameters) {
-      if (!isDeferred(parameter)) {
-        converted.push(await parameter);
-        continue;
-      }
-      const value = await convertParameter(parameter.type, parameter.groups, world);
-      parameter.settled = { value };
-      converted.push(value);
+  for (const parameter of parameters) {
+    if (!isDeferred(parameter)) {
+      converted.push(await parameter);
+      continue;
     }
-  } catch (error) {
-    // An asynchronous argument after the one that failed is not awaited any more: its rejection is not a new failure.
-    for (const parameter of parameters) {
-      if (!isDeferred(parameter)) {
-        Promise.resolve(parameter).catch(() => undefined);
-      }
-    }
-    throw error;
+    const value = await resolveParameter(parameter.type, parameter.value, world);
+    parameter.settled = { value };
+    converted.push(value);
   }
   return converted;
 };
@@ -977,10 +969,14 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
     pattern: [...type.regexp],
     transform: (value: unknown, context: { readonly world: unknown }) => {
       const groups = Array.isArray(value) ? (value as unknown[]) : [value];
+      const transformed = transformParameter(type, groups);
+      if (type.resolve === undefined) {
+        return transformed;
+      }
       // A table cell is read inside the step, with its world. A step's arguments are matched before the step starts.
-      return !takesWorld(type) || fixtureInfo.has(context.world as object)
-        ? convertParameter(type, groups, context.world)
-        : deferParameter(type, groups);
+      return fixtureInfo.has(context.world as object)
+        ? resolveParameter(type, transformed, context.world)
+        : deferParameter(type, groups, transformed);
     },
     useForSnippets: false,
     preferForRegexpMatch: false,
@@ -1176,7 +1172,7 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
               declaredData.delete(raw);
             }
           }, [
-            ...parameters.filter(isDeferred).map((parameter) => parameter.type.transformer as (...args: never[]) => unknown),
+            ...parameters.filter(isDeferred).map((parameter) => parameter.type.resolve as (...args: never[]) => unknown),
             ...converterFunctions(registration.options, presence),
           ])
         );

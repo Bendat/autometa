@@ -98,7 +98,8 @@ export interface Named<N extends string = string> { readonly name: N }
 export interface ParameterType<N extends string = string, Out = unknown> extends Named<N> {
   readonly kind: 'parameterType';
   readonly regexp: readonly RegExp[];
-  readonly transformer: (this: unknown, ...args: any[]) => unknown;
+  readonly transformer: (this: unknown, ...groups: string[]) => unknown;
+  readonly resolve?: (this: unknown, value: any, world: any) => unknown;
   readonly '~out': Out;
 }
 /** What `defineTableType(...)` of `@autometa/gherkin` returns, as far as a node needs to know (D-41). */

@@ -32,7 +32,8 @@ export default defineConfig({
 const order = defineParameterType({
   name: "order",
   regexp: /the \\w+ order/,
-  transformer: async (nickname, world) => {
+  transformer: (nickname) => nickname,
+  resolve: async (nickname, world) => {
     await Promise.resolve();
     const number = world.state.orders?.get(nickname);
     if (number === undefined) {
@@ -63,8 +64,8 @@ root.Then("I open {order}", (number) => {
 `,
 };
 
-/** The Vitest host runs a feature through the same executor: the transformer is given the step's world there too. */
-describe("a parameter type's transformer under Vitest", () => {
+/** The Vitest host runs a feature through the same executor: resolve is given the step's world there too. */
+describe("a parameter type's resolve under Vitest", () => {
   it("reads the scenario's state, and fails the step with the type's name when it cannot", async () => {
     rmSync(workDir, { recursive: true, force: true });
     for (const [rel, content] of Object.entries(FILES)) {

@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -13,7 +13,7 @@ const FILES: Record<string, string> = {
   "autometa.config.ts": `import { defineConfig } from "@autometa/config";
 
 export default defineConfig({
-  default: { runner: "vitest", roots: { features: ["src/features"], steps: ["src/suite.ts"] } },
+  default: { runner: "vitest", roots: { features: ["src/features"], steps: ["src/suite.ts"] }, events: ["./src/events.ts"] },
 });
 `,
   "src/suite.ts": `import { defineParameterType, defineSuite, slot } from "@autometa/autometa";
@@ -21,7 +21,8 @@ export default defineConfig({
 const order = defineParameterType({
   name: "order",
   regexp: /the \\w+ order/,
-  transformer: async (nickname, world) => {
+  transformer: (nickname) => nickname,
+  resolve: async (nickname, world) => {
     await Promise.resolve();
     const number = world.state.orders?.get(nickname);
     if (number === undefined) {
@@ -41,6 +42,22 @@ root.Then("I open {order}", (number) => {
   }
 });
 `,
+  "src/events.ts": `import { appendFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { registerTestListener } from "@autometa/autometa/events";
+
+const write = (kind: string, args: unknown) => appendFileSync(join(process.cwd(), "events.jsonl"), JSON.stringify([kind, args]) + "\\n");
+
+registerTestListener({
+  onStepStarted({ event }) {
+    write("started", event.metadata?.args);
+  },
+  onStepCompleted({ event }) {
+    write("completed", event.metadata?.args);
+  },
+});
+`,
   "src/features/orders.feature": `Feature: Orders
   Scenario: By nickname
     Given I place the first order
@@ -48,8 +65,8 @@ root.Then("I open {order}", (number) => {
 `,
 };
 
-/** The standalone host: a transformer that declares the world is given the step's own. */
-describe("a parameter type's transformer on a standalone run", () => {
+/** The standalone host: `resolve` is given the step's own world. */
+describe("a parameter type's resolve on a standalone run", () => {
   const savedCache = process.env["AUTOMETA_CACHE_DIR"];
 
   beforeAll(() => {
@@ -60,6 +77,7 @@ describe("a parameter type's transformer on a standalone run", () => {
       writeFileSync(target, content, "utf8");
     }
     process.env["AUTOMETA_CACHE_DIR"] = join(workRoot, ".cache");
+    vi.spyOn(process, "cwd").mockReturnValue(workRoot);
     vi.spyOn(console, "log").mockImplementation(() => undefined);
   });
   afterAll(() => {
@@ -75,5 +93,11 @@ describe("a parameter type's transformer on a standalone run", () => {
   it("resolves a nickname from the scenario's state", async () => {
     const summary = await runFeatures({ cwd: workRoot, mode: "standalone" });
     expect([summary.passed, summary.failed]).toEqual([1, 0]);
+    // The second step's argument is the captured text until `resolve` has run, then what it returned.
+    const events = readFileSync(join(workRoot, "events.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line) as unknown);
+    expect(events.slice(-2)).toEqual([
+      ["started", ["the first order"]],
+      ["completed", [41]],
+    ]);
   }, 60_000);
 });
