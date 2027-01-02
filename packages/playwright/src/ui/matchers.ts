@@ -7,6 +7,7 @@ import { defineContextMatcher, type ContextMatcherContext } from "@autometa/suit
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import type { Located, UIElement } from "./bound";
+import { patienceIn } from "./patience";
 
 /** What every locator matcher takes. */
 export interface SeeOptions {
@@ -52,15 +53,22 @@ const inPlaywrightTest = (): boolean => {
   }
 };
 
+/** The patience of the participant whose browser the subject is in. */
+const lookerPatience = (subject: Locatable | PageSubject): Duration | undefined => {
+  const page = isBound(subject) ? subject.locator.page?.() : "goto" in subject ? subject : subject.page?.();
+  return patienceIn(page?.context?.());
+};
+
 /**
- * How long Playwright is given, and the one place that says: `within`, or else nothing, which leaves Playwright its own
- * `expect.timeout`. Patience that depends on who is looking belongs here.
+ * How long Playwright is given, and the one place that says: `within`, else the patience of the participant looking, or
+ * else nothing, which leaves Playwright its own `expect.timeout`.
  *
  * Neither outlasts a step that has a timeout: `expect` takes no signal, so it would go on retrying after the step had
- * ended. With no `within` in a Playwright test it is left alone, as the config's `expect.timeout` cannot be read.
+ * ended. With no `within` and no patience, in a Playwright test it is left alone, as the config's `expect.timeout` cannot be read.
  */
-const patience = ({ options, context }: Call): { timeout?: number } => {
-  const within = options?.within === undefined ? undefined : toMilliseconds(options.within, "within");
+const patience = ({ options, context, subject }: Call): { timeout?: number } => {
+  const asked = options?.within ?? lookerPatience(subject);
+  const within = asked === undefined ? undefined : toMilliseconds(asked, options?.within === undefined ? "patience" : "within");
   const { deadline } = context;
   const wanted = within ?? (deadline === undefined || inPlaywrightTest() ? undefined : PLAYWRIGHT_DEFAULT);
   if (wanted === undefined) return {};

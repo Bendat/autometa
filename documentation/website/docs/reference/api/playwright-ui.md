@@ -126,7 +126,7 @@ A declaration can be bound inside a frame: `on(page.frameLocator("iframe").locat
 
 ## Matchers
 
-`locatorMatchers` is a record of suite-tree matchers that hand their check to Playwright's `expect`. A node declares them with `assertions: { matchers: { ...locatorMatchers } }`; they are then on that node's `ensure`, and on every node below.
+`locatorMatchers` is a record of suite-tree matchers that hand their check to Playwright's `expect`. A node that declares the [`participants`](#participants) fixture has them; one without declares them with `assertions: { matchers: { ...locatorMatchers } }`. Either way they are on that node's `ensure`, and on every node below.
 
 | Matcher | Subject | Arguments |
 | --- | --- | --- |
@@ -142,12 +142,13 @@ Each is Playwright's matcher of the same name. `Locatable` is a Playwright `Loca
 
 | `SeeOptions` | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `within` | [`Duration`](./assertions.md) | Playwright's `expect.timeout` | How long to wait: `500`, `"500ms"`, `"5s"`, `{ duration: 5, unit: "s" }`. `0` looks once |
+| `within` | [`Duration`](./assertions.md) | the participant's `patience`, else Playwright's `expect.timeout` | How long to wait: `500`, `"500ms"`, `"5s"`, `{ duration: 5, unit: "s" }`. `0` looks once |
 | `label` | `string` | the declaration's path | What the failure and the report call the subject |
 
 A raw `Locator` with no label is called as Playwright writes it, and a raw `Page` is called `page`.
 
-- **Awaiting.** Every matcher is asynchronous: `await` it, and it fails at that line. `.not` is Playwright's `.not`. The step's own timeout applies over `within`: no check is given longer than the step has left. A scenario's timeout does not shorten it, and with no `within` inside a Playwright test Playwright keeps its `expect.timeout`.
+- **Awaiting.** Every matcher is asynchronous: `await` it, and it fails at that line. `.not` is Playwright's `.not`. The step's own timeout applies over `within`: no check is given longer than the step has left. A scenario's timeout does not shorten it, and with no `within` and no patience inside a Playwright test Playwright keeps its `expect.timeout`.
+- **Patience.** An element or page in a participant's browser is waited for as long as their role's `patience`, else the fixture's. The default participant's is Playwright's own page, so it has theirs once a step has used `participants.default`.
 - **Matcher values.** `is.stringContaining(x)` on `toHaveText` is `toContainText(x)`, and `is.stringMatching(x)` is `toHaveText` with the pattern. Any other `Matcher<string>` is polled with `expect.poll` on the element's text, with spaces collapsed as `toHaveText` does. One element has to match, negated or not.
 - **Failures** are `EnsureError`s: the declaration's path, then Playwright's message and call log.
 - **Report records.** Each check is one [assertion record](../technical/messages.md): `label` is the path, `delegate` is `"playwright"`. A polled check has `mode: "polled"` and `attempts` instead of `delegate`.
@@ -190,14 +191,14 @@ A package fixture, one per scenario, at the top of the world. Declare it under t
 | `roles` | `{ [role]: RoleOptions }` | required | Every role, and only those: a role left out is a type error |
 | `personas` | `{ [name]: role }` | none | Names known without a binding step |
 | `default` | `{ name, role }` | `{ name: "default" }`, the first role | Who `participants.default` is: Playwright's own page and context |
-| `patience` | `Duration` | none | How long participants wait when neither the expectation nor the role says. Kept for the locator matchers |
+| `patience` | `Duration` | none | How long the [matchers](#matchers) wait for a participant when neither `within` nor the role says |
 
 | `RoleOptions` | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `signIn` | `Action \| string` | signed out | An action run once per worker for the role, whose context's state every participant of the role then starts with; or the path of a `storageState` file |
 | `baseURL` | `string` | the project's | What page paths resolve against |
 | `device` | `DeviceName` | none | One of Playwright's `devices`, by name |
-| `patience` | `Duration` | the fixture's | How long this role's users wait |
+| `patience` | `Duration` | the fixture's | How long the [matchers](#matchers) wait for this role's users when there is no `within` |
 | `context` | `BrowserContextOptions` without `baseURL` and `storageState` | none | Any other option of `browser.newContext`, applied after the device |
 
 `DeviceName` is the names of Playwright's `devices`, typed from its literal keys: `devices` has an index signature, so a custom device goes in `context`.

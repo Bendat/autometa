@@ -6,7 +6,10 @@ import { join } from "node:path";
 import { chromium, devices, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
-import { act, button, by, defineRoles, input, page, participants, text, type Participants, type ParticipantsOptions, type Roles } from "../src/ui";
+import { defineSuite } from "@autometa/suite-tree";
+
+import { act, button, by, defineRoles, input, locatorMatchers, page, participants, text, type Participants, type ParticipantsOptions, type Roles } from "../src/ui";
+import { runStep } from "../src/__tests__/tree-step";
 
 // Participants in a real browser: each a context of their own, made from the browser of Playwright's own context, on a
 // café served locally. A cookie says who is signed in.
@@ -250,5 +253,22 @@ describe.skipIf(!hasBrowser)("participants in a browser", () => {
         summary: { participant: "Sara", role: "barista", verb: "join", browser: "chromium", device: "iPad (gen 7) landscape", context: "own" },
       },
     ]);
+  });
+
+  it("waits for what a participant expects to see as long as their role's patience", async () => {
+    const { people } = await scenario(defineRoles("customer", "barista"), {
+      roles: { customer: { baseURL: origin, patience: 700 }, barista: {} },
+    });
+    people.bind("Johnny", "customer");
+    const johnny = await people.get("Johnny");
+    await johnny.page.goto(MenuPage.path);
+    const suite = defineSuite({ assertions: { matchers: { ...locatorMatchers } } });
+    for (const subject of [johnny.on(MenuPage).status, johnny.page]) {
+      const { error } = await runStep(suite, async ({ ensure }) => {
+        const see = ensure as unknown as (subject: unknown) => Record<"toHaveText" | "toHaveTitle", (expected: string) => PromiseLike<void>>;
+        await ("path" in subject ? see(subject).toHaveText("Ready") : see(subject).toHaveTitle("Ready"));
+      });
+      expect(error?.message).toMatch(/700ms/);
+    }
   });
 });

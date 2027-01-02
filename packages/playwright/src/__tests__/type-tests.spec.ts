@@ -17,7 +17,7 @@ describe("the UI layer's type claims", () => {
   it("compile, and every @ts-expect-error is a real error", () => {
     const config = ts.readConfigFile(join(typeTests, "tsconfig.json"), ts.sys.readFile);
     const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, typeTests);
-    expect(parsed.fileNames.filter((file) => /t\d\d-/.test(file))).toHaveLength(4);
+    expect(parsed.fileNames.filter((file) => /t\d\d-/.test(file))).toHaveLength(5);
     const program = ts.createProgram({ rootNames: parsed.fileNames, options: parsed.options });
     const diagnostics = ts.getPreEmitDiagnostics(program).map((diagnostic) => {
       const line = diagnostic.file?.getLineAndCharacterOfPosition(diagnostic.start ?? 0).line ?? 0;

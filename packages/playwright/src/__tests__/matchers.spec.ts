@@ -3,7 +3,8 @@ import { ASSERTION_SCHEMA } from "@autometa/messages";
 import { defineSuite, resetRegistry } from "@autometa/suite-tree";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { button, by, component, list, locatorMatchers, on, page, text } from "../ui";
+import { button, by, component, defineRoles, list, locatorMatchers, on, page, participants, text, type Participant, type ParticipantsOptions } from "../ui";
+import { create, fakeBrowser, fakeWorld } from "./fake-browser";
 import { fakePage } from "./fake-page";
 import { runStep } from "./tree-step";
 
@@ -190,5 +191,52 @@ describe("a matcher value Playwright has no question for", () => {
     expect(error.message).toContain("Expected: text matching StringNotContaining 'Pending' (polled)");
     expect(error.message).toContain("- Timeout 100ms exceeded");
     expect(rows[0]).toMatchObject({ passed: false, expected: "StringNotContaining, 'Pending'" });
+  });
+});
+
+describe("with participants", () => {
+  const roles = defineRoles("customer", "barista");
+  type Options = ParticipantsOptions<"customer" | "barista">;
+  const OPTIONS: Options = { patience: "8s", roles: { customer: { patience: "2s" }, barista: {} } };
+
+  it("is brought by the fixture, with nothing declared in `assertions`", async () => {
+    const suite = defineSuite({ fixtures: () => ({ participants: participants(roles, OPTIONS) }) }) as any;
+    const { error } = await runStep(suite, async ({ ensure }) => {
+      await ensure(browser().status).toBeVisible();
+    });
+    expect(error).toBeUndefined();
+    expect(playwright.calls).toEqual([["toBeVisible", {}]]);
+  });
+
+  it("can also be declared on the node, as it was without participants", async () => {
+    const suite = defineSuite({
+      fixtures: () => ({ participants: participants(roles, OPTIONS) }),
+      assertions: { matchers: { ...locatorMatchers } },
+    }) as any;
+    const { error } = await runStep(suite, async ({ ensure }) => {
+      await ensure(browser().status).toBeVisible();
+    });
+    expect(error).toBeUndefined();
+  });
+
+  /** An element in a participant's browser, as far as a matcher looks: its page's context is theirs. */
+  const seenBy = (participant: Participant) => ({
+    path: "order › status",
+    locator: { page: () => ({ context: () => participant.context }) },
+  });
+
+  it.each([
+    ["their role's patience", OPTIONS, "customer", undefined, { timeout: 2000 }],
+    ["the fixture's, where the role says nothing", OPTIONS, "barista", undefined, { timeout: 8000 }],
+    ["`within` before their patience", OPTIONS, "customer", { within: 50 }, { timeout: 50 }],
+    ["Playwright's own, where nobody says", { roles: { customer: {}, barista: {} } }, "customer", undefined, {}],
+  ] as const)("gives Playwright %s", async (_, options, role, see, wait) => {
+    const people = create(participants(roles, options as Options), fakeWorld(fakeBrowser()).world);
+    people.bind("Johnny", role);
+    const johnny = await people.get("Johnny");
+    await runStep(node(), async ({ ensure }) => {
+      await ensure(seenBy(johnny)).toBeVisible(see);
+    });
+    expect(playwright.calls).toEqual([["toBeVisible", wait]]);
   });
 });

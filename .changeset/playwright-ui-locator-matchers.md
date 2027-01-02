@@ -10,3 +10,5 @@ log, and leaves one record in the report. `toBeVisible`, `toBeHidden`, `toBeEnab
 `toBeDisabled`, `toBeChecked`, `toHaveText`, `toContainText`, `toHaveValue`, `toHaveCount` and
 `toHaveAttribute` take a `Locator` or anything `on` bound; `toHaveURL` and `toHaveTitle` take a
 page.
+The `participants` fixture brings these matchers with it, and in a participant's browser they wait for their role's
+`patience`.
