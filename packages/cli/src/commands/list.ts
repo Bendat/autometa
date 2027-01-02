@@ -243,7 +243,7 @@ export function registerListCommand(program: Command): Command {
           if (format === "json") {
             // The warnings are in the document, so stderr stays empty.
             const document = listDocument(listing, {
-              version: releaseVersion(root),
+              version: releaseVersion(process.cwd()),
               selection: { groups: flags.group ?? [], modules: flags.module ?? [] },
               diagnostics: warnings.map((warning) => fromProjectDiagnostic(warning, root)),
             });
@@ -267,7 +267,7 @@ export function registerListCommand(program: Command): Command {
           }
         } catch (error) {
           // Under --json (or --format json), a config, selection or usage error is a document too: the head, with the error in `diagnostics`.
-          const stopped = flags.json || flags.format === "json" ? stoppedDocument(LISTING_SCHEMA, releaseVersion(stoppedRoot(process.cwd(), flags.config)), error, stoppedRoot(process.cwd(), flags.config)) : undefined;
+          const stopped = flags.json || flags.format === "json" ? stoppedDocument(LISTING_SCHEMA, releaseVersion(process.cwd()), error, stoppedRoot(process.cwd(), flags.config)) : undefined;
           if (stopped !== undefined) {
             // eslint-disable-next-line no-console -- the command's output
             console.log(JSON.stringify(stopped, null, 2));
