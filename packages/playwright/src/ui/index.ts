@@ -16,6 +16,7 @@ export type {
   NoReserved,
   PageDecl,
   PageOptions,
+  PageReserved,
   PathParams,
   Reserved,
 } from "./declarations";

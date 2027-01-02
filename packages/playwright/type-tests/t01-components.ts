@@ -31,7 +31,7 @@ claim<Equal<Bound<typeof SignInPage.form.password>, Input>>();
 SignInForm.actions(() => ({}));
 // @ts-expect-error: nor does a page
 SignInPage.actions(() => ({}));
-// So "actions" is an ordinary child name: five names are reserved.
+// So "actions" is an ordinary child name: only the names a declaration or a bound element uses are reserved.
 component("toolbar", { actions: button(by.role("button", { name: "Actions" })) });
 
 // 4. A declaration is a path: it cannot be clicked. Bind it first.
@@ -59,6 +59,20 @@ page("bad", "/bad", {
   // @ts-expect-error: "at" is reserved
   at: button(by.role("button")),
 });
+component("bad", {
+  // @ts-expect-error: "locator" is reserved: every bound element has one
+  locator: button(by.role("button")),
+});
+page("bad", "/bad", {
+  // @ts-expect-error: "locator" is reserved on pages too
+  locator: button(by.role("button")),
+});
+page("bad", "/bad", {
+  // @ts-expect-error: "page" is reserved on a page: a bound page has one
+  page: button(by.role("button")),
+});
+// A bound component has no `page`, so a component's child may take the name.
+component("pager", { page: button(by.role("button")) });
 // @ts-expect-error: a page is never a child
 component("bad", { inner: page("inner", "/inner", {}) });
 

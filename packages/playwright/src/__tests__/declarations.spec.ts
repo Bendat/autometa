@@ -43,10 +43,16 @@ describe("names and paths", () => {
 });
 
 describe("what a declaration refuses", () => {
-  it.each(["within", "kind", "path", "named", "at"])("a child called %s, naming it", (name) => {
+  it.each(["within", "kind", "path", "named", "at", "locator"])("a child called %s, naming it", (name) => {
     const children = { [name]: button(by.role("button")) };
     expect(() => component("till", children)).toThrow(`AM3701: "${name}" in "till"`);
     expect(() => page("till", "/till", children)).toThrow("AM3701");
+  });
+
+  it("a page's child called page, which a component can have", () => {
+    const children = { page: button(by.role("button")) };
+    expect(() => page("till", "/till", children)).toThrow('AM3701: "page" in "till"');
+    expect(pathOf(component("pager", children).page)).toBe("pager › page");
   });
 
   it("a child that is not an element, a component or a list", () => {

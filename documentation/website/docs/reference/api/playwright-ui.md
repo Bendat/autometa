@@ -60,7 +60,7 @@ list(item, at);
 | `title` | `string \| RegExp` | none | The page's title, kept on the declaration |
 | `roles` | `readonly string[]` | every role | The roles that can open the page, kept on the declaration |
 
-A child cannot be called `within`, `kind`, `path`, `named` or `at`. A page is never a child.
+A child cannot be called `within`, `kind`, `path`, `named`, `at` or `locator`, and a page's child cannot be called `page`: the declaration or the bound element uses those names. A page is never a child.
 
 ### Paths
 
@@ -137,7 +137,6 @@ export async function order(browser: Page, drink: string): Promise<string> {
 
 - There are no participants, behaviours or `will` chain, and no matchers of its own: assert on `.locator` with Playwright's `expect`.
 - `state` values are typed values; nothing in the package reads them.
-- Do not call a child `locator`, or a page's child `page`: a bound element's own members come first, and the child is not there to use.
 - Path parameters are typed, and nothing fills them in: build the address for `page.goto` yourself.
 - `on` takes a `Page` or a `Locator`, not a `FrameLocator`.
 

@@ -4537,7 +4537,7 @@ pnpm exec autometa run --watch    # on a machine whose limit on file watches is 
 
 **Status:** emitted. **Severity:** error (a `UIError`, a `DiagnosticError`).
 
-**Meaning.** A child of a component or a page has a name the declaration uses for itself: `within`, `kind`, `path`, `named` or `at`. TypeScript refuses the same names; this is for code it does not check.
+**Meaning.** A child of a component or a page has a name the declaration or the bound element uses for itself: `within`, `kind`, `path`, `named`, `at` or `locator`, or `page` on a page. TypeScript refuses the same names; this is for code it does not check.
 
 **Emitted by.** `@autometa/playwright` (`packages/playwright/src/ui/declarations.ts`).
 

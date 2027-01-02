@@ -97,7 +97,7 @@ export const OrderPage = page(
 );
 ```
 
-The children are on the declaration, typed, at any depth. `MenuPage.basket.count` is a text element's declaration, and it knows its path, `menu › basket › count`. A child cannot be called `within`, `kind`, `path`, `named` or `at`: those are the declaration's own, and the compiler names the child that takes one.
+The children are on the declaration, typed, at any depth. `MenuPage.basket.count` is a text element's declaration, and it knows its path, `menu › basket › count`. A child cannot be called `within`, `kind`, `path`, `named`, `at` or `locator`, and a page's child cannot be called `page`: those names are taken by the declaration or the bound element, and the compiler names the child that takes one.
 
 A page can also take `root`, the element its children are found in (the body without it), and `title` and `roles`, which the declaration keeps.
 

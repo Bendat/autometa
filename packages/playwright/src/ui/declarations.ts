@@ -27,10 +27,12 @@ export interface ElementDecl<K extends ElementKind = ElementKind> extends DeclBa
 
 /** What a component or page declares: named children. */
 export type Children = { readonly [name: string]: ChildDecl };
-/** Names a declaration keeps for itself: a child cannot take them. */
-export type Reserved = "within" | "kind" | "path" | "named" | "at";
-export type NoReserved<C> = {
-  readonly [K in keyof C]: K extends Reserved ? `"${K & string}" is a name a declaration keeps for itself: rename the child` : C[K];
+/** Names a declaration, or what it binds to, keeps for itself: a child cannot take them. */
+export type Reserved = "within" | "kind" | "path" | "named" | "at" | "locator";
+/** A bound page also has its Playwright `page`. */
+export type PageReserved = Reserved | "page";
+export type NoReserved<C, Names extends string = Reserved> = {
+  readonly [K in keyof C]: K extends Names ? `"${K & string}" is a name a declaration keeps for itself: rename the child` : C[K];
 };
 
 /**
@@ -107,7 +109,8 @@ export const readDecl = (value: unknown): DeclData | undefined =>
 export const stepsTo = ({ steps, template }: DeclData): readonly Step[] =>
   template.at ? [...steps, { by: "spec", spec: template.at }] : steps;
 
-const RESERVED: ReadonlySet<string> = new Set<Reserved>(["within", "kind", "path", "named", "at"]);
+const RESERVED: ReadonlySet<string> = new Set<Reserved>(["within", "kind", "path", "named", "at", "locator"]);
+const PAGE_RESERVED: ReadonlySet<string> = new Set<PageReserved>([...(RESERVED as ReadonlySet<Reserved>), "page"]);
 
 /** A template used at a path, below the steps of what holds it. Its children and items are placed below it in turn. */
 export function place(template: Template, path: string, steps: readonly Step[]): DeclData {
@@ -159,9 +162,13 @@ const what = (value: unknown): string => {
   return value === null ? "null" : typeof value;
 };
 
-function childrenOf(owner: string, children: object): ReadonlyArray<readonly [string, DeclData]> {
+function childrenOf(
+  owner: string,
+  children: object,
+  reserved: ReadonlySet<string> = RESERVED
+): ReadonlyArray<readonly [string, DeclData]> {
   return Object.entries(children).map(([key, child]) => {
-    if (RESERVED.has(key)) {
+    if (reserved.has(key)) {
       throw new UIError(AM3701, `"${key}" in "${owner}" is a name a declaration keeps for itself. Rename the child.`);
     }
     const data = readDecl(child);
@@ -202,13 +209,13 @@ export function component<const C extends Children>(name: string, children: C & 
 export function page<const Path extends string, const C extends Children>(
   name: string,
   path: Path,
-  children: C & NoReserved<C>,
+  children: C & NoReserved<C, PageReserved>,
   options: PageOptions = {}
 ): PageDecl<C, Path> {
   const template: Template = {
     kind: "page",
     at: options.root,
-    children: childrenOf(name, children),
+    children: childrenOf(name, children, PAGE_RESERVED),
     page: { ...options, url: path },
   };
   return declaration(place(template, name, [])) as PageDecl<C, Path>;

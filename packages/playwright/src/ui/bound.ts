@@ -177,8 +177,6 @@ function bind(root: Root, data: DeclData): object {
   };
   Object.defineProperty(bound, "locator", { enumerable: true, get: locator });
   for (const [key, child] of data.template.children ?? []) {
-    // A bound element's own members come first: a child cannot replace `locator` or `page`.
-    if (Object.prototype.hasOwnProperty.call(bound, key)) continue;
     Object.defineProperty(bound, key, { enumerable: true, get: () => bind(root, childOf(data, key, child)) });
   }
   return Object.freeze(bound);
