@@ -114,6 +114,34 @@ export const orderSteps = defineHttpSteps("orders", {
 
 Customized technical packs retain their selected client and fixture space. Their default response phrase follows the pack name (`http-steps:custom response` for `httpSteps.with({ fields: {} })`); give packs distinct names and explicit response phrases when needed. Absolute request URLs replace inherited routes, and request paths preserve repeated and trailing slashes.
 
+### Which client a mapped pack sends through
+
+By default a `request` action uses the fixture `http`, and an `operation` action uses the client whose spec has the operation. `clients: ["backOffice"]` names the fixtures a pack may use instead. A pack anchored on a suite-tree node, `defineHttpSteps(node, name, config)`, also takes `http`, in three forms:
+
+| `http` | Example |
+| --- | --- |
+| a client fixture's name | `http: "backOffice"` |
+| a client | `http: HTTP.create({ baseUrl: "https://till.cafe.test" })` |
+| a selector of the node's world | `http: (world) => world.app.adminApi.client` |
+
+```ts
+import { defineHttpSteps } from "@autometa/http/steps";
+import { root } from "./suite"; // its fixtures include adminApi: () => new AdminApi()
+
+export const adminSteps = defineHttpSteps(root, "admin", {
+  http: (world) => world.app.adminApi.client,
+  responses: { shop: "Shop" },
+  actions: {
+    // `storeAs` is optional: this answer is read by nothing, so it is not stored.
+    "the manager rings the bell": { request: "POST /bell" },
+    "the manager opens the shop": { request: "POST /shops/current/open", storeAs: "shop" },
+  },
+  checks: { "the shop is open": { response: "shop", status: 200 } },
+});
+```
+
+The selector is typed from the anchor, is read at each request and may be async. `http` and `clients` do not go together. `.with({ http })` takes all three forms on an anchored pack (a name only on one without an anchor) and keeps the anchor's `app` and `env` in the copy's type.
+
 Attach packs to any suite-tree node (`use: [orderSteps, httpOutcomeSteps]`), re-target named service fixtures with `.with({ http: "loyaltyApi" })`, or route `operation: "<operationId>"` actions across OpenAPI-backed client fixtures. See the [mapped HTTP steps guide](https://bendat.github.io/autometa/docs/how-to/http-and-apis/mapped-http-steps) and the [technical HTTP steps guide](https://bendat.github.io/autometa/docs/how-to/http-and-apis/technical-http-steps).
 
 ## Error Handling

@@ -11,6 +11,7 @@ import "react-json-view-lite/dist/index.css";
 
 import { diffText } from "../failure-text.js";
 import { isLogType, logLabel, plural } from "../format.js";
+import { isTranscriptOf, parse, pathOfTranscript, type HttpRecord } from "../exchange.js";
 import { hopTarget, redirectCount, textOf, withoutTrailingNewlines, type RedirectHop } from "../text.js";
 
 import {
@@ -38,14 +39,6 @@ const maskDeep = (value: unknown): unknown => {
     );
   }
   return typeof value === "string" && isSecret(value) ? MASKED : value;
-};
-
-const parse = (attachment: Attachment): unknown => {
-  try {
-    return JSON.parse(textOf(attachment));
-  } catch {
-    return undefined;
-  }
 };
 
 const pretty = (body: string): string => {
@@ -135,25 +128,6 @@ export function DiffView({
   );
 }
 
-/** What `@autometa/http` writes for each call (`HttpExchangeRecord`): names and shapes, never values. */
-interface HttpRecord {
-  method: string;
-  template?: string;
-  spec?: string;
-  operationId?: string;
-  match?: string;
-  ambiguous?: boolean;
-  status?: number;
-  durationMs: number;
-  attempts: number;
-  params?: { query?: string[]; header?: string[] };
-  error?: { type: string };
-  fields?: string[];
-  fieldsTruncated?: number;
-  redirects?: RedirectHop[];
-  revealed?: { headers?: string[]; query?: string[]; fields?: string[] };
-}
-
 const statusClass = (status: number | undefined): string =>
   status === undefined
     ? "status5xx"
@@ -174,12 +148,6 @@ const list = (names: string[] | undefined): ComponentChildren =>
   ) : (
     <span class="muted">none</span>
   );
-
-/** The exchange's own text, when the stream carries one: `<METHOD> <url>`, the request, the status line, the response. */
-const pathOfTranscript = (
-  transcript: Attachment | undefined
-): string | undefined =>
-  transcript?.fileName?.replace(/^\S+\s+/, "").replace(/\s+\d{3}$/, "");
 
 /** The hops of an exchange, collapsed under it: "2 redirects", opening to each status and where it went. */
 function Redirects({ hops }: { hops: RedirectHop[] | undefined }) {
@@ -460,22 +428,6 @@ function LogRow({ entries, open }: { entries: readonly Attachment[]; open: boole
     </details>
   );
 }
-
-/** Whether an attachment is the text of the HTTP exchange that the record just before it describes. */
-const isTranscriptOf = (
-  record: Attachment,
-  next: Attachment | undefined
-): boolean => {
-  if (
-    record.mediaType !== HTTP_EXCHANGE_MEDIA_TYPE ||
-    next?.mediaType !== "text/plain" ||
-    !next.fileName
-  ) {
-    return false;
-  }
-  const method = (parse(record) as { method?: string } | undefined)?.method;
-  return method !== undefined && next.fileName.startsWith(`${method} `);
-};
 
 /** The record of an assertion, when the attachment is one a row can be made of. */
 const assertionOf = (attachment: Attachment | undefined): AssertionRow | undefined => {

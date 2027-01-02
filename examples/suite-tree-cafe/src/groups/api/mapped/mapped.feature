@@ -31,6 +31,11 @@ Feature: Mapped business steps for cafe orders and loyalty cards
     When the guest views loyalty status for "Sam"
     Then the OpenAPI loyalty record confirms 4 stamps
 
+  Scenario: A mapped pack reaches the client a class holds
+    Given the desk has already pulled the card of "Maya"
+    When the desk looks up the card of "Maya"
+    Then the desk sees 4 stamps
+
   # #region setup
   Scenario: A request made in a Given must succeed
     Given the cafe has an order for "latte"

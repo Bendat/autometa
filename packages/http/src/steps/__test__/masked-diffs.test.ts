@@ -62,6 +62,9 @@ const hidesBoth = (failure: string): void => {
   expect(leaks(failure, WANTED)).toBe(false);
 };
 
+const headingOf = (mode: string): string =>
+  mode === "matches" ? "Expected the received value to match" : "Expected the received value to contain the expected values";
+
 beforeEach(() => {
   resetRegistry();
   answer = {};
@@ -87,7 +90,7 @@ describe.each(["matches", "contains"])("a failed `the response %s:` diff", (mode
     answer = { id: 7, token: TOKEN };
     const failure = await failureOf(technical(), doc(step, { id: 7, token: WANTED }));
     hidesBoth(failure);
-    expect(failure).toContain("Expected values to be deeply equal\n\na masked field differs: $.token");
+    expect(failure).toContain(`${headingOf(mode)}\n\na masked field differs: $.token`);
     expect(diffOf(failure)).not.toContain("Received:");
   });
 
@@ -163,7 +166,9 @@ describe("a failed check of a message", () => {
     answerHeaders = { "set-cookie": "session=abcdef; Path=/" };
     answer = published({ id: 7, tags: ["a"] });
     const failure = await failureOf(technical(), doc('Then the message at "receivedMessages[0]" matches:', { id: 8, tags: "#array" }));
-    expect(diffOf(failure)).toContain('"tags": Any<Array>');
+    // The marker accepted the list, so the list is written as received and is no part of the difference.
+    expect(diffOf(failure)).toContain('"tags": ["a"]');
+    expect(diffOf(failure)).not.toMatch(/^[-+]\s+"tags"/m);
   });
 
   it.each([
@@ -174,7 +179,7 @@ describe("a failed check of a message", () => {
     answer = { message: { data: base64(Array.isArray(expected) ? [TOKEN] : { pin: TOKEN }) } };
     const failure = await failureOf(technical({ fields: ["message.data"] }), doc(`Then the response message ${mode}:`, expected));
     hidesBoth(failure);
-    expect(failure).toContain("Expected values to be deeply equal\n\na masked field differs: $");
+    expect(failure).toContain(`${headingOf(mode)}\n\na masked field differs: $`);
   });
 
   it("hides a masked attribute", async () => {

@@ -2,6 +2,7 @@ import type * as cm from "@cucumber/messages";
 
 import {
   FEATURE_FAILURE_MEDIA_TYPE,
+  HTTP_EXCHANGE_MEDIA_TYPE,
   RUN_MEDIA_TYPE,
   SCENARIO_OUTCOME_MEDIA_TYPE,
   type RunRecord,
@@ -180,6 +181,8 @@ interface Attempt {
   hooks: HookRes[];
   hookIndex: Map<string, number>;
   attachments: string[];
+  /** How many of its steps and hooks have started. */
+  started: number;
   outcome: Outcome | undefined;
   startedAt: number;
   finishedAt: number | undefined;
@@ -302,6 +305,8 @@ export class RunReader {
       this.testCases.set(envelope.testCase.id, envelope.testCase);
     } else if (envelope.testCaseStarted) {
       this.startAttempt(envelope.testCaseStarted);
+    } else if (envelope.testStepStarted) {
+      this.startStep(envelope.testStepStarted);
     } else if (envelope.testStepFinished) {
       this.readStep(envelope.testStepFinished);
     } else if (envelope.attachment) {
@@ -584,6 +589,7 @@ export class RunReader {
       hooks: [],
       hookIndex: new Map(),
       attachments: [],
+      started: 0,
       outcome: undefined,
       startedAt: toMs(started.timestamp),
       finishedAt: undefined,
@@ -643,6 +649,22 @@ export class RunReader {
       }
     }
     this.attempts.set(started.id, attempt);
+  }
+
+  private startStep(started: cm.TestStepStarted): void {
+    const attempt = this.attempts.get(started.testCaseStartedId);
+    if (!attempt) {
+      return;
+    }
+    const stepAt = attempt.stepIndex.get(started.testStepId);
+    const hookAt = attempt.hookIndex.get(started.testStepId);
+    const item =
+      stepAt !== undefined ? attempt.steps[stepAt] : hookAt !== undefined ? attempt.hooks[hookAt] : undefined;
+    if (item) {
+      item.startedAt = toMs(started.timestamp);
+      item.order = attempt.started;
+      attempt.started += 1;
+    }
   }
 
   private readStep(finished: cm.TestStepFinished): void {
@@ -743,6 +765,9 @@ export class RunReader {
       fileName: attachment.fileName,
       body: attachment.body,
       base64: attachment.contentEncoding === "BASE64",
+      ...(attachment.mediaType === HTTP_EXCHANGE_MEDIA_TYPE && attachment.timestamp
+        ? { at: toMs(attachment.timestamp) }
+        : {}),
     };
     return id;
   }

@@ -18,7 +18,7 @@ import { checkSpecName, resolveNamedSpec } from "../named-spec";
 import type { HttpSpec, HttpSpecOperation } from "../spec";
 import type { HTTPMethod, SchemaParser, StatusCode } from "../types";
 import { didYouMean, httpStepsError } from "./errors";
-import { getExchange, recordExchange } from "./exchange-store";
+import { getExchange, recordExchange, type StoredExchange } from "./exchange-store";
 import { assertComparable, assertPayloadComparable } from "./body-check";
 import {
   captureMappingSite,
@@ -44,6 +44,7 @@ import {
   resolveOperationRoute,
   substituteRouteVars,
   validateStaticOperation,
+  type NamedClient,
 } from "./routing";
 import {
   describeStatus,
@@ -82,6 +83,7 @@ import {
   CALL_ACTION_KEYS,
   CHECK_KEYS,
   CHECK_MESSAGE_KEYS,
+  ANCHORED_CONFIG_KEYS,
   CONFIG_KEYS,
   DEFINED_WITH_KEYS,
   REQUEST_ACTION_KEYS,
@@ -237,8 +239,12 @@ export interface ActionDef<
    * `And` or `But` after a `Given` too) and `false` otherwise. Say `false` for setup that is meant to be refused.
    */
   readonly mustSucceed?: boolean;
-  /** The response slot the response is stored in. */
-  readonly storeAs: RKeys;
+  /**
+   * The response slot the response is stored in, for a check or an outcome step to read.
+   *
+   * Default: the response is not stored.
+   */
+  readonly storeAs?: RKeys;
 }
 
 /**
@@ -306,6 +312,15 @@ export type ResponseStateHandles<R extends ResponseMap> = {
   readonly [K in keyof R]: StateHandle<HTTPResponse<unknown>>;
 };
 
+/**
+ * The client an anchored pack sends through: a client fixture's name, a client, or a function that reads one from the
+ * step's world.
+ */
+export type HttpClientChoice<W = Record<string, unknown>> = string | HTTP | ((world: W) => HTTP | Promise<HTTP>);
+
+/** The world a retargeted pack needs: the client, and for an anchored pack the anchor's world too. */
+type Retargeted<Anchor, Need> = [Anchor] extends [never] ? Need : Anchor & Need;
+
 /** What `with(...)` of a pack from {@link defineHttpSteps} takes to retarget it. */
 export interface HttpStepsWithOptions<K extends string = string, C extends readonly string[] = readonly string[]> {
   /**
@@ -347,6 +362,7 @@ export interface HttpStepsPack<
   W = unknown,
   PM = unknown,
   R extends ResponseMap = ResponseMap,
+  Anchor = never,
 > extends StepPack<N, W, PM, ResponseStateHandles<R>> {
   /**
    * A copy of the pack as first defined, aimed at other clients; this pack is unchanged and earlier `with` choices are
@@ -356,12 +372,17 @@ export interface HttpStepsPack<
     readonly http: K;
     readonly space?: Sp;
     readonly name?: string;
-  }): HttpStepsPack<string, ClientNeed<K, Sp>, PM, R>;
+  }): HttpStepsPack<string, Retargeted<Anchor, ClientNeed<K, Sp>>, PM, R, Anchor>;
   with<ClientKey extends string>(options: {
     readonly clients: readonly ClientKey[];
     readonly specs?: readonly HttpSpecRef[];
     readonly name?: string;
-  }): HttpStepsPack<string, ClientsNeed<readonly ClientKey[]>, PM, R>;
+  }): HttpStepsPack<string, Retargeted<Anchor, ClientsNeed<readonly ClientKey[]>>, PM, R, Anchor>;
+  /** An anchored pack only: a client, or a function that reads one from the anchor's world. */
+  with(options: {
+    readonly http: [Anchor] extends [never] ? never : HTTP | ((world: Anchor) => HTTP | Promise<HTTP>);
+    readonly name?: string;
+  }): HttpStepsPack<string, Anchor, PM, R, Anchor>;
 }
 
 /** What {@link defineHttpSteps} takes: the response slots, the mapped steps and what they use. */
@@ -438,6 +459,28 @@ export interface DefineHttpStepsConfig<
    */
   readonly envelope?: Envelope;
 }
+
+/** What {@link defineHttpSteps} takes after a suite-tree node: the config, and `http` to choose its client. */
+export type DefineAnchoredHttpStepsConfig<
+  R extends ResponseMap,
+  W = Record<string, unknown>,
+  PT extends readonly ParameterType[] = readonly [],
+  Sp extends HttpSpecRef | undefined = undefined,
+  Sps extends readonly HttpSpecRef[] | undefined = undefined,
+  C extends readonly string[] | undefined = undefined,
+> = DefineHttpStepsConfig<R, W, PT, Sp, Sps, C> & {
+  /**
+   * The client the actions send through, such as `(world) => world.app.adminApi.client`. Not with `clients`.
+   *
+   * Default: as `clients` says.
+   */
+  readonly http?: HttpClientChoice<W>;
+};
+
+/** The world an anchored pack needs: the anchor's, with the clients the config names. */
+export type AnchoredWorldNeed<W, C extends readonly string[] | undefined> = [C] extends [undefined]
+  ? W
+  : W & ClientsNeed<Exclude<C, undefined>>;
 
 export type UnanchoredParamMap<PT extends readonly ParameterType[] | undefined> =
   Requires["parameterTypes"] extends infer _Ignore
@@ -524,6 +567,38 @@ function refuseUniqueName(what: string, name: string, location?: string): void {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function refuseBadClientChoice(choice: unknown, anchorNode: AnyNode | undefined, label: string, location: string | undefined): void {
+  const locOpt = location ? { location } : undefined;
+  if (anchorNode === undefined) {
+    throw httpStepsError(
+      "AM4501",
+      `${label}: only an anchored pack, defineHttpSteps(node, name, config), takes "http" this way. Name the client fixture with "clients", or .with({ http: "<fixture>" }).`,
+      locOpt
+    );
+  }
+  if (!(choice instanceof HTTP) && typeof choice !== "function" && !(typeof choice === "string" && choice.trim() !== "")) {
+    throw httpStepsError("AM4501", `${label}: "http" must be a client fixture's name, a client, or (world) => client.`, locOpt);
+  }
+}
+
+/** The client a pack was given, or the one its selector reads from the step's world. */
+async function givenClient(
+  choice: Exclude<HttpClientChoice, string>,
+  world: Record<string, unknown>,
+  stepLabel: string,
+  location: string | undefined
+): Promise<readonly NamedClient[]> {
+  const client: unknown = typeof choice === "function" ? await choice(world) : choice;
+  if (!(client instanceof HTTP)) {
+    throw httpStepsError(
+      "AM4501",
+      `'${stepLabel}': the "http" selector must give an HTTP client, got ${client === undefined ? "undefined" : typeof client}.`,
+      location ? { location } : undefined
+    );
+  }
+  return [{ name: "http", client: client as unknown as HTTP }];
 }
 
 function compileActionSchemas(
@@ -625,7 +700,7 @@ function collectWrappingFns(candidates: readonly unknown[]): ((...args: never[])
   return candidates.filter((entry): entry is (...args: never[]) => unknown => typeof entry === "function");
 }
 
-type AnyHttpStepsConfig = DefineHttpStepsConfig<
+type AnyHttpStepsConfig = DefineAnchoredHttpStepsConfig<
   ResponseMap,
   Record<string, unknown>,
   readonly ParameterType[],
@@ -658,7 +733,7 @@ function buildHttpStepsPack(
   config: AnyHttpStepsConfig,
   callSite: string | undefined,
   source: SourceRef | undefined,
-  clientOverride?: { readonly name?: string; readonly space?: "app" | "top"; readonly clients?: readonly string[]; readonly specs?: readonly HttpSpecRef[] }
+  clientOverride?: { readonly http?: HttpClientChoice; readonly space?: "app" | "top"; readonly clients?: readonly string[]; readonly specs?: readonly HttpSpecRef[] }
 ): AnyHttpStepsPack {
   if (typeof name !== "string" || name.trim() === "" || name.trim() !== name) {
     throw httpStepsError("AM4501", `defineHttpSteps("${String(name)}") requires a non-empty pack name without leading/trailing whitespace.`, callSite ? { location: callSite } : undefined);
@@ -668,7 +743,8 @@ function buildHttpStepsPack(
       label: `defineHttpSteps("${name}")`,
       where: "the config",
       takes: "The config takes",
-      known: CONFIG_KEYS,
+      // `http` is listed where it can be written, and read where it cannot, to be refused in its own words.
+      known: anchorNode !== undefined || "http" in config ? ANCHORED_CONFIG_KEYS : CONFIG_KEYS,
       ...(callSite ? { location: callSite } : {}),
     });
     if (config.functions !== undefined) {
@@ -687,6 +763,14 @@ function buildHttpStepsPack(
   if (!isRecord(config) || !isRecord(config.responses)) {
     throw httpStepsError("AM4501", `defineHttpSteps("${name}"): "responses" must be a non-empty record mapping slot keys to business phrases.`, callSite ? { location: callSite } : undefined);
   }
+  if (config.http !== undefined) {
+    refuseBadClientChoice(config.http, anchorNode, `defineHttpSteps("${name}")`, callSite);
+    if (config.clients !== undefined) {
+      throw httpStepsError("AM4501", `defineHttpSteps("${name}") takes "http" or "clients", not both.`, callSite ? { location: callSite } : undefined);
+    }
+  }
+  // What `with(...)` chose wins over the config's `http`, whichever of the two ways it chose.
+  const httpChoice = clientOverride?.http ?? (clientOverride?.clients ? undefined : config.http);
   const responseEntries = Object.entries(config.responses);
   if (responseEntries.length === 0) {
     throw httpStepsError("AM4501", `defineHttpSteps("${name}"): "responses" must declare at least one response phrase.`, callSite ? { location: callSite } : undefined);
@@ -750,7 +834,8 @@ function buildHttpStepsPack(
   for (const [expression, def] of actionEntries) {
     const { callSite } = siteOf(expression);
     const locOpt = callSite ? { location: callSite } : undefined;
-    if (!isRecord(def)) {
+    // Every key of an action is optional to the compiler, so the shape is checked on the value as it arrived.
+    if (!isRecord(def as unknown)) {
       throw httpStepsError("AM4501", `defineHttpSteps("${name}"): action "${expression}" must be an object.`, locOpt);
     }
     const isCall = def.call !== undefined;
@@ -782,7 +867,7 @@ function buildHttpStepsPack(
         locOpt
       );
     }
-    if (typeof def.storeAs !== "string" || !responseKeys.has(def.storeAs)) {
+    if (def.storeAs !== undefined && (typeof def.storeAs !== "string" || !responseKeys.has(def.storeAs))) {
       const available = [...responseKeys].join(", ");
       throw httpStepsError(
         "AM4501",
@@ -1143,8 +1228,16 @@ function buildHttpStepsPack(
         if (action.def.call) {
           res = await action.def.call(escapeCtx);
         } else {
-          const explicitClient = clientOverride?.name ? { name: clientOverride.name, ...(clientOverride.space ? { space: clientOverride.space } : {}) } : undefined;
+          const explicitClient =
+            typeof httpChoice === "string"
+              ? { name: httpChoice, ...(clientOverride?.http !== undefined && clientOverride.space ? { space: clientOverride.space } : {}) }
+              : undefined;
           const explicitClients = clientOverride?.clients ?? config.clients;
+          // A client given as one, or read from the world, needs no fixture to be looked for.
+          const given =
+            httpChoice === undefined || typeof httpChoice === "string"
+              ? undefined
+              : await givenClient(httpChoice, world, action.expression, callSite);
 
           let client: HTTP;
           let method: HTTPMethod;
@@ -1156,11 +1249,13 @@ function buildHttpStepsPack(
               (explicitClients?.[0]
                 ? { name: explicitClients[0] }
                 : { name: "http" });
-            const candidates = await discoverCandidateClients(world, stepCtx, {
-              explicitClient: targetClient,
-              stepLabel: action.expression,
-              ...(callSite ? { location: callSite } : {}),
-            });
+            const candidates =
+              given ??
+              (await discoverCandidateClients(world, stepCtx, {
+                explicitClient: targetClient,
+                stepLabel: action.expression,
+                ...(callSite ? { location: callSite } : {}),
+              }));
             if (candidates.length === 0) {
               throw httpStepsError(
                 "AM4501",
@@ -1174,12 +1269,14 @@ function buildHttpStepsPack(
             routeTemplate = action.parsedRequest.routeTemplate;
             resolvedTargetLabel = action.def.request;
           } else {
-            const candidates = await discoverCandidateClients(world, stepCtx, {
-              ...(explicitClient ? { explicitClient } : {}),
-              ...(explicitClients ? { explicitClients } : {}),
-              stepLabel: action.expression,
-              ...(callSite ? { location: callSite } : {}),
-            });
+            const candidates =
+              given ??
+              (await discoverCandidateClients(world, stepCtx, {
+                ...(explicitClient ? { explicitClient } : {}),
+                ...(explicitClients ? { explicitClients } : {}),
+                stepLabel: action.expression,
+                ...(callSite ? { location: callSite } : {}),
+              }));
             await resolveClientSpecs(candidates);
             const selectedSpecLessClient =
               candidates.length === 1 && candidates[0]?.client.getSpec() === undefined
@@ -1313,24 +1410,28 @@ function buildHttpStepsPack(
         }
 
         const durationMs = Math.max(0, Math.round(performance.now() - startedAt));
-        const handle = responseHandles[action.def.storeAs];
-        handle?.set(res);
+        const { storeAs } = action.def;
+        if (storeAs !== undefined) {
+          responseHandles[storeAs]?.set(res);
+        }
 
         const stepInfo = world["step"] as Partial<StepInfo> | undefined;
         const stepText = stepInfo?.text && stepInfo.text.trim() !== "" ? stepInfo.text : action.expression;
-        const phrase = config.responses[action.def.storeAs] ?? action.def.storeAs;
-        if (stepCtx) {
-          recordExchange(stepCtx.raw, {
-            response: res,
-            phrase,
-            stepText,
-            mappingName: name,
-            ...(callSite ? { mappingLocation: callSite } : {}),
-            ...(resolvedTargetLabel ? { requestTarget: resolvedTargetLabel } : {}),
-            durationMs,
-            succeeds: effectiveSucceeds,
-            fails: action.fails,
-          });
+        // A response that is not stored has no phrase of its own: a failure calls it by the step that got it.
+        const phrase = storeAs === undefined ? stepText : (config.responses[storeAs] ?? storeAs);
+        const exchange: StoredExchange = {
+          response: res,
+          phrase,
+          stepText,
+          mappingName: name,
+          ...(callSite ? { mappingLocation: callSite } : {}),
+          ...(resolvedTargetLabel ? { requestTarget: resolvedTargetLabel } : {}),
+          durationMs,
+          succeeds: effectiveSucceeds,
+          fails: action.fails,
+        };
+        if (stepCtx && storeAs !== undefined) {
+          recordExchange(stepCtx.raw, exchange);
         }
 
         // A request made as setup must succeed, so that it fails here and not at a later check (D-171). The response is
@@ -1340,7 +1441,6 @@ function buildHttpStepsPack(
           recordStatus(effectiveSucceeds, res, phrase, stepCtx?.assertionMode);
         }
         if (mustSucceed && !matchesStatus(res.status, effectiveSucceeds)) {
-          const exchange = stepCtx ? getExchange(stepCtx.raw, phrase) : undefined;
           const why =
             action.def.mustSucceed === true
               ? 'The action says "mustSucceed: true".'
@@ -1351,7 +1451,7 @@ function buildHttpStepsPack(
             summary: `must have status ${describeStatus(effectiveSucceeds)}`,
             detail: `expected status ${describeStatus(effectiveSucceeds)}, received ${formatStatus(res.status, res.statusText)}\n${why}`,
             response: res,
-            ...(exchange ? { exchange } : {}),
+            ...(stepCtx ? { exchange } : {}),
           });
         }
       };
@@ -1364,6 +1464,8 @@ function buildHttpStepsPack(
         action.def.body,
         action.def.message,
         action.def.attributes,
+        // The fixtures a selector reads are resolved for the step, as those of the mapping's own functions are.
+        action.def.call === undefined ? httpChoice : undefined,
       ]);
       if (wrappedFns.length > 0) {
         Object.defineProperty(actionHandler, WRAPS_SYMBOL, { value: wrappedFns });
@@ -1453,14 +1555,15 @@ function buildHttpStepsPack(
 
         const masking = maskingOfExchange(res, exchange);
         const site = check.def.message === undefined ? undefined : { envelope: config.envelope as Envelope, ...(at !== undefined ? { at } : {}) };
-        const bodySides = (expected: unknown) => () => ({
+        const bodySides = (expected: unknown, step: "matches" | "contains") => () => ({
           matcher: "toEqual" as const,
+          step,
           actual: subject.data,
           shown: shownSubject(res, site, masking),
           expected,
         });
-        const bodyComparison = (error: unknown, expected: unknown): string =>
-          formatEnsureFailureDetail(maskedComparison(error, bodySides(expected), masking));
+        const bodyComparison = (error: unknown, expected: unknown, step: "matches" | "contains"): string =>
+          formatEnsureFailureDetail(maskedComparison(error, bodySides(expected, step), masking));
         const mode = stepCtx?.assertionMode;
         if (check.parsedStatus !== undefined) {
           recordStatus(check.parsedStatus, res, phrase, stepCtx?.assertionMode);
@@ -1514,7 +1617,7 @@ function buildHttpStepsPack(
           const recorded = {
             label: bodyLabel,
             mode,
-            comparison: bodySides(expectedBody),
+            comparison: bodySides(expectedBody, "matches"),
             masking,
           };
           try {
@@ -1522,7 +1625,7 @@ function buildHttpStepsPack(
             unrecorded(() => ensure(subject.data).toEqual(expectedBody));
             recordBody(recorded);
           } catch (error) {
-            const detail = bodyComparison(error, expectedBody);
+            const detail = bodyComparison(error, expectedBody, "matches");
             recordBody({ ...recorded, failure: detail });
             await reportFailure(`${bodyName} must match expected payload`, detail);
           }
@@ -1533,7 +1636,7 @@ function buildHttpStepsPack(
           const recorded = {
             label: bodyLabel,
             mode,
-            comparison: bodySides(expectedSubset),
+            comparison: bodySides(expectedSubset, "contains"),
             masking,
             contains: true,
           };
@@ -1542,7 +1645,7 @@ function buildHttpStepsPack(
             unrecorded(() => ensure(subject.data).toEqual(expectedSubset));
             recordBody(recorded);
           } catch (error) {
-            const detail = bodyComparison(error, expectedSubset);
+            const detail = bodyComparison(error, expectedSubset, "contains");
             recordBody({ ...recorded, failure: detail });
             await reportFailure(`${bodyName} must contain expected values`, detail);
           }
@@ -1615,16 +1718,19 @@ function buildHttpStepsPack(
         ...(withSite ? { location: withSite } : {}),
       });
       const options = rawOptions as HttpStepsWithOptions;
+      if (options.http !== undefined && typeof options.http !== "string") {
+        refuseBadClientChoice(options.http, anchorNode, `${name}.with(...)`, withSite);
+      }
       const nextName =
         typeof options.name === "string" && options.name.trim() !== ""
           ? options.name.trim()
-          : options.http
+          : typeof options.http === "string" && options.http !== ""
             ? `${name}:${options.http}`
             : options.clients && options.clients.length > 0
               ? `${name}:${options.clients.join("+")}`
               : `${name}:derived`;
       return buildHttpStepsPack(anchorNode, nextName, config, callSite, source, {
-        ...(options.http ? { name: options.http } : {}),
+        ...(options.http ? { http: options.http } : {}),
         ...(options.space ? { space: options.space } : {}),
         ...(options.clients ? { clients: options.clients } : {}),
         ...(options.specs ? { specs: options.specs } : {}),
@@ -1707,8 +1813,7 @@ export function defineHttpSteps<
   PT extends readonly ParameterType[] = readonly [],
   Sp extends HttpSpecRef | undefined = undefined,
   Sps extends readonly HttpSpecRef[] | undefined = undefined,
-  ClientKey extends string = never,
-  C extends readonly ClientKey[] | undefined = undefined,
+  const C extends readonly string[] | undefined = undefined,
 >(
   name: N,
   config: DefineHttpStepsConfig<R, UnanchoredWorldNeed<C, Sp, Sps> & Record<string, unknown>, PT, Sp, Sps, C>
@@ -1719,11 +1824,12 @@ export function defineHttpSteps<
   R extends ResponseMap,
   Sp extends HttpSpecRef | undefined = undefined,
   Sps extends readonly HttpSpecRef[] | undefined = undefined,
+  const C extends readonly string[] | undefined = undefined,
 >(
   anchor: A,
   name: N,
-  config: DefineHttpStepsConfig<R, StepWorld<A["~spec"]>, readonly ParameterType[], Sp, Sps, undefined>
-): HttpStepsPack<N, StepWorld<A["~spec"]>, ParamMap<A["~spec"]>, R>;
+  config: DefineAnchoredHttpStepsConfig<R, StepWorld<A["~spec"]>, readonly ParameterType[], Sp, Sps, C>
+): HttpStepsPack<N, AnchoredWorldNeed<StepWorld<A["~spec"]>, C>, ParamMap<A["~spec"]>, R, StepWorld<A["~spec"]>>;
 export function defineHttpSteps(...args: unknown[]): AnyHttpStepsPack {
   const site = captureMappingSite();
   const callSite = site?.location;
