@@ -250,7 +250,7 @@ describe("a worker whose channel closed while it ran", () => {
     ]);
     const pooled = await within(BOUND_MS, runPooledLoad(poolOf(start)));
     expect(children[1]?.sent.map((message) => message.type)).toContain("stop");
-    expect(pooled.endedWorkers).toEqual([1]);
+    expect(pooled.endedWorkers).toEqual([{ worker: 1, during: "load" }]);
   });
 });
 
