@@ -537,7 +537,7 @@ Autometa's own records are attachments with these media types. Each record is JS
 | `application/vnd.autometa.run+json` | The environment (profile) the run used | Yes, by the standalone runtime ([the run record](#the-run-record)) |
 | `application/vnd.autometa.scenario-outcome+json` | Why a scenario was skipped or pending, that it ended `inconclusive`, `judge-error` or `budget-exceeded`, that it passed on a retry (flaky), or which repetition of a repeated scenario a test case is; and, when an entry of [`autometa.quarantine.json`](./quarantine.md) matched the scenario, a `quarantine` object | Yes |
 | `application/vnd.autometa.feature-failure+json` | Why a feature failed before its scenarios ran: the feature, the diagnostic code and the node | Yes |
-| `application/vnd.autometa.activity+json` | What a step did: an HTTP call, a database query, a marked block | Reserved |
+| `application/vnd.autometa.activity+json` | What a step did: an HTTP call, a database query, a marked block, a browser | Kind `browser` only, by the participants of `@autometa/playwright/ui` ([browser activities](#browser-activities)); the other kinds are reserved |
 | `application/vnd.autometa.assertion+json` | What one assertion checked and whether it held | Yes, by `ensure`, on the step or hook (see [what is recorded](../api/assertions.md#what-is-recorded)) |
 | `application/vnd.autometa.http-exchange+json` | One HTTP exchange: method, status, timing, attempts, the names of what was sent. Owned by `@autometa/http` | Yes, from a client with `ledgerPlugin()` (see [the exchange ledger](../api/http-client.md#the-exchange-ledger)) |
 
@@ -556,7 +556,7 @@ pnpm exec autometa run --standalone -e component --format messages:reports/compo
 jq -r 'select(.attachment.mediaType == "application/vnd.autometa.run+json") | .attachment.body | fromjson | .environment' reports/component.ndjson   # component
 ```
 
-"Reserved" means the record shape is fixed and documented here so that adding the producer later does not change the stream's format. Nothing writes the reserved ones yet; code that wants to can use the helpers:
+"Reserved" means the record shape is fixed and documented here so that adding the producer later does not change the stream's format. Nothing writes the reserved ones yet (of the activity record, only kind `browser` is written); code that wants to can use the helpers:
 
 ```ts title="src/steps/orders.steps.ts"
 import { attach } from "@autometa/autometa/executor";
@@ -616,6 +616,20 @@ A reader reads the scenario's verdict from the counts with the rule that every r
 ```
 
 **Activity** (`version` 1): `id`, `kind` (`http`, `db`, `queue`, `browser`, `custom`), `name`, `startedAt` (milliseconds since the epoch), `durationMs`, `status` (`passed` or `failed`), and optionally `parentId`, `attempts`, `summary` (a small object) and `error` (`type` and `message`).
+
+#### Browser activities
+
+The participants of `@autometa/playwright/ui` ([Write scenarios with several users](../../how-to/ui/write-scenarios-with-several-users.md)) write activity records of kind `browser`, on the step that is running, with every declared secret masked. What each one is goes in `summary`, which the v1 schema leaves open, so the records need no new version; `summary.verb` says which one it is:
+
+| `summary.verb` | Written when | `name` | `summary` |
+| --- | --- | --- | --- |
+| `join` | A participant's browser context opens (the first step that names them), or the default participant is first used | `Johnny › join as customer` | `participant`, `role`, `context` (`own`, or `playwright` for the default participant, which is Playwright's own page), and where known `browser` (`chromium`, `firefox`, `webkit`), `device` (a Playwright device name) and `signIn` (`action` or `file`) |
+| `sign in` | A role's saved sign-in action runs: once per worker per role | `customer › sign in` | `role`, `behaviour` (the action's name, never its arguments), and `device` where the role has one. A failed one has `status: "failed"` and `error` |
+
+```json
+{ "version": 1, "id": "browser-5b0f…", "kind": "browser", "name": "Sara › join as barista", "startedAt": 1767225600123, "durationMs": 212,
+  "status": "passed", "summary": { "participant": "Sara", "role": "barista", "verb": "join", "browser": "chromium", "device": "iPad (gen 7) landscape", "context": "own" } }
+```
 
 **Assertion** (`version` 1): `matcher`, `mode` (`hard`, `soft` or `polled`), `passed`, and optionally `label`, `source` (`file:line`), `expected` (a short text a passing row can read as a sentence), `activityId` (the activity the asserted value came from), `attempts`, `folded` (`{ checked, failed }` when a repeat was folded into one record, with `total` and `failures`), `compared` (`{ actual, truncated }` for a value, `{ columns, rows, cells, truncated }` for a table, `rows` being its row count and `cells` the compared rows as text, cut to the columns), `lastFailure` (of a poll that passed after failing; it holds no value an attempt received), `withheld` (the record holds no values), `masked` (a mask rule or a declared secret masked something in a value it holds), `omitted` (`{ passed, failed }` on the one row that stands for the rows past the limit) and, on a failure only, `failure` (`message`, `expected`, `actual`, and `lossy` when a limit on members, depth or size left part of `expected` or `actual` out). A passing record carries the actual value only inside `compared`.
 

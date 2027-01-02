@@ -1,21 +1,22 @@
 ---
 title: "Playwright UI: locators, components and pages"
 sidebar_label: "Playwright UI"
-description: "Every function and type of @autometa/playwright/ui: locators, elements, components, pages, lists, on and state."
+description: "Every function and type of @autometa/playwright/ui: locators, elements, components, pages, lists, on, state, roles and participants."
 slug: /reference/api/playwright-ui
 ---
 
 # Playwright UI
 
-`@autometa/playwright/ui` declares where things are on a page as typed values, and resolves them in a Playwright page. The package is new. [Describe pages with components](../../how-to/ui/describe-pages-with-components.md) shows it in use.
+`@autometa/playwright/ui` declares where things are on a page as typed values, and resolves them in a Playwright page, and gives a scenario participants: named users with a role and a browser context each. The package is new. [Describe pages with components](../../how-to/ui/describe-pages-with-components.md) and [Write scenarios with several users](../../how-to/ui/write-scenarios-with-several-users.md) show it in use.
 
 ## Import
 
 ```ts
 import { button, by, checkbox, component, element, input, link, list, on, page, select, state, text } from "@autometa/playwright/ui";
+import { act, defineRoles, participants } from "@autometa/playwright/ui";
 ```
 
-The package takes `@playwright/test` (`^1.51.0`) as a peer dependency. The root `@autometa/playwright` exports nothing.
+The package takes `@playwright/test` (`^1.51.0`) and `@autometa/suite-tree` (`^1.1.0`, which `@autometa/autometa` brings) as peer dependencies. The root `@autometa/playwright` exports nothing.
 
 ## Locators
 
@@ -123,6 +124,87 @@ A declaration can be bound inside a frame: `on(page.frameLocator("iframe").locat
 | `BoundList` | visible, hidden, empty, count |
 | anything else | visible, hidden |
 
+## Roles and participants
+
+### defineRoles
+
+```ts
+defineRoles<const R extends string>(...names: [R, ...R[]]): Roles<R>;
+
+interface Roles<R extends string> {
+  readonly names: readonly R[];
+  readonly participant: ParameterType<"participant", Participant<R>>; // {participant}
+  readonly role: ParameterType<"role", R>;                            // {role}
+}
+```
+
+| Parameter type | Matches | A step receives |
+| --- | --- | --- |
+| `{participant}` | `I`, or a capitalised word (`Johnny`) | That scenario's `Participant<R>`, their browser open. Its transformer keeps the text; its `resolve` looks the name up in the world's `participants` when the step runs |
+| `{role}` | One of the role names, the longest first | The name, typed as `R` |
+
+List both on the node: `parameterTypes: [roles.participant, roles.role]`.
+
+### participants
+
+```ts
+participants<const R extends string, const Pn extends string = never>(
+  roles: Roles<R>,
+  options: ParticipantsOptions<R, Pn> | ((world) => ParticipantsOptions<R, Pn>)
+): FixtureDef<Participants<R>, "scenario", Spec, "top">;
+```
+
+A package fixture, one per scenario, at the top of the world. Declare it under the name `participants`, which `{participant}` reads, on a node that declares `playwright: ["context"]` or `["page"]`. Each participant's context is made with `context.browser().newContext(...)`, and every context the fixture opened is closed when the scenario ends.
+
+| `ParticipantsOptions` | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `roles` | `{ [role]: RoleOptions }` | required | Every role, and only those: a role left out is a type error |
+| `personas` | `{ [name]: role }` | none | Names known without a binding step |
+| `default` | `{ name, role }` | `{ name: "default" }`, the first role | Who `participants.default` is: Playwright's own page and context |
+| `patience` | `Duration` | none | How long participants wait when neither the expectation nor the role says. Kept for the locator matchers |
+
+| `RoleOptions` | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `signIn` | `Action \| string` | signed out | An action run once per worker for the role, whose context's state every participant of the role then starts with; or the path of a `storageState` file |
+| `baseURL` | `string` | the project's | What page paths resolve against |
+| `device` | `DeviceName` | none | One of Playwright's `devices`, by name |
+| `patience` | `Duration` | the fixture's | How long this role's users wait |
+| `context` | `BrowserContextOptions` without `baseURL` and `storageState` | none | Any other option of `browser.newContext`, applied after the device |
+
+`DeviceName` is the names of Playwright's `devices`, typed from its literal keys: `devices` has an index signature, so a custom device goes in `context`.
+
+### Participants
+
+| Member | Meaning |
+| --- | --- |
+| `bind(name, role, { device? })` | Binds a name to a role for this scenario. A name bound again before they act takes the later role; after their browser opened, it is refused |
+| `get(name)` | `Promise<Participant<R>>`: the participant, their context opened on first use. A name that is not bound, a persona or the default's fails with `AM3705` |
+| `default` | The default participant: Playwright's own `page` and `context` |
+| `names` | The configured personas, then the bound names, in binding order |
+
+### Participant
+
+| Member | Meaning |
+| --- | --- |
+| `name`, `role` | As bound |
+| `page` | Their current page: the last page their context opened that is still open |
+| `context` | Their Playwright `BrowserContext` |
+| `on(declaration)` | A declaration bound in their browser. A page binds in the last of their open pages whose address ends with its path (`:name` segments match any segment), else in their current page |
+
+### act
+
+```ts
+act(name: string, run: (participant: Participant) => unknown): Action;
+```
+
+An action: a name for the report, and what the participant does. A role's `signIn` takes one. The sign-in runs as a `test.step` titled `<role> › <name>` inside the Gherkin step that first needed the role, in a fresh context.
+
+### What the fixture records
+
+- A `browser` activity record when a participant joins and when a role signs in ([browser activities](../technical/messages.md#browser-activities)), with secrets masked.
+- Where the project's `use.video` records (`on`, a `retain-` mode, or `on-first-retry` on a retry), each participant's context records video, attached to the test as `video: <name>` when the scenario ends.
+- With a Playwright test running, each role's saved state is also written under the project's output folder, as `sign-in/<role>.worker-<n>.json`.
+
 ## Errors
 
 | Code | When |
@@ -130,6 +212,10 @@ A declaration can be bound inside a frame: `on(page.frameLocator("iframe").locat
 | [AM3701](../technical/error-codes.md#am3701) | A child has a name a declaration keeps for itself |
 | [AM3702](../technical/error-codes.md#am3702) | A child, a list's item or what `on` was given is not a declaration that fits |
 | [AM3703](../technical/error-codes.md#am3703) | A page was bound inside a `Locator` |
+| [AM3704](../technical/error-codes.md#am3704) | Roles or participants were declared wrongly, or a step bound a name wrongly |
+| [AM3705](../technical/error-codes.md#am3705) | A step named a participant nobody bound |
+| [AM3706](../technical/error-codes.md#am3706) | A role's sign-in failed, or its `storageState` file does not exist |
+| [AM3707](../technical/error-codes.md#am3707) | `{participant}` found no `participants` fixture, or Playwright's context has no browser |
 
 ## Example
 
@@ -153,7 +239,10 @@ export async function order(browser: Page, drink: string): Promise<string> {
 
 ## Limits
 
-- There are no participants, behaviours or `will` chain, and no matchers of its own: assert on `.locator` with Playwright's `expect`.
+- There are no behaviours besides `act` with a name and a function, no `will` chain and no memory, and no matchers of its own: assert on `.locator` with Playwright's `expect`.
+- Participants run on Playwright only: their contexts are made from the browser of Playwright's `context`.
+- A participant's API calls (Playwright's `request` as a transport) are not there yet; use `participant.context.request`.
+- The participants' own traces are Playwright's: every context is in the test's one trace, which is not masked.
 - `state` values are typed values; nothing in the package reads them.
 - Path parameters are typed, and nothing fills them in: build the address for `page.goto` yourself.
 - `on` takes a `Page` or a `Locator`, not a `FrameLocator`.
@@ -161,4 +250,5 @@ export async function order(browser: Page, drink: string): Promise<string> {
 ## See also
 
 - [Describe pages with components](../../how-to/ui/describe-pages-with-components.md)
+- [Write scenarios with several users](../../how-to/ui/write-scenarios-with-several-users.md)
 - [Use the browser and request fixtures](../../how-to/running/playwright-browser.md)
