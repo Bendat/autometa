@@ -26,6 +26,8 @@ export interface AssertionEntry {
     readonly cells?: readonly (readonly string[])[];
   };
   readonly attempts?: number;
+  /** The library that made the check, when a matcher handed it to one. */
+  readonly delegate?: "playwright";
   readonly lastFailure?: string;
   readonly folded?: {
     readonly checked: number;

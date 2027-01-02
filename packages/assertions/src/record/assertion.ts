@@ -53,6 +53,10 @@ export interface MatcherCall {
   readonly label: string | undefined;
   readonly mode: AssertionEntry["mode"];
   readonly args: readonly unknown[];
+  /** How many tries a polled check took, when the matcher says. */
+  readonly attempts?: number;
+  /** The library that made the check, when the matcher handed it to one. */
+  readonly delegate?: "playwright";
   /** A matcher of the project's own decides what may be shown of its subject, so its subject is never written. */
   readonly custom: boolean;
   /** What the matcher was given. A function, for a value that is not known until the matcher has run. */
@@ -87,6 +91,8 @@ const headOf = (call: MatcherCall, source: string | undefined) => ({
   matcher: [call.via, call.negated ? "not" : undefined, call.name].filter(Boolean).join("."),
   ...(call.label !== undefined ? { label: redactText(call.label) } : {}),
   mode: call.mode,
+  ...(call.attempts !== undefined ? { attempts: call.attempts } : {}),
+  ...(call.delegate !== undefined ? { delegate: call.delegate } : {}),
   ...(source !== undefined ? { source: redactText(source) } : {}),
   ...(recordMode().withheld ? { withheld: true as const } : {}),
 });

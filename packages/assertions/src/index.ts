@@ -6,6 +6,7 @@ export {
   isReservedMatcherName,
   reservedMatcherNames,
   type CustomMatcher,
+  type AssertionNotes,
   type CustomMatcherContext,
   type EnsureExtension,
   type Ensure,

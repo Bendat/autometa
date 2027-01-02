@@ -8,8 +8,8 @@ import {
   is as baseIs,
 } from "@autometa/assertions";
 
+import { MATCHER_RUN, type FacetRuntime } from "./define";
 import { facetMemberAbsent, invalid } from "./errors";
-import type { FacetRuntime } from "./define";
 
 /**
  * The world's `ensure` and `is`. There is one assertion engine, `@autometa/assertions`: what is built here is that
@@ -179,6 +179,11 @@ export const buildAssertions = (
   const adapted: Record<string, CustomMatcher> = {};
   for (const name of names) {
     const matcher = matchers[name] as MatcherImpl;
+    const own = (matcher as { readonly [MATCHER_RUN]?: CustomMatcher })[MATCHER_RUN];
+    if (own) {
+      adapted[name] = own;
+      continue;
+    }
     adapted[name] = (subject, context, ...args) => {
       const judge = (outcome: unknown): void => {
         if (verdictOf(outcome) === context.isNot) {

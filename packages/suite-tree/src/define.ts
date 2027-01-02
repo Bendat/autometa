@@ -1,3 +1,4 @@
+import { EnsureError, type CustomMatcherContext } from "@autometa/assertions";
 import { parameterFlagProblem, warnIgnoredFlags } from "@autometa/cucumber-expressions";
 
 import { invalid } from "./errors";
@@ -189,6 +190,36 @@ export function defineMatcher(definition: { subject?: string; check: MatcherRunt
     throw invalid("defineMatcher's subject is the noun for what the matcher checks, a non-empty string such as \"the repair job\".");
   }
   return Object.freeze({ kind: "matcher" as const, check, ...(subject !== undefined ? { subject } : {}) }) as unknown as AnyMatcherDef;
+}
+
+/**
+ * Where a matcher that needs its call's context keeps what runs it. The world runs that in place of `check`.
+ * `Symbol.for`, so that a matcher made by one copy of this package runs in another (ESM and CommonJS).
+ */
+export const MATCHER_RUN = Symbol.for("@autometa/suite-tree/matcher-run");
+
+/**
+ * An asynchronous matcher that is told what `check` is not: whether the chain is negated, its label and how to annotate
+ * its record. For a package that hands the check to a library with its own negation and waiting, such as Playwright's
+ * `expect`. `run` is the assertions package's own kind of matcher: it fails by throwing an `EnsureError` and honours
+ * `isNot` itself. `check` still works for another matcher's `check` to call.
+ *
+ * @internal
+ */
+export function defineContextMatcher<S, const A extends readonly unknown[] = []>(
+  run: (actual: S, context: CustomMatcherContext, ...args: A) => PromiseLike<void>
+): MatcherDef<S, A, never, true> {
+  const check = (actual: S, ...args: A): PromiseLike<MatcherVerdict> =>
+    Promise.resolve(run(actual, { isNot: false }, ...args)).then(
+      () => ({ pass: true }),
+      (error: unknown) => {
+        if (error instanceof EnsureError) {
+          return { pass: false, message: error.message };
+        }
+        throw error;
+      }
+    );
+  return Object.freeze({ kind: "matcher" as const, check, [MATCHER_RUN]: run }) as unknown as MatcherDef<S, A, never, true>;
 }
 
 /** The run-time half of a facet: what `defineFacet` keeps of the factory. */
