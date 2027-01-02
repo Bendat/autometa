@@ -20,11 +20,30 @@ export interface TimelineExchange extends Span {
   readonly path: string | undefined;
   /** The response's status, or undefined when none arrived. */
   readonly status: number | undefined;
-  /** An error status, or no response, in a step that passed: worth a look. A failed step already says so. */
+  /** An error status, or no response: what a folded run marks, so that it can be found among the others. */
+  readonly wrong: boolean;
+  /** One of those in a step that passed: worth a look. A failed step already says so, by its mark. */
   readonly flagged: boolean;
   /** What the bar says when it is read. */
   readonly reading: string;
 }
+
+/** Calls in a row to one method and path, shown as one line until it is unfolded. The span is first start to last end. */
+export interface TimelineRun extends Span {
+  readonly id: string;
+  readonly method: string;
+  readonly path: string;
+  readonly calls: readonly TimelineExchange[];
+  readonly slowestMs: number;
+  /** How many of the calls are `wrong`. */
+  readonly wrong: number;
+  readonly reading: string;
+}
+
+export const isRun = (request: TimelineExchange | TimelineRun): request is TimelineRun => "calls" in request;
+
+/** Fewer calls in a row than this stay a line each. */
+const FOLD_FROM = 3;
 
 export interface TimelineLane {
   readonly id: string;
@@ -33,7 +52,8 @@ export interface TimelineLane {
   readonly text: string;
   /** Absent for a step or hook that did not run: it has a lane and no bar. */
   readonly bar: (Span & { readonly reading: string }) | undefined;
-  readonly exchanges: readonly TimelineExchange[];
+  /** The lane's HTTP requests, in the order they were recorded, repeated ones folded. */
+  readonly requests: readonly (TimelineExchange | TimelineRun)[];
 }
 
 export interface TimelineView {
@@ -94,12 +114,50 @@ function exchangesOf(
         method,
         path,
         status: record.status,
+        wrong: record.status === undefined || record.status >= 400,
         flagged: item.status === "passed" && (record.status === undefined || record.status >= 400),
         startMs,
         durationMs: record.durationMs,
         reading: `${method}${path ? ` ${path}` : ""}, ${outcome}: ${fmtMs(record.durationMs)}, ${from(startMs)}${retried}${error}, in ${said}`,
       },
     ];
+  });
+}
+
+function runOf(calls: readonly TimelineExchange[], path: string, said: string): TimelineRun {
+  const [first] = calls as [TimelineExchange];
+  const startMs = calls.reduce((least, call) => Math.min(least, call.startMs), first.startMs);
+  const durationMs = calls.reduce((most, call) => Math.max(most, call.startMs + call.durationMs), startMs) - startMs;
+  const slowestMs = calls.reduce((most, call) => Math.max(most, call.durationMs), 0);
+  const wrong = calls.filter((call) => call.wrong).length;
+  return {
+    id: `run-${first.id}`,
+    method: first.method,
+    path,
+    calls,
+    startMs,
+    durationMs,
+    slowestMs,
+    wrong,
+    reading: `${calls.length} ${first.method} ${path} requests over ${fmtMs(durationMs)}, ${from(startMs)}, slowest ${fmtMs(
+      slowestMs
+    )}, ${wrong} flagged, in ${said}`,
+  };
+}
+
+/** Folds each run of calls with one method and path. Only neighbours: paths that take turns stay apart, in their order. */
+function folded(calls: readonly TimelineExchange[], said: string): (TimelineExchange | TimelineRun)[] {
+  const runs: TimelineExchange[][] = [];
+  for (const call of calls) {
+    const run = runs[runs.length - 1];
+    const last = run?.[0];
+    // A call whose path the stream does not say cannot be told to be the same as another.
+    if (run && last && call.path !== undefined && last.path === call.path && last.method === call.method) run.push(call);
+    else runs.push([call]);
+  }
+  return runs.flatMap((run): (TimelineExchange | TimelineRun)[] => {
+    const path = run[0]?.path;
+    return run.length >= FOLD_FROM && path !== undefined ? [runOf(run, path, said)] : run;
   });
 }
 
@@ -111,17 +169,20 @@ function ticksOf(total: number): number[] {
 }
 
 /**
- * The scenario's timeline, or undefined when there is nothing to compare: fewer than two timed items (steps and hooks
- * that ran, and HTTP exchanges).
+ * The scenario's timeline, or undefined when it would say nothing the steps view does not: fewer than two steps or hooks
+ * ran, and no step or hook made two requests.
  */
 export function timelineOf(scenario: Scenario, attachments: Record<string, Attachment>): TimelineView | undefined {
   const items = inOrder(scenario);
   const origin = items.filter(ran).reduce((first, item) => Math.min(first, item.startedAt), scenario.startedAt);
+  let comparable = false;
   const lanes = items.map((item): TimelineLane => {
     const keyword = isStep(item) ? item.keyword.trim() : keywordOf(item);
     const text = redactLabel(isStep(item) ? item.text : item.name);
     const said = isStep(item) ? `${keyword} ${text}` : `${keyword === undefined ? "" : `${keyword} `}hook ${text}`;
     const startMs = ran(item) ? item.startedAt - origin : 0;
+    const calls = exchangesOf(item, attachments, origin, said);
+    comparable ||= calls.length >= 2;
     return {
       id: item.id,
       status: item.status,
@@ -136,11 +197,11 @@ export function timelineOf(scenario: Scenario, attachments: Record<string, Attac
             ].toLowerCase()}`,
           }
         : undefined,
-      exchanges: exchangesOf(item, attachments, origin, said),
+      requests: folded(calls, said),
     };
   });
-  const spans: Span[] = lanes.flatMap((lane) => [...(lane.bar ? [lane.bar] : []), ...lane.exchanges]);
-  if (spans.length < 2) return undefined;
+  if (!comparable && lanes.filter((lane) => lane.bar).length < 2) return undefined;
+  const spans: Span[] = lanes.flatMap((lane) => [...(lane.bar ? [lane.bar] : []), ...lane.requests]);
   const totalMs = spans.reduce(
     (most, span) => Math.max(most, span.startMs + span.durationMs),
     Math.max(scenario.durationMs, 1)

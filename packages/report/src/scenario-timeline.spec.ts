@@ -75,6 +75,56 @@ function retimed(): Envelope[] {
   });
 }
 
+interface Call {
+  end: number;
+  durationMs: number;
+  method: string;
+  template: string;
+  status: number;
+}
+
+const call = (end: number, durationMs: number, more: Partial<Call> = {}): Call => ({
+  end,
+  durationMs,
+  method: "GET",
+  template: "/orders/{id}",
+  status: 200,
+  ...more,
+});
+
+/** The retimed scenario, its When step having made these calls in place of its own two. */
+function withCalls(calls: readonly Call[]): Envelope[] {
+  const envelopes = retimed();
+  const { id, steps } = attemptOf(envelopes, NAME);
+  const own = (envelope: Envelope): boolean =>
+    envelope.attachment?.testCaseStartedId === id && envelope.attachment.testStepId === steps[3];
+  const record = must(envelopes.find((e) => own(e) && e.attachment?.mediaType.includes("http-exchange"))?.attachment);
+  const made = calls.map(({ end, durationMs, method, template, status }): Envelope => {
+    const body = JSON.stringify({ ...JSON.parse(record.body), method, template, status, durationMs });
+    return { attachment: { ...record, body, timestamp: stamp(T0 + end) } };
+  });
+  const kept = envelopes.filter((envelope) => !own(envelope));
+  const at = kept.findIndex((e) => e.testStepFinished?.testCaseStartedId === id && e.testStepFinished.testStepId === steps[3]);
+  return [...kept.slice(0, at), ...made, ...kept.slice(at)];
+}
+
+/** The scenario cut down to one of its test steps. */
+function oneStep(envelopes: readonly Envelope[], index: number): Envelope[] {
+  const { id, steps } = attemptOf(envelopes, NAME);
+  const only = steps[index];
+  return envelopes
+    .filter((envelope) => {
+      const of = envelope.testStepStarted ?? envelope.testStepFinished ?? envelope.attachment;
+      return of?.testCaseStartedId !== id || of.testStepId === only;
+    })
+    .map((envelope): Envelope => {
+      const testCase = envelope.testCase;
+      return testCase?.testSteps.some((step) => step.id === only)
+        ? { testCase: { ...testCase, testSteps: testCase.testSteps.filter((step) => step.id === only) } }
+        : envelope;
+    });
+}
+
 const scheduled = async (envelopes: readonly Envelope[], key = SCENARIO.key) => {
   const scheduler = manualScheduler();
   const document = await openReport(dir, RUN, `#/s/${key}`, envelopes, {}, scheduler);
@@ -237,22 +287,106 @@ describe("a scenario's Timeline", () => {
     expect(lane.querySelector(".tl-bar") === null).toBe(true);
   });
 
-  it("is not offered for a scenario with one timed item", async () => {
-    const envelopes = fixtureEnvelopes(`${RUN}.ndjson`);
-    const { id, steps } = attemptOf(envelopes, NAME);
-    const only = steps[4];
-    const one = envelopes.filter((envelope) => {
-      const of = envelope.testStepStarted ?? envelope.testStepFinished ?? envelope.attachment;
-      return of?.testCaseStartedId !== id || of.testStepId === only;
-    });
-    const trimmed = one.map((envelope): Envelope => {
-      const testCase = envelope.testCase;
-      return testCase?.testSteps.some((step) => step.id === only)
-        ? { testCase: { ...testCase, testSteps: testCase.testSteps.filter((step) => step.id === only) } }
-        : envelope;
-    });
-    const { document } = await scheduled(trimmed);
+  it("is not offered for a scenario with one step and no requests", async () => {
+    const { document } = await scheduled(oneStep(fixtureEnvelopes(`${RUN}.ndjson`), 4));
     expect(tabNames(document)).toContain("Details");
     expect(tabNames(document)).not.toContain("Timeline");
+  });
+
+  it("is not offered for one step with one request: the steps view already says it", async () => {
+    const { document } = await scheduled(oneStep(withCalls([call(30, 15)]), 3));
+    expect(tabNames(document)).toContain("Details");
+    expect(tabNames(document)).not.toContain("Timeline");
+  });
+
+  it("is offered for one step with three requests", async () => {
+    const { document } = await scheduled(oneStep(withCalls([call(20, 2), call(30, 2), call(40, 2)]), 3));
+    expect(tabNames(document)).toContain("Timeline");
+  });
+});
+
+/** Forty polls, a millisecond apart from 10 ms into the scenario; the 21st is the slowest, at 3 ms. */
+const polls = (status: (at: number) => number = () => 200): Call[] =>
+  Array.from({ length: 40 }, (_, at) => call(11 + at, at === 20 ? 3 : 1, { status: status(at) }));
+
+const WHEN = "When I ask the cafe for a latte and the loyalty service for the card of Maya";
+
+describe("repeated requests in a step's lane", () => {
+  const lane = (view: Element): HTMLElement => must(all(view, ".tl-lane")[3]);
+  const requestRows = (view: Element): HTMLElement[] => all(lane(view), ".tl-http");
+  const toggle = (view: Element): HTMLElement => must(all(lane(view), ".tl-fold")[0]);
+
+  it("fold to one row that says how many, and the slowest", async () => {
+    const { view } = await timeline(withCalls(polls()));
+    expect(requestRows(view)).toHaveLength(1);
+    const row = must(requestRows(view)[0]);
+    expect(squash(row.textContent)).toContain("GET/orders/{id}× 40");
+    expect(squash(row.textContent)).toContain("slowest 3 ms");
+    expect(squash(must(row.querySelector(".dur")).textContent)).toBe("40 ms");
+    expect(all(row, ".tl-tick")).toHaveLength(40);
+    expect(place(must(row.querySelector(".tl-bar")))).toBe("left:10%;width:40%;");
+    expect(place(must(all(row, ".tl-tick")[10]))).toBe("left:25%;");
+    expect(toggle(view).getAttribute("aria-expanded")).toBe("false");
+    expect(squash(toggle(view).textContent)).toBe("Show calls");
+  });
+
+  it("read as one bar: the count, the span, the slowest and how many are flagged", async () => {
+    const { view } = await timeline(withCalls(polls((at) => (at < 2 ? 404 : 200))));
+    expect(must(requestRows(view)[0]?.querySelector(".tl-bar")).getAttribute("aria-label")).toBe(
+      `40 GET /orders/{id} requests over 40 ms, starting after 10 ms, slowest 3 ms, 2 flagged, in ${WHEN}`
+    );
+  });
+
+  it("mark a flagged call on the folded strip", async () => {
+    const { view } = await timeline(withCalls(polls((at) => (at === 7 ? 503 : 200))));
+    const row = must(requestRows(view)[0]);
+    const ticks = all(row, ".tl-tick");
+    expect(ticks.map((tick) => tick.classList.contains("flagged")).indexOf(true)).toBe(7);
+    expect(all(row, ".tl-tick.flagged")).toHaveLength(1);
+    expect(squash(row.textContent)).toContain("1 flagged");
+  });
+
+  it("name the flagged mark in the key only when a folded run has one", async () => {
+    const key = (view: Element): string => squash(must(view.querySelector(".tl-key")).textContent);
+    const flagged = await timeline(withCalls(polls((at) => (at === 7 ? 503 : 200))));
+    expect(key(flagged.view)).toBe("Hook or stepHTTP requestError status or no response");
+    const clean = await timeline(withCalls(polls()));
+    expect(key(clean.view)).toBe("Hook or stepHTTP request");
+  });
+
+  it("unfold into their calls, and fold again", async () => {
+    const { view, tick } = await timeline(withCalls(polls()));
+    toggle(view).click();
+    await tick();
+    expect(all(lane(view), ".tl-call")).toHaveLength(40);
+    expect(toggle(view).getAttribute("aria-expanded")).toBe("true");
+    expect(squash(toggle(view).textContent)).toBe("Hide calls");
+    const bars = all(view, ".tl-bar");
+    expect(bars.filter((bar) => bar.getAttribute("tabIndex") === "0")).toHaveLength(1);
+    toggle(view).click();
+    await tick();
+    expect(all(lane(view), ".tl-call")).toHaveLength(0);
+    expect(all(view, ".tl-bar").filter((bar) => bar.getAttribute("tabIndex") === "0")).toHaveLength(1);
+  });
+
+  it("do not fold two paths that take turns", async () => {
+    const { view } = await timeline(
+      withCalls(Array.from({ length: 6 }, (_, at) => call(12 + at * 5, 1, { template: at % 2 ? "/stock" : "/orders/{id}" })))
+    );
+    expect(requestRows(view)).toHaveLength(6);
+    expect(all(lane(view), ".tl-fold")).toHaveLength(0);
+  });
+
+  it("do not fold a run of two, and do fold a run of three", async () => {
+    const two = await timeline(withCalls([call(20, 2), call(30, 2)]));
+    expect(requestRows(two.view)).toHaveLength(2);
+    expect(all(lane(two.view), ".tl-fold")).toHaveLength(0);
+    const three = await timeline(withCalls([call(20, 2), call(30, 2), call(40, 2)]));
+    expect(requestRows(three.view)).toHaveLength(1);
+  });
+
+  it("do not fold one method into another", async () => {
+    const { view } = await timeline(withCalls([call(20, 2), call(30, 2, { method: "DELETE" }), call(40, 2)]));
+    expect(requestRows(view)).toHaveLength(3);
   });
 });

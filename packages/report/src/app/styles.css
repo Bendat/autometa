@@ -4329,6 +4329,66 @@ button.row-body:hover {
   flex: none;
   overflow-wrap: normal;
 }
+.tl-run .tl-name {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.tl-count {
+  color: var(--fg);
+  font-weight: 600;
+}
+.tl-wrong {
+  color: var(--pending);
+  font-weight: 600;
+}
+.tl-fold {
+  border: 0;
+  background: none;
+  padding: 0;
+  font-size: 12px;
+  color: var(--accent-text);
+}
+.tl-fold:hover {
+  text-decoration: underline;
+}
+.tl-call .tl-name {
+  padding-left: 40px;
+}
+/* A folded run: its span, faint, and a tick where each call started. A flagged one is taller, wider, on top and
+   headed by a diamond, so that it is told by its shape as well as its colour. */
+.tl-strip {
+  background: color-mix(in srgb, var(--data) 18%, var(--surface));
+}
+.tl-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--data);
+}
+.tl-tick.flagged {
+  top: -4px;
+  bottom: -4px;
+  width: 3px;
+  background: var(--pending);
+  z-index: 1;
+}
+.tl-tick.flagged::before,
+.tl-key i.tl-k-flag {
+  background: var(--pending);
+  transform: rotate(45deg);
+}
+.tl-tick.flagged::before {
+  content: "";
+  position: absolute;
+  top: -3px;
+  left: -2px;
+  width: 7px;
+  height: 7px;
+}
+.tl-key i.tl-k-flag {
+  width: 8px;
+}
 .tl-http .code.flagged {
   color: var(--pending);
   font-weight: 600;
