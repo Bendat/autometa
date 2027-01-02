@@ -33,7 +33,7 @@ import type { AssertionRow } from "../assertions.js";
 import { AssertionCount, AssertionLine } from "./Assertions.js";
 import { FoldButton } from "./bits.js";
 import { Icon } from "./icons.js";
-import { ExchangeNotes } from "./Panels.js";
+import { ExchangeNotes, noteCount } from "./Panels.js";
 
 const MASKED = "•••• redacted";
 
@@ -452,6 +452,11 @@ function ExchangeRun({ method, path, lines }: { method: string; path: string; li
   const records = lines.flatMap((line) => line.call?.record ?? []);
   const slowestMs = records.reduce((most, record) => Math.max(most, record.durationMs), 0);
   const wrong = records.filter((record) => isWrong(record.status)).length;
+  const notes = noteCount(
+    lines.flatMap((line) =>
+      line.call ? [{ id: line.id, exchange: line.call.record as unknown as Readonly<Record<string, unknown>> }] : []
+    )
+  );
   return (
     <div class="att-run">
       <div class="att-fold-line">
@@ -461,6 +466,12 @@ function ExchangeRun({ method, path, lines }: { method: string; path: string; li
         <span class="tl-count">× {lines.length}</span>
         <span>slowest {fmtMs(slowestMs)}</span>
         {wrong > 0 && <span class="tl-wrong">{wrong} flagged</span>}
+        {notes > 0 && (
+          <span class="tl-wrong">
+            <span aria-hidden="true">· </span>
+            {plural(notes, "note")}
+          </span>
+        )}
         <FoldButton open={open} count={lines.length} method={method} path={path} onClick={() => setOpen(!open)} />
       </div>
       {open && <div class="att-calls">{lines.map((line) => line.node)}</div>}

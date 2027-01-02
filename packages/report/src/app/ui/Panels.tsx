@@ -329,9 +329,7 @@ function Note({
   exchange: Readonly<Record<string, unknown>>;
 }) {
   const content: PanelContent = note(id, exchange);
-  return content === null || content === undefined || content === false ? null : (
-    <p class="note xnote">{content as ComponentChildren}</p>
-  );
+  return isNote(content) ? <p class="note xnote">{content as ComponentChildren}</p> : null;
 }
 
 /** The scenario the reader is looking at, which is where a note under an exchange is drawn. */
@@ -343,6 +341,28 @@ function noteFailure(note: ExchangeNote): Failure {
     module: sourceOf(note),
     place: scenario ? `scenario “${scenario.name}”` : "an exchange",
   };
+}
+
+const isNote = (content: PanelContent): boolean => content !== null && content !== undefined && content !== false;
+
+/**
+ * How many notes these exchanges have between them, for a line that hides them. A note that throws counts: unfolding
+ * shows its card.
+ */
+export function noteCount(
+  exchanges: readonly { readonly id: string; readonly exchange: Readonly<Record<string, unknown>> }[]
+): number {
+  let count = 0;
+  for (const note of exchangeNotes.value) {
+    for (const { id, exchange } of exchanges) {
+      try {
+        if (isNote(note(id, exchange))) count += 1;
+      } catch {
+        count += 1;
+      }
+    }
+  }
+  return count;
 }
 
 /** What the panels that registered a note say about one exchange. */

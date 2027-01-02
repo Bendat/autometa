@@ -131,6 +131,51 @@ describe("repeated requests in a step on the Steps tab", () => {
   });
 });
 
+/** A panel module that registers these exchange notes, each written as the source of a function. */
+async function notes(name: string, ...registered: string[]): Promise<Partial<BuildReportOptions>> {
+  const file = join(dir, name);
+  const register = registered.map((note) => `api.registerExchangeNote(${note});`).join(" ");
+  await writeFile(file, `export default { apiVersion: 1, register(api) { ${register} } };`);
+  return { panels: [file] };
+}
+
+const NOTE_ERRORS = `(id, exchange) => exchange.status >= 400 ? "look at the order service" : null`;
+
+describe("exchange notes in a folded run", () => {
+  it("are counted on the folded line, and shown when it unfolds", async () => {
+    const panels = await notes("errors.mjs", NOTE_ERRORS);
+    const { step, tick } = await steps(withCalls(polls((at) => (at === 7 || at === 9 ? 503 : 200))), panels);
+    expect(listed(step)).toEqual(["GET/orders/{id}× 40slowest 3 ms2 flagged· 2 notesShow calls"]);
+    expect(all(step, ".xnote")).toHaveLength(0);
+    must(all(step, "button.tl-fold")[0]).click();
+    await tick();
+    expect(all(step, ".xnote")).toHaveLength(2);
+  });
+
+  it("count each note on each exchange, and say one in the singular", async () => {
+    const one = await steps(withCalls(polls((at) => (at === 7 ? 503 : 200))), await notes("one.mjs", NOTE_ERRORS));
+    expect(squash(must(folds(one.step)[0]).textContent)).toContain("· 1 note");
+    expect(squash(must(folds(one.step)[0]).textContent)).not.toContain("1 notes");
+    const two = await steps(
+      withCalls([call(20, 2), call(30, 2), call(40, 2)]),
+      await notes("two.mjs", `() => "first"`, `() => "second"`)
+    );
+    expect(squash(must(folds(two.step)[0]).textContent)).toContain("· 6 notes");
+  });
+
+  it("are not mentioned when there are none", async () => {
+    const panels = await notes("none.mjs", `() => null`, `() => false`, `() => undefined`);
+    const { step } = await steps(withCalls(polls()), panels);
+    expect(squash(must(folds(step)[0]).textContent)).not.toContain("note");
+  });
+
+  it("include one that fails to draw, so its card is not hidden silently", async () => {
+    const panels = await notes("broken.mjs", `(id, exchange) => { if (exchange.status === 503) throw new Error("note broke"); return null; }`);
+    const { step } = await steps(withCalls(polls((at) => (at === 7 ? 503 : 200))), panels);
+    expect(squash(must(folds(step)[0]).textContent)).toContain("· 1 note");
+  });
+});
+
 /**
  * A secret-shaped value with its first letter written as a JSON escape. The report masks each line of the stream as it
  * reads it, which cannot see such a value: only a view that masks what it has parsed can.
