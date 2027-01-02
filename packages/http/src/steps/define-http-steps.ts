@@ -1453,14 +1453,15 @@ function buildHttpStepsPack(
 
         const masking = maskingOfExchange(res, exchange);
         const site = check.def.message === undefined ? undefined : { envelope: config.envelope as Envelope, ...(at !== undefined ? { at } : {}) };
-        const bodySides = (expected: unknown) => () => ({
+        const bodySides = (expected: unknown, step: "matches" | "contains") => () => ({
           matcher: "toEqual" as const,
+          step,
           actual: subject.data,
           shown: shownSubject(res, site, masking),
           expected,
         });
-        const bodyComparison = (error: unknown, expected: unknown): string =>
-          formatEnsureFailureDetail(maskedComparison(error, bodySides(expected), masking));
+        const bodyComparison = (error: unknown, expected: unknown, step: "matches" | "contains"): string =>
+          formatEnsureFailureDetail(maskedComparison(error, bodySides(expected, step), masking));
         const mode = stepCtx?.assertionMode;
         if (check.parsedStatus !== undefined) {
           recordStatus(check.parsedStatus, res, phrase, stepCtx?.assertionMode);
@@ -1514,7 +1515,7 @@ function buildHttpStepsPack(
           const recorded = {
             label: bodyLabel,
             mode,
-            comparison: bodySides(expectedBody),
+            comparison: bodySides(expectedBody, "matches"),
             masking,
           };
           try {
@@ -1522,7 +1523,7 @@ function buildHttpStepsPack(
             unrecorded(() => ensure(subject.data).toEqual(expectedBody));
             recordBody(recorded);
           } catch (error) {
-            const detail = bodyComparison(error, expectedBody);
+            const detail = bodyComparison(error, expectedBody, "matches");
             recordBody({ ...recorded, failure: detail });
             await reportFailure(`${bodyName} must match expected payload`, detail);
           }
@@ -1533,7 +1534,7 @@ function buildHttpStepsPack(
           const recorded = {
             label: bodyLabel,
             mode,
-            comparison: bodySides(expectedSubset),
+            comparison: bodySides(expectedSubset, "contains"),
             masking,
             contains: true,
           };
@@ -1542,7 +1543,7 @@ function buildHttpStepsPack(
             unrecorded(() => ensure(subject.data).toEqual(expectedSubset));
             recordBody(recorded);
           } catch (error) {
-            const detail = bodyComparison(error, expectedSubset);
+            const detail = bodyComparison(error, expectedSubset, "contains");
             recordBody({ ...recorded, failure: detail });
             await reportFailure(`${bodyName} must contain expected values`, detail);
           }
