@@ -6,6 +6,7 @@ import { useState } from "preact/hooks";
 
 import { fmtMs } from "../format.js";
 import { isRun, type Span, type TimelineExchange, type TimelineRun, type TimelineView } from "../timeline.js";
+import { FoldButton } from "./bits.js";
 import { StatusMark } from "./icons.js";
 
 const percent = (value: number): string => `${Math.round(value * 1000) / 1000}%`;
@@ -98,15 +99,7 @@ export function Timeline({ view }: { view: TimelineView }) {
           <span class="tl-count">× {run.calls.length}</span>
           <span class="tl-slowest">slowest {fmtMs(run.slowestMs)}</span>
           {run.wrong > 0 && <span class="tl-wrong">{run.wrong} flagged</span>}
-          <button
-            type="button"
-            class="tl-fold"
-            aria-expanded={open}
-            aria-label={`${open ? "Hide" : "Show"} calls: ${run.calls.length} of ${run.method} ${run.path}`}
-            onClick={toggle}
-          >
-            {open ? "Hide" : "Show"} calls
-          </button>
+          <FoldButton open={open} count={run.calls.length} method={run.method} path={run.path} onClick={toggle} />
         </span>
         {track(
           "tl-strip",

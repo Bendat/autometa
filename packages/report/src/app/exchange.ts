@@ -1,4 +1,5 @@
 // What the stream says of an HTTP call, read the same way by every view that shows one.
+import { redactLabel } from "../model/redact.js";
 import type { Attachment } from "../model/types.js";
 import { HTTP_EXCHANGE_MEDIA_TYPE } from "./media-types.js";
 import { textOf, type RedirectHop } from "./text.js";
@@ -42,3 +43,57 @@ export const isTranscriptOf = (record: Attachment, next: Attachment | undefined)
   const method = (parse(record) as { method?: string } | undefined)?.method;
   return method !== undefined && next.fileName.startsWith(`${method} `);
 };
+
+/** What a call asked, as it is shown and compared: redacted, and with no path when the stream says none. */
+export interface Request {
+  readonly method: string;
+  readonly path: string | undefined;
+}
+
+/** A call an exchange attachment records, or undefined for any other attachment. `next` may be its transcript. */
+export function callOf(
+  attachment: Attachment,
+  next: Attachment | undefined
+): (Request & { readonly record: HttpRecord }) | undefined {
+  if (attachment.mediaType !== HTTP_EXCHANGE_MEDIA_TYPE) return undefined;
+  const record = parse(attachment) as Partial<HttpRecord> | undefined;
+  if (typeof record?.method !== "string" || typeof record.durationMs !== "number") return undefined;
+  const raw = record.template ?? pathOfTranscript(next && isTranscriptOf(attachment, next) ? next : undefined);
+  return {
+    record: record as HttpRecord,
+    method: redactLabel(record.method),
+    path: raw === undefined ? undefined : redactLabel(raw),
+  };
+}
+
+/** An error status, or no response: what a folded run counts, so that it can be found among the others. */
+export const isWrong = (status: number | undefined): boolean => status === undefined || status >= 400;
+
+/** Fewer calls in a row than this stay a line each. */
+const FOLD_FROM = 3;
+
+export type Folded<T> =
+  | { readonly one: T }
+  | { readonly method: string; readonly path: string; readonly many: readonly T[] };
+
+/**
+ * Folds each run of items that made the same call, by method and path. Only neighbours: paths that take turns stay
+ * apart, in their order, and an item that made no call parts those on either side of it.
+ */
+export function foldRepeats<T>(items: readonly T[], requestOf: (item: T) => Request | undefined): Folded<T>[] {
+  const runs: { request: Request | undefined; items: T[] }[] = [];
+  for (const item of items) {
+    const request = requestOf(item);
+    const run = runs[runs.length - 1];
+    const last = run?.request;
+    // A call whose path the stream does not say cannot be told to be the same as another.
+    if (run && request?.path !== undefined && last?.path === request.path && last.method === request.method) {
+      run.items.push(item);
+    } else runs.push({ request, items: [item] });
+  }
+  return runs.flatMap(({ request, items: many }): Folded<T>[] =>
+    many.length >= FOLD_FROM && request?.path !== undefined
+      ? [{ method: request.method, path: request.path, many }]
+      : many.map((one) => ({ one }))
+  );
+}
