@@ -7,8 +7,8 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/autometa/img/favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/autometa/img/favicon-16.png">
 <link rel="apple-touch-icon" href="/autometa/img/apple-touch-icon.png"><link rel="stylesheet" href="/autometa/assets/css/styles.c5de7443.css">
-<script src="/autometa/assets/js/runtime~main.3345d58c.js" defer="defer"></script>
-<script src="/autometa/assets/js/main.c961b1d3.js" defer="defer"></script>
+<script src="/autometa/assets/js/runtime~main.2ecd8931.js" defer="defer"></script>
+<script src="/autometa/assets/js/main.524197aa.js" defer="defer"></script>
 </head>
 <body>
 <svg style="display: none;"><defs>
@@ -20,6 +20,7 @@
 <h2 class="anchor anchorTargetStickyNavbar_iKv_" id="what-a-run-does">What a run does<a href="#what-a-run-does" class="hash-link" aria-label="Direct link to What a run does" title="Direct link to What a run does" translate="no">​</a></h2>
 <p>A quarantined scenario <strong>runs</strong>. Its steps, its hooks, its retries and its repetitions are the scenario&#x27;s own, so the run learns whether the fault is still there. What the entry changes is only whether the failure fails the run.</p>
 <table><thead><tr><th>The scenario</th><th>What the run reports</th><th>The run</th></tr></thead><tbody><tr><td>Fails (after its retries, and in any repetition)</td><td><strong>Held.</strong> The status is still what it was: the step is <code>FAILED</code> in the Messages stream, and the scenario is not rewritten to passed. The record says an entry held it.</td><td>Does not fail for it</td></tr><tr><td>Fails, then passes on a retry (flaky)</td><td>Held too: the entry covers a scenario that is not reliable, and a flaky pass is not a fix.</td><td>Passes</td></tr><tr><td>Passes first time in every repetition</td><td>The entry holds nothing: warning <a class="" href="/autometa/docs/reference/error-codes#am7005">AM7005</a>, &quot;remove the entry&quot;.</td><td>Passes. Under <code>--strict</code>, the scenario <strong>fails</strong> with AM7005 and the run exits <code>1</code>.</td></tr><tr><td>Is skipped, or ends with no verdict</td><td>The entry holds nothing for a skip. A scenario that ended with no verdict (<code>inconclusive</code>, <code>judge-error</code>, <code>budget-exceeded</code>) is a failure and is held like one.</td><td>As for the status</td></tr><tr><td>A <a class="" href="/autometa/docs/reference/technical/cli">dry run</a></td><td>No entry is applied: nothing runs, so nothing can fail.</td><td>Unchanged</td></tr></tbody></table>
+<p>A load (<a class="" href="/autometa/docs/reference/technical/cli#autometa-perf"><code>autometa perf</code></a>) applies no entry either: a quarantined scenario tagged <code>@perf</code> runs as any other, and each failure counts. The load&#x27;s header names it.</p>
 <p>An entry that has <a href="#the-codes" class="">expired</a>, names nothing or is ambiguous holds nothing, so the scenario fails the run as any other. A scenario no entry names is not touched.</p>
 <h3 class="anchor anchorTargetStickyNavbar_iKv_" id="on-each-host">On each host<a href="#on-each-host" class="hash-link" aria-label="Direct link to On each host" title="Direct link to On each host" translate="no">​</a></h3>
 <p>A host has its own words for a test it did not fail, and the held scenario uses the nearest one. The rule is the same on all four: <strong>the host&#x27;s test does not fail when the entry holds the scenario&#x27;s failure</strong>.</p>
