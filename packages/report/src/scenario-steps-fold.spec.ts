@@ -1,0 +1,130 @@
+// The Steps tab folds repeated HTTP exchanges as the Timeline does: a report is built from a recorded run, opened in a
+// DOM, and read like a reader would.
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import type { Envelope } from "@cucumber/messages";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { manualScheduler, openReport } from "./__tests__/open.js";
+import { call, must, polls, RUN, SCENARIO, withCalls } from "./__tests__/polls.js";
+import { ASSERTION_MEDIA_TYPE } from "./app/media-types.js";
+
+let dir: string;
+beforeAll(async () => {
+  dir = await mkdtemp(join(tmpdir(), "report-steps-fold-"));
+});
+afterAll(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+const all = (within: Element, selector: string): HTMLElement[] =>
+  [...within.querySelectorAll(selector)] as unknown as HTMLElement[];
+const squash = (text: string | null): string => (text ?? "").replace(/\s+/g, " ").trim();
+
+const LOG = { mediaType: "text/x.cucumber.log+plain", body: "waiting for the order" };
+
+/** The When step's row on the Steps tab. */
+async function steps(envelopes: readonly Envelope[]) {
+  const scheduler = manualScheduler();
+  const document = await openReport(dir, RUN, `#/s/${SCENARIO.key}`, envelopes, {}, scheduler);
+  const step = must(
+    all(document as unknown as Element, ".step").find((row) => row.getAttribute("aria-label")?.includes("I ask the cafe"))
+  );
+  return { document, step, tick: () => scheduler.flush() };
+}
+
+/** What the step lists, top to bottom: folded lines, exchanges and logs. */
+const listed = (step: Element): string[] =>
+  all(step, ".att-fold-line, .att > summary, .logline").map((line) => squash(line.textContent));
+
+const folds = (step: Element): HTMLElement[] => all(step, ".att-fold-line");
+const exchanges = (step: Element): HTMLElement[] => all(step, "details.att");
+
+describe("repeated requests in a step on the Steps tab", () => {
+  it("fold to one line that says how many, and the slowest", async () => {
+    const { step } = await steps(withCalls(polls()));
+    expect(listed(step)).toEqual(["GET/orders/{id}× 40slowest 3 msShow calls"]);
+    expect(exchanges(step)).toHaveLength(0);
+    const button = must(all(step, "button.tl-fold")[0]);
+    expect(button.getAttribute("type")).toBe("button");
+    expect(button.getAttribute("aria-expanded")).toBe("false");
+    expect(button.getAttribute("aria-label")).toBe("Show calls: 40 of GET /orders/{id}");
+  });
+
+  it("unfold into the lines they were, and fold again", async () => {
+    const { step, tick } = await steps(withCalls(polls()));
+    const button = (): HTMLElement => must(all(step, "button.tl-fold")[0]);
+    button().click();
+    await tick();
+    expect(button().getAttribute("aria-expanded")).toBe("true");
+    expect(squash(button().textContent)).toBe("Hide calls");
+    expect(exchanges(step)).toHaveLength(40);
+    expect(squash(must(exchanges(step)[20]?.querySelector("summary")).textContent)).toContain("GET/orders/{id}2003 ms");
+    button().click();
+    await tick();
+    expect(exchanges(step)).toHaveLength(0);
+  });
+
+  it("announce a flagged call while folded, and show it where it was", async () => {
+    const { step, tick } = await steps(withCalls(polls((at) => (at === 7 ? 503 : 200))));
+    expect(squash(must(folds(step)[0]).textContent)).toContain("1 flagged");
+    must(all(step, "button.tl-fold")[0]).click();
+    await tick();
+    const statuses = exchanges(step).map((line) => squash(must(line.querySelector("summary .code")).textContent));
+    expect(statuses.indexOf("503")).toBe(7);
+    expect(statuses.filter((status) => status === "503")).toHaveLength(1);
+  });
+
+  it("are split by a log between them, and the order is kept", async () => {
+    const calls = Array.from({ length: 6 }, (_, at) => call(12 + at * 5, 1, at === 2 ? { then: LOG } : {}));
+    const { step } = await steps(withCalls(calls));
+    expect(listed(step)).toEqual([
+      "GET/orders/{id}× 3slowest 1 msShow calls",
+      "Log · waiting for the order",
+      "GET/orders/{id}× 3slowest 1 msShow calls",
+    ]);
+  });
+
+  it("are not split by an assertion, which is listed above them", async () => {
+    const then = { mediaType: ASSERTION_MEDIA_TYPE, body: JSON.stringify({ matcher: "toBe", passed: true }) };
+    const calls = Array.from({ length: 3 }, (_, at) => call(12 + at * 5, 1, { then }));
+    const { step } = await steps(withCalls(calls));
+    expect(folds(step)).toHaveLength(1);
+  });
+
+  it("stay a line each in a run of two", async () => {
+    const { step } = await steps(withCalls([call(20, 2), call(30, 2)]));
+    expect(folds(step)).toHaveLength(0);
+    expect(exchanges(step)).toHaveLength(2);
+  });
+
+  it("do not fold one method into another, nor paths that take turns", async () => {
+    const methods = await steps(withCalls([call(20, 2), call(30, 2, { method: "DELETE" }), call(40, 2)]));
+    expect(folds(methods.step)).toHaveLength(0);
+    const turns = await steps(
+      withCalls(Array.from({ length: 6 }, (_, at) => call(12 + at * 5, 1, { template: at % 2 ? "/stock" : "/orders/{id}" })))
+    );
+    expect(folds(turns.step)).toHaveLength(0);
+    expect(exchanges(turns.step)).toHaveLength(6);
+  });
+
+  it("keep each transcript with its exchange, and fold on the written path when there is no template", async () => {
+    const calls = [1, 2, 3].map((at) => call(12 + at * 5, 1, { template: undefined, transcript: "/orders/7" }));
+    const { step, tick } = await steps(withCalls(calls));
+    expect(listed(step)).toEqual(["GET/orders/7× 3slowest 1 msShow calls"]);
+    must(all(step, "button.tl-fold")[0]).click();
+    await tick();
+    expect(exchanges(step)).toHaveLength(3);
+    for (const line of exchanges(step)) {
+      expect(squash(must(line.querySelector("pre.xchg")).textContent)).toBe("> /orders/7");
+    }
+  });
+
+  it("do not fold written paths that differ", async () => {
+    const calls = [1, 2, 3].map((at) => call(12 + at * 5, 1, { template: undefined, transcript: `/orders/${at}` }));
+    const { step } = await steps(withCalls(calls));
+    expect(folds(step)).toHaveLength(0);
+  });
+});
