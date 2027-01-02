@@ -20,6 +20,7 @@
   },
   "devDependencies": {
     "@autometa/jest-transformer": "workspace:*",
+    "@autometa/playwright": "workspace:*",
     "@autometa/playwright-loader": "workspace:*",
     "@autometa/vitest-plugins": "workspace:*",
     "@playwright/test": "^1.51.0",
