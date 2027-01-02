@@ -5,7 +5,7 @@ import type { NormalizedStepOptions, StepExpression } from "@autometa/scopes";
 import { invalid } from "./errors";
 import type { NodeMeta } from "./registry";
 import { stepCall } from "./step-expression";
-import type { StepOptions } from "./types";
+import type { ParameterType, StepOptions } from "./types";
 
 /**
  * A step's table and doc string, as its options declare them (data-tables DT4, DT12, DT13). A step that declares none has
@@ -190,16 +190,29 @@ export async function readStepData(
 
 /**
  * The functions a step's declarations run with the world as `this` (DT13): a registered table type's `entry`, `row` or
- * `table` converter and a registered doc-string type's `transformer`. The executor reads the fixtures they name before
+ * `table` converter, the `resolve` of each parameter type its columns name, and a registered doc-string type's
+ * `transformer`. The executor reads the fixtures they name before
  * it reads the data, as it does for the handler, so a converter's first read of an asynchronous fixture finds it ready.
  * Only the converters of data the feature step has: an optional declaration with nothing to read runs no converter, so it
  * makes no fixture.
  */
-export function converterFunctions(options: StepOptions, presence: StepDataPresence): readonly ((...args: never[]) => unknown)[] {
+export function converterFunctions(
+  options: StepOptions,
+  presence: StepDataPresence,
+  parameterTypes: readonly ParameterType[] = []
+): readonly ((...args: never[]) => unknown)[] {
   const found: ((...args: never[]) => unknown)[] = [];
   if (presence.hasTable && options.table !== undefined && isTableSpec(options.table)) {
-    const { entry, rowFn, tableFn } = getTableSpec(options.table);
+    const { entry, rowFn, tableFn, columns, extraColumns } = getTableSpec(options.table);
     found.push(...[entry, rowFn, tableFn].filter((fn): fn is (...args: never[]) => unknown => fn !== undefined));
+    const columnTypes = [...columns.map((column) => column.type), ...(typeof extraColumns === "object" ? [extraColumns.type] : [])];
+    // A column names its type by name or gives the type itself; a schema has no name to match.
+    const names = new Set(columnTypes.map((type) => (typeof type === "string" ? type : (type as { readonly name?: unknown }).name)));
+    for (const { name, resolve } of parameterTypes) {
+      if (resolve !== undefined && names.has(name)) {
+        found.push(resolve as (...args: never[]) => unknown);
+      }
+    }
   }
   if (presence.hasDocString && options.docString !== undefined && isDocStringSpec(options.docString)) {
     const { transformer } = getDocStringSpec(options.docString);

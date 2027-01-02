@@ -179,6 +179,9 @@ const undeclaredNodeMessage = (meta: TreeNodeMeta, id: string, registry: TreeReg
   );
 };
 
+/** What `autometa verify`'s stand-in world answers to: a step that converts an argument with the scenario's world. */
+const RESOLVES_IN_RUN = Symbol.for("@autometa/project/resolves-in-run");
+
 /**
  * Reads what a suite tree declared and registered, as the model's inputs. A node must be declared in the
  * config as well (`modules.groups`): the config places features and finds a static load's nodes, and the tree
@@ -364,7 +367,15 @@ export const collectTreeDefinitions = (
       for (const type of level.own.parameterTypes) {
         // As suite-tree's `definitionOf` calls it when a feature runs (D-100 1.3): a pure function of the matched text, with
         // no world, and the parameter-type record as `this`. A transformer that reads `this.app` fails here as it does there.
-        const parameterType = new ParameterType(type.name, [...type.regexp], Object, (...groups: string[]) => type.transformer(...groups), true, false);
+        // `resolve` needs a scenario, so it is not called: the stand-in world `verify` passes is told the step has one.
+        const convert = function (this: unknown, ...groups: string[]): unknown {
+          const value = type.transformer(...groups);
+          if (type.resolve !== undefined) {
+            (this as Partial<Record<symbol, () => void>> | undefined)?.[RESOLVES_IN_RUN]?.();
+          }
+          return value;
+        };
+        const parameterType = new ParameterType(type.name, [...type.regexp], Object, convert, true, false);
         rememberPatterns(parameterType, type.regexp);
         parameterRegistry.defineParameterType(parameterType);
       }

@@ -287,6 +287,76 @@ shop.Given("a {girth} coffee", () => undefined);
   });
 });
 
+describe("verify: a parameter type with resolve", () => {
+  it("runs its transformer, and leaves the step for the run without calling resolve", async () => {
+    const dir = join(base, "resolve");
+    const files: Record<string, string> = {
+      "autometa.config.ts": `import { defineConfig } from "@autometa/config";
+
+export default defineConfig({
+  default: { runner: "vitest", roots: { features: ["features"], steps: ["steps/root.steps.ts"] } },
+});
+`,
+      "steps/root.steps.ts": `import { defineParameterType, defineSuite } from "@autometa/autometa";
+
+const order = defineParameterType({
+  name: "order",
+  regexp: /the \\w+ order/,
+  transformer: (nickname) => nickname,
+  resolve: () => {
+    throw new Error("verify must not call resolve");
+  },
+});
+const table = defineParameterType({
+  name: "table",
+  regexp: /table \\w+/,
+  transformer: async (text) => {
+    const number = Number(text.slice(6));
+    if (Number.isNaN(number)) {
+      throw new Error(\`\${text} has no number\`);
+    }
+    return number;
+  },
+  resolve: (number, world) => world.state.tables.get(number),
+});
+
+export const root = defineSuite({ parameterTypes: [order, table] });
+root.Given("I open {order}", () => undefined);
+root.Given("I seat them at {table}", () => undefined);
+root.Given("I move {order} to {table}", () => undefined);
+`,
+      "features/orders.feature": `Feature: Orders
+
+  Scenario: Left for the run
+    Given I open the first order
+    Given I seat them at table 4
+
+  Scenario: Fails in a transformer
+    Given I seat them at table nine
+
+  Scenario: Fails in the second transformer
+    Given I move the first order to table ten
+`,
+    };
+    for (const [path, content] of Object.entries(files)) {
+      const target = join(dir, ...path.split("/"));
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, content, "utf8");
+    }
+    const env = { ...process.env };
+    delete env.AUTOMETA_ENVIRONMENT;
+    const { report } = await verifyProject({ cwd: dir, env, allStages: true });
+
+    expect(report.diagnostics.filter((entry) => entry.severity === "error").map((entry) => [entry.code, entry.location?.line])).toEqual([
+      ["AM2110", 8],
+      ["AM2110", 11],
+    ]);
+    expect(report.diagnostics[0]?.message).toContain("table nine has no number");
+    expect(JSON.stringify(report)).toContain("2 steps convert arguments with the scenario's world; they are checked when the scenario runs.");
+    expect(JSON.stringify(report)).not.toContain("verify must not call resolve");
+  });
+});
+
 describe("verify: a module discovered from a folder with no node file", () => {
   it("checks its steps with its group's parameter types, and says nothing of the missing node", async () => {
     const dir = join(base, "implicit-module");
@@ -343,6 +413,71 @@ shop.Given("a {size} coffee", () => undefined);
     const { report } = await verifyProject({ cwd: dir, env, allStages: true });
 
     expect(report.diagnostics.map((entry) => [entry.code, entry.location?.line])).toEqual([["AM2110", 7]]);
+  });
+});
+
+describe("verify: a parameter type with resolve on a module discovered from a folder with no node file", () => {
+  it("runs the transformer of the type the module inherits, and leaves the step for the run", async () => {
+    const dir = join(base, "implicit-module-resolve");
+    const files: Record<string, string> = {
+      "autometa.config.ts": `import { defineConfig } from "@autometa/config";
+
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["groups"], steps: ["suite.ts", "groups/**/*.ts"] },
+    modules: { discover: "groups", stepScoping: "scoped" },
+  },
+});
+`,
+      "suite.ts": `import { defineSuite } from "@autometa/autometa";
+
+export const root = defineSuite({});
+`,
+      "groups/shop/node.ts": `import { defineParameterType } from "@autometa/autometa";
+import { root } from "../../suite";
+
+const order = defineParameterType({
+  name: "order",
+  regexp: /the \\w+ order/,
+  transformer: (text) => {
+    if (text === "the lost order") {
+      throw new Error("no lost order");
+    }
+    return text;
+  },
+  resolve: () => {
+    throw new Error("verify must not call resolve");
+  },
+});
+export const shop = root.group("shop", { parameterTypes: [order] });
+`,
+      "groups/shop/till/till.steps.ts": `import { shop } from "../node";
+
+shop.Given("I open {order}", () => undefined);
+`,
+      "groups/shop/till/till.feature": `Feature: Till
+
+  Scenario: Left for the run
+    Given I open the first order
+
+  Scenario: Does not convert
+    Given I open the lost order
+`,
+    };
+    for (const [path, content] of Object.entries(files)) {
+      const target = join(dir, ...path.split("/"));
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, content, "utf8");
+    }
+    const env = { ...process.env };
+    delete env.AUTOMETA_ENVIRONMENT;
+    const { report } = await verifyProject({ cwd: dir, env, allStages: true });
+
+    expect(report.diagnostics.map((entry) => [entry.code, entry.location?.line])).toEqual([["AM2110", 7]]);
+    expect(report.diagnostics[0]?.message).toContain("no lost order");
+    expect(JSON.stringify(report)).toContain("1 step converts arguments with the scenario's world; it is checked when the scenario runs.");
+    expect(JSON.stringify(report)).not.toContain("verify must not call resolve");
   });
 });
 

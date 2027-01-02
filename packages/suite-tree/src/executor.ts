@@ -28,6 +28,7 @@ import { ScopeStore, fixtureSurface, prepare, resolveFixture, runningFactory, ty
 import { getPackSlotRefs, setStepContext } from "./internal";
 import { definePlaywrightMembers, playwrightFixturesOf } from "./playwright-members";
 import { currentVirtualUser } from "./virtual-user";
+import { resolveParameter, transformParameter } from "./parameter-world";
 import { converterFunctions, readStepData, stepDataProblems, undeclaredStepData, undeclaredStepDataError, type ReadStepData } from "./step-data";
 
 /** The parameter-type registry the runner holds, which a table's cell types are looked up in. */
@@ -526,6 +527,10 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
           }
           return await resolveFixture(context, record, reader);
         },
+        prepareFixtures(source: (...args: never[]) => unknown): Promise<void> | undefined {
+          const info = fixtureInfo.get(world);
+          return info === undefined ? undefined : prepare(info.context, source, info.view, info.reader);
+        },
         docStringInfo: () => runtime.getDocstringInfo(),
         readResponseByPhrase(phrase: string) {
           const allNodes = searchChains();
@@ -900,6 +905,54 @@ const refuseTheRunOnAHostThatIsNotWhole = (request: EnvironmentRequest): void =>
   }
 };
 
+/**
+ * An argument of a parameter type with `resolve`, resolved when the step runs. The executor's events read `text` until it
+ * is `settled`, by the symbol both packages know.
+ */
+const DEFERRED_ARGUMENT = Symbol.for("@autometa/suite-tree/deferred-argument");
+
+interface DeferredParameter {
+  readonly [DEFERRED_ARGUMENT]: true;
+  readonly type: ParameterType;
+  /** What the transformer returned, which may still be a promise. */
+  readonly value: unknown;
+  /** The captured text, for an event sent before the argument is resolved. */
+  readonly text: unknown;
+  settled?: { readonly value: unknown };
+}
+
+const deferParameter = (type: ParameterType, groups: readonly unknown[], value: unknown): DeferredParameter => ({
+  [DEFERRED_ARGUMENT]: true,
+  type,
+  value,
+  text: groups.length === 1 ? groups[0] : groups,
+});
+
+const isDeferred = (value: unknown): value is DeferredParameter =>
+  typeof value === "object" && value !== null && DEFERRED_ARGUMENT in value;
+
+/** Whether an argument is still to be resolved or awaited. */
+const isUnsettled = (value: unknown): boolean =>
+  isDeferred(value) || (typeof value === "object" && value !== null && typeof (value as { then?: unknown }).then === "function");
+
+/** The step's arguments as its handler receives them: deferred ones resolved in order, and promises awaited. */
+const convertParameters = async (parameters: readonly unknown[], world: object, signal: AbortSignal): Promise<unknown[]> => {
+  const converted: unknown[] = [];
+  for (const parameter of parameters) {
+    if (signal.aborted) {
+      throw new StepDataCancelledError();
+    }
+    if (!isDeferred(parameter)) {
+      converted.push(await parameter);
+      continue;
+    }
+    const value = await resolveParameter(parameter.type, parameter.value, world, () => signal.aborted);
+    parameter.settled = { value };
+    converted.push(value);
+  }
+  return converted;
+};
+
 /** Builds the environment one feature runs in. See the file's comment. */
 export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentResult => {
   const { chain } = request;
@@ -926,7 +979,18 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
   const definitionOf = (type: ParameterType, name: string) => ({
     name,
     pattern: [...type.regexp],
-    transform: (value: unknown) => type.transformer(...(Array.isArray(value) ? (value as string[]) : [value as string])),
+    transform: (value: unknown, context: { readonly world: unknown }) => {
+      const groups = Array.isArray(value) ? (value as unknown[]) : [value];
+      const transformed = transformParameter(type, groups);
+      if (type.resolve === undefined) {
+        return transformed;
+      }
+      // A table cell is read inside the step, with its world. A step's arguments are matched before the step starts.
+      const signal = invocations.getStore()?.controller.signal;
+      return fixtureInfo.has(context.world as object)
+        ? resolveParameter(type, transformed, context.world, () => signal?.aborted === true)
+        : deferParameter(type, groups, transformed);
+    },
     useForSnippets: false,
     preferForRegexpMatch: false,
   });
@@ -1104,6 +1168,8 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
         const world = treeWorld(raw, nodeChain, "scenario", host);
         return withStep(raw, world, { node: nodeChain[nodeChain.length - 1]?.path ?? "root", scope: "scenario", soft: modeOf(nodeChain) === "soft" }, (invocation) =>
           runHandler(world, invocation, registration.handler, async () => {
+            // Awaited only when there is something to wait for, so other steps keep the stack a failure is reported with.
+            const converted = parameters.some(isUnsettled) ? await convertParameters(parameters, world, invocation.controller.signal) : parameters;
             // Read through the declarations once the fixtures are ready, still inside the step: the step's timeout bounds the
             // conversion, and a converter that runs after the step ended is cancelled (its `signal`).
             const read = await readStepData(registration.options, { table: given.getDataTable()?.raw(), docString: given.getDocstringInfo() }, registryOf(registration), world, invocation.controller.signal);
@@ -1115,11 +1181,15 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
             }
             declaredData.set(raw, read);
             try {
-              return await registration.handler.apply(world, [...parameters, world]);
+              return await registration.handler.apply(world, [...converted, world]);
             } finally {
               declaredData.delete(raw);
             }
-          }, converterFunctions(registration.options, presence))
+          }, [
+            ...parameters.filter(isDeferred).map((parameter) => parameter.type.resolve as (...args: never[]) => unknown),
+            // A table's columns name the types of the registry that reads it (`registryOf`).
+            ...converterFunctions(registration.options, presence, (chainPaths.has(registration.node) ? chain : chainTo(registration.owner)).flatMap((node) => node.own.parameterTypes)),
+          ])
         );
       });
     const timeout = registration.options.timeout;

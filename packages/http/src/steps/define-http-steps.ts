@@ -1185,12 +1185,14 @@ function buildHttpStepsPack(
         const rawTable = extractRawTable(world["table"]);
         const hasTable = rawTable !== undefined;
         const parsedTable = hasTable
-          ? parseStepTable(rawTable, {
+          ? await parseStepTable(rawTable, {
               stepLabel: action.expression,
               ...(callSite ? { location: callSite } : {}),
               ...(config.fields ? { fields: config.fields } : {}),
               ...(action.def.table ? { config: action.def.table } : {}),
               parameterTypes,
+              world,
+              ...(stepCtx ? { prepare: (source: (...args: never[]) => unknown) => stepCtx.prepareFixtures?.(source) } : {}),
             })
           : undefined;
 
@@ -1498,12 +1500,14 @@ function buildHttpStepsPack(
         const rawTable = extractRawTable(world["table"]);
         const hasTable = rawTable !== undefined;
         const parsedTable = hasTable
-          ? parseStepTable(rawTable, {
+          ? await parseStepTable(rawTable, {
               stepLabel: check.expression,
               ...(callSite ? { location: callSite } : {}),
               ...(config.fields ? { fields: config.fields } : {}),
               ...(check.def.table ? { config: check.def.table } : {}),
               parameterTypes,
+              world,
+              ...(stepCtx ? { prepare: (source: (...args: never[]) => unknown) => stepCtx.prepareFixtures?.(source) } : {}),
             })
           : undefined;
 

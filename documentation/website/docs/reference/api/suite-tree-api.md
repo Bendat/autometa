@@ -645,7 +645,21 @@ const money = defineParameterType({
 });
 ```
 
-`regexp` is one `RegExp` or an array. The transformer gets the regexp's capture groups as strings. The name must not contain `{`, `}`, `(`, `)`, `\` or `/`, and is unique across the tree ([AM2502](../technical/error-codes.md#am2502) when it is not).
+`regexp` is one `RegExp` or an array. The transformer gets the regexp's capture groups as strings (the whole match when there are none), and may be asynchronous: the handler receives the value.
+
+`resolve` is optional. It is given what the transformer returned and the step's world, runs when the step does, may be asynchronous, and its result is the step's argument:
+
+```ts
+const order = defineParameterType({
+  name: "order",
+  regexp: /the (\w+) order/,
+  transformer: (nickname) => nickname,
+  resolve: (nickname, world: WorldOf<typeof root>) => world.state.orders.get(nickname),
+});
+export const counter = root.group("counter", { parameterTypes: [order] });
+```
+
+The world is typed `any` until annotated. See [read the scenario with `resolve`](../../how-to/steps-and-data/cucumber-expressions.md#read-the-scenario-with-resolve) for errors, events and `verify`. It applies to table cells and mapped HTTP step tables too. The name must not contain `{`, `}`, `(`, `)`, `\` or `/`, and is unique across the tree ([AM2502](../technical/error-codes.md#am2502) when it is not).
 
 A key the definition does not take is refused, [AM2502](../technical/error-codes.md#am2502). Cucumber's `useForSnippets` and `preferForRegexpMatch` are not options here, and `transform` beside `transformer` is a typo:
 
