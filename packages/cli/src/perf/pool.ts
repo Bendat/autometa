@@ -266,6 +266,8 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
 
   const onStop = (): void => stopAll();
   options.signal?.addEventListener("abort", onStop, { once: true });
+  // A stop that came before the pool did is not an event it will hear: each worker is stopped as it starts.
+  if (options.signal?.aborted) stopAll();
   const timers: ReturnType<typeof setInterval>[] = [];
   // What this process threw, in a timer or in answer to a worker, with a caller's callback: the workers are stopped,
   // and the load rejects with it once they have ended, as a throw from a callback fails a load in one process (D-228).

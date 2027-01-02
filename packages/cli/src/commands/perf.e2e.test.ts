@@ -495,6 +495,44 @@ root.BeforeFeature(({ feature }) => appendFileSync(${JSON.stringify(seen)}, feat
     expect(readFileSync(seen, "utf8").trim().split("\n")).toEqual(["The café under load"]);
   });
 
+  it("interrupted before it starts, sends nothing, runs no smoke pass and exits 130", { timeout: 60_000 }, async () => {
+    project(`Feature: The café under load
+
+  @perf
+  Scenario: Read the menu
+    When I read the menu
+`);
+    const interrupt = new AbortController();
+    interrupt.abort();
+    const before = cafe.hits();
+    expect((await perf({ interrupt: interrupt.signal })).exitCode).toBe(130);
+    expect(cafe.hits()).toBe(before);
+    expect(lines.some((line) => line.startsWith("Mix"))).toBe(false);
+  });
+
+  it("interrupted as its support files load, sends nothing, runs no smoke pass and exits 130", { timeout: 60_000 }, async () => {
+    project(`Feature: The café under load
+
+  @perf
+  Scenario: Read the menu
+    When I read the menu
+`);
+    // Interrupted from inside the registration: a step file stops the command as it is imported.
+    write(dir, {
+      "src/suite.ts": `${suite}\n(globalThis as { perfTestInterrupt?: AbortController }).perfTestInterrupt?.abort();\n`,
+    });
+    const interrupt = new AbortController();
+    (globalThis as { perfTestInterrupt?: AbortController }).perfTestInterrupt = interrupt;
+    try {
+      const before = cafe.hits();
+      expect((await perf({ interrupt: interrupt.signal })).exitCode).toBe(130);
+      expect(interrupt.signal.aborted).toBe(true);
+      expect(cafe.hits()).toBe(before);
+    } finally {
+      delete (globalThis as { perfTestInterrupt?: AbortController }).perfTestInterrupt;
+    }
+  });
+
   it("refuses a request a step file sends as it loads in a worker only, to an unlisted origin", { timeout: 120_000 }, async () => {
     project(
       `Feature: The café under load

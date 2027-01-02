@@ -134,6 +134,9 @@ describe("a request's signal under the target guard", () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
       guard.abandon();
       expect(await Promise.all(inFlight)).toEqual(["cancelled", "cancelled", "cancelled", "cancelled", "cancelled"]);
+      // One sent after the load is over is cancelled at once: the end is a state, not an event it could miss.
+      const late = await fetch(`${listed}/menu`).then(() => "answered", (error: unknown) => (isAbort(error) ? "cancelled" : String(error)));
+      expect(late).toBe("cancelled");
     });
   });
 });

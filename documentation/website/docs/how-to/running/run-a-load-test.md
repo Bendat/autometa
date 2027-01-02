@@ -435,7 +435,7 @@ A short grace ends a stopped load sooner, and abandons more. `grace: 0` abandons
 | 1 | A scenario failed its untimed run, or a feature could not be loaded: the load did not start. Or the load did not run its course, and no threshold failed: a worker ended early, the grace ended a worker, or the duration limit stopped it. Or the load ran and something [failed to tear down](#sign-in-once-per-virtual-user) after it. |
 | 2 | The command could not run as asked: no `perf` in the environment ([AM3603](../../reference/technical/error-codes.md#am3603)), nothing tagged ([AM3605](../../reference/technical/error-codes.md#am3605)), a limit ([AM3602](../../reference/technical/error-codes.md#am3602)), a threshold on something the load has not ([AM3606](../../reference/technical/error-codes.md#am3606)), a scenario no group or two groups select ([AM3610](../../reference/technical/error-codes.md#am3610)), periods the load cannot keep ([AM3611](../../reference/technical/error-codes.md#am3611)), or a request outside the targets ([AM3601](../../reference/technical/error-codes.md#am3601)). |
 | 8 | A threshold failed. |
-| 130 | Stopped with Ctrl-C. The figures so far are printed, once the [grace](#when-a-load-ends-with-iterations-still-running) is over. |
+| 130 | Stopped with Ctrl-C. The figures so far are printed, once the [grace](#when-a-load-ends-with-iterations-still-running) is over. Stopped before the load starts, while the config or the features load, nothing is sent and no smoke pass runs. |
 
 The whole command is in the [CLI reference](../../reference/technical/cli.md#autometa-perf).
 

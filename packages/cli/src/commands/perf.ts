@@ -147,6 +147,30 @@ const sigint = (): { signal: AbortSignal; dispose: () => void } => {
 };
 
 export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCommandResult> {
+  // Heard from the very start, before the config loads: an interrupt that came already, or that comes while the config
+  // or the features load, stops the command before any load starts. An abort is an event, not replayed to a listener
+  // added after it, so one already made is read as it is.
+  const interrupt = options.interrupt === undefined ? sigint() : { signal: options.interrupt, dispose: () => undefined };
+  const stop = new AbortController();
+  const onInterrupt = (): void => stop.abort();
+  if (interrupt.signal.aborted) onInterrupt();
+  else interrupt.signal.addEventListener("abort", onInterrupt, { once: true });
+  try {
+    return await runPerfWithin(options, interrupt.signal, stop);
+  } finally {
+    interrupt.signal.removeEventListener("abort", onInterrupt);
+    interrupt.dispose();
+  }
+}
+
+/** Interrupted before a load started: nothing was sent, and the command exits as an interrupted load does. */
+const interruptedBeforeTheLoad = (write: (line: string) => void): PerfCommandResult => {
+  write("The load was interrupted before it started: nothing was sent.");
+  return { exitCode: 130 };
+};
+
+/** The command, with `stop` aborted by the interrupt as soon as it comes. */
+async function runPerfWithin(options: PerfCommandOptions, interrupt: AbortSignal, stop: AbortController): Promise<PerfCommandResult> {
   registerEnvironmentSecrets();
   // eslint-disable-next-line no-console -- the command's output
   const out = options.write ?? ((line: string) => console.log(line));
@@ -168,6 +192,9 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
     throw noLoad(environment, options.environment !== undefined);
   }
   registerLoadSecrets(executorConfig, filePath, environment);
+  // Each wait before the load starts ends in the interrupt's answer if it came meanwhile: the config, the features, and
+  // their registration below. The smoke pass, once the load has started, ends at a stop as the load does.
+  if (interrupt.aborted) return interruptedBeforeTheLoad(write);
 
   // A load has `perf.model` or `perf.groups` (D-220): one of the two is resolved here.
   const plan = perf.groups ? resolveLoadGroups(perf, options) : undefined;
@@ -205,9 +232,9 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
     groups: options.groups,
     modules: options.modules,
   });
+  if (interrupt.aborted) return interruptedBeforeTheLoad(write);
   // The flag wins over config. Only `"all"` is carried on: the default goes unsaid.
   const recording = options.recordAssertions || perf.assertionRecords === "all" ? { assertionRecords: "all" as const } : {};
-  const stop = new AbortController();
   let refusal: TargetRefusal | undefined;
   // Read through a call: the guard sets it from a callback, which narrowing does not see.
   const refusalSoFar = (): TargetRefusal | undefined => refusal;
@@ -252,6 +279,7 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
     // A request a support or step file sent as it loaded: refused before it was sent, and the command with it.
     const refusedAsLoaded = refusalSoFar();
     if (refusedAsLoaded !== undefined) throw refusedAsLoaded.error;
+    if (interrupt.aborted) return interruptedBeforeTheLoad(write);
     const loadFailures = load.loadFailures();
     if (loadFailures.length > 0) {
       for (const failure of loadFailures) write(`${failure.title}: ${failure.error.message}`);
@@ -393,9 +421,8 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
     let refusedInLoad = false;
     // A worker that ended before its share was done (D-214): it stops the load, and the summary names it.
     let lostWorker: { readonly worker: number; readonly error: Error } | undefined;
-    const interrupt = options.interrupt === undefined ? sigint() : { signal: options.interrupt, dispose: () => undefined };
-    const onInterrupt = () => stop.abort();
-    interrupt.signal.addEventListener("abort", onInterrupt, { once: true });
+    // An interrupt while the header was written: nothing has been sent, and the load does not start.
+    if (interrupt.aborted) return interruptedBeforeTheLoad(write);
     try {
       const outcome = await runLoad({
         load,
@@ -547,7 +574,7 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
         stoppedBy === undefined &&
         lostWorker === undefined &&
         !limited &&
-        !interrupt.signal.aborted &&
+        !interrupt.aborted &&
         teardownFailures.length === 0 &&
         record.endedWorkers.length === 0 &&
         teardownRefusal === undefined &&
@@ -571,7 +598,7 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
       }
       return {
         exitCode: loadExitCode({
-          interrupted: interrupt.signal.aborted,
+          interrupted: interrupt.aborted,
           thresholdsHeld: results.every((result) => result.passed),
           stoppedOnFail: stoppedBy !== undefined,
           incomplete: lostWorker !== undefined || limited,
@@ -581,8 +608,6 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
       };
     } finally {
       stream?.finish({ success: streamSuccess, attachments: streamAttachments });
-      interrupt.signal.removeEventListener("abort", onInterrupt);
-      interrupt.dispose();
       // The console is the process's: put it back.
       releaseConsoleCapture();
     }
