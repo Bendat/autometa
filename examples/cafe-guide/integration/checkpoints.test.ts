@@ -156,7 +156,7 @@ describe("the guide, followed from an empty folder", () => {
 
   it("ends as the finished example, file for file", () => {
     const project = build(CHAPTERS.length);
-    const NOT_THE_READERS = new Set(["node_modules", ".turbo", ".github", "outputs", "integration", ".scratch", "reports", "test-results", "vitest.integration.config.ts", ".gitignore", "README.md", "package.json", "tsconfig.json"]);
+    const NOT_THE_READERS = new Set(["node_modules", ".turbo", ".github", "outputs", "integration", ".scratch", "reports", "test-results", "load", "vitest.integration.config.ts", ".gitignore", "README.md", "package.json", "tsconfig.json"]);
     const files = (root: string, folder = root): string[] =>
       readdirSync(folder)
         .filter((name) => !NOT_THE_READERS.has(name))
