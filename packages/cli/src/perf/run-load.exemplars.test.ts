@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { ExemplarRecorder } from "./exemplar-recorder";
 import { createLoadRuntime, currentIteration } from "./load-runtime";
 import { runLoad } from "./run-load";
+import { TIMER_SLACK_MS } from "./__tests__/timing";
 
 const pickle = {
   id: "p1",
@@ -66,7 +67,7 @@ describe("a load's exemplar candidates", () => {
       expect(id).toBe("Café › Order a coffee");
       expect(exemplar.group).toBe("default");
       // After the warm-up's time, and no later than the load has run.
-      expect(exemplar.intendedMs).toBeGreaterThanOrEqual(6);
+      expect(exemplar.intendedMs).toBeGreaterThanOrEqual(6 - TIMER_SLACK_MS);
       expect(exemplar.startMs).toBeGreaterThanOrEqual(exemplar.intendedMs - 0.2);
       expect(exemplar.startMs + exemplar.serviceMs).toBeLessThanOrEqual(tookMs);
       expect(exemplar.view.attempts[0]?.status).toBe(exemplar.outcome);

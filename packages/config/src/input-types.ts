@@ -1161,6 +1161,19 @@ export interface PerfInput {
    */
   warmUp?: PerfDurationInput | undefined;
   /**
+   * How long a load waits for the iterations still running when it is stopped, fails or reaches the end of its
+   * schedule, and for its tear-down. Those still running then are abandoned and counted, and a tear-down still
+   * running is a teardown failure; `0` waits for none. Default: `"30s"`.
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, duration: "5m" }, grace: "10s" } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  grace?: PerfDurationInput | undefined;
+  /**
    * What a client created without a transport sends with during the load: `"undici"`, about half the CPU a
    * request, or `"fetch"`, as functional runs send. A client given its own transport keeps it. Default: `"undici"`.
    *

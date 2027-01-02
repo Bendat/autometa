@@ -12,7 +12,8 @@ const { Given, Before, After, BeforeStep, AfterStep, BeforeFeature, AfterFeature
 
 // ---- the shapes
 type _hook = Assert<Equal<HookOptions, { readonly name?: string; readonly tags?: string; readonly order?: number; readonly timeout?: number | DurationString }>>;
-type _step = Assert<Equal<keyof StepOptions, 'timeout' | 'table' | 'transpose' | 'docString'>>;
+type _step = Assert<Equal<keyof StepOptions, 'timeout' | 'table' | 'transpose' | 'docString' | 'perf'>>;
+type _stepPerf = Assert<Equal<StepOptions['perf'], 'setup' | undefined>>;
 type _stepTimeout = Assert<Equal<StepOptions['timeout'], number | DurationString | undefined>>;
 type _units = Assert<Equal<'500ms' | '30s' | '2m' | '1h' extends DurationString ? true : false, true>>;
 
@@ -35,6 +36,10 @@ Before({ order: 2, tags: '@slow', timeout: '10s', name: 'all of them' }, () => {
 // ---- a step takes a timeout in either form
 Given('a slow step', { timeout: '30s' }, () => {});
 Given('a slower step', { timeout: 30_000 }, () => {});
+// A load's set-up step (D-201): the only value `perf` takes.
+Given('the café has espresso in stock', { perf: 'setup' }, () => {});
+// @ts-expect-error  every step is timed unless it says it is set-up: there is no 'timed'
+Given('a timed step', { perf: 'timed' }, () => {});
 
 // ---- the object form of the builder is not a form
 // @ts-expect-error  Type '{ duration: number; unit: "s"; }' is not assignable to type 'number | DurationString'

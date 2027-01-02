@@ -28,7 +28,7 @@ import { originsOn, withTeardownOrigins, type TeardownOrigin } from "./teardown-
 import { inTeardownOf } from "./teardown-progress";
 import { wordsIn } from "./words";
 import type { FixtureRecord, FixtureView, LaterFixture } from "./registry";
-import type { RuntimeScope } from "./types";
+import type { Scope } from "./types";
 
 /** A cleanup, the label of which names it in a failure. */
 export interface Teardown {
@@ -39,7 +39,7 @@ export interface Teardown {
 }
 
 /** The hook each scope ends in: what a failed cleanup that is no fixture's is said under. */
-const ENDS_IN: Record<RuntimeScope, { readonly name: string; readonly hook: HookKind }> = {
+const ENDS_IN: Record<Scope, { readonly name: string; readonly hook: HookKind }> = {
   run: { name: "AfterRun", hook: "afterRun" },
   worker: { name: "AfterAll", hook: "afterAll" },
   vu: { name: "AfterAll", hook: "afterAll" },
@@ -67,7 +67,7 @@ const MAX_UNDO_ERRORS = 10;
  * cleanup uses the client it cleans up with), then ended (nothing is read, nothing is registered).
  */
 export class ScopeStore {
-  readonly scope: RuntimeScope;
+  readonly scope: Scope;
   /** In words, for messages: `scenario "Add milk"`, `the worker`. */
   readonly label: string;
   readonly teardowns: Teardown[];
@@ -87,7 +87,7 @@ export class ScopeStore {
   private finishing: Promise<void> | undefined;
 
   constructor(
-    scope: RuntimeScope,
+    scope: Scope,
     label: string = scope,
     teardowns: Teardown[] = [],
     graceMs: number = DEFAULT_SETTLE_GRACE_MS,
@@ -322,13 +322,13 @@ function raise(errors: readonly Error[]): void {
 /** Who is reading a fixture, in words, and at which scope: a step, a hook, or another fixture. */
 export interface Reader {
   readonly label: string;
-  readonly scope: RuntimeScope;
+  readonly scope: Scope;
 }
 
 /** What a read needs from the world it happens in. */
 export interface FixtureContext {
   /** The store of a scope this world can reach. Only a scope at least as wide as the reader's is ever asked for. */
-  store(scope: RuntimeScope): ScopeStore;
+  store(scope: Scope): ScopeStore;
   /**
    * The world a factory receives: `env`, `log`, `ensure` and the rest, for the scope the fixture lives in, with the
    * fixtures it reads (`surface`, which carries the scope rule) and the `cleanup` to give it, which registers a

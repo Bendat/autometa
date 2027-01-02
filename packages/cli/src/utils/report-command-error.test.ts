@@ -2,6 +2,7 @@ import { DiagnosticError } from "@autometa/errors";
 import { ProjectError } from "@autometa/project";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { LoadFailure } from "../perf/run-load";
 import { reportCommandError } from "./report-command-error";
 
 const DOCS = "https://bendat.github.io/autometa/docs/reference/error-codes";
@@ -122,5 +123,51 @@ describe("reportCommandError", () => {
     reportCommandError(error);
     expect(printed).toEqual([error.stack]);
     expect(process.exitCode).toBe(1);
+  });
+
+  describe("a load that failed (D-228)", () => {
+    it("prints the failure's cause as it prints any error, then what the grace abandoned, with the cause's exit code", () => {
+      const cause = new DiagnosticError("AM3601", "A request went to http://127.0.0.1:9 (perf.targets lists http://127.0.0.1:4000).", {
+        exitCode: 2,
+      });
+      reportCommandError(new LoadFailure(cause, 2, 5000));
+      expect(printed).toEqual([
+        "AM3601 error: A request went to http://127.0.0.1:9 (perf.targets lists http://127.0.0.1:4000).",
+        `See ${DOCS}#am3601`,
+        "2 iterations were still running when the 5 s grace ran out, and were abandoned.",
+      ]);
+      expect(process.exitCode).toBe(2);
+    });
+
+    it("says nothing of the grace when it abandoned nothing, and keeps a bug a bug", () => {
+      const bug = new TypeError("the till is not a function");
+      reportCommandError(new LoadFailure(bug, 0, 30_000));
+      expect(printed).toEqual([bug.stack]);
+      expect(process.exitCode).toBe(1);
+    });
+  });
+
+  describe("with a redact", () => {
+    const secret = "tillcode-4417";
+    const mask = (text: string): string => text.split(secret).join("***");
+
+    it("masks every line it prints: the diagnostic, the stack of its cause, and the See line", () => {
+      const cause = new Error(`the till said ${secret}`);
+      reportCommandError(
+        new DiagnosticError("AM3604", `"Pay with till ${secret}" has @perf:weight=0, but a weight is a number above 0.`, { exitCode: 2, cause }),
+        { redact: mask }
+      );
+      expect(printed.join("\n")).not.toContain(secret);
+      expect(printed[0]).toContain(`"Pay with till ***" has @perf:weight=0`);
+      expect(process.exitCode).toBe(2);
+    });
+
+    it("masks a failed load's cause and a plain error's stack", () => {
+      reportCommandError(new LoadFailure(new Error(`refused ${secret}`), 2, 1000), { redact: mask });
+      reportCommandError(new Error(`a bug near ${secret}`), { redact: mask });
+      expect(printed.join("\n")).not.toContain(secret);
+      expect(printed.join("\n")).toContain("refused ***");
+      expect(printed.join("\n")).toContain("a bug near ***");
+    });
   });
 });

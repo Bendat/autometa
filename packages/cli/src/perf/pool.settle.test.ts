@@ -7,8 +7,9 @@ import { EventEmitter } from "node:events";
 import { describe, expect, it, vi } from "vitest";
 
 import { runPooledLoad, WORKER_REPORT_MS, type LoadPoolOptions } from "./pool";
-import type { LoadMainMessage, LoadWorkerMessage } from "./pool-protocol";
+import { PERF_PROTOCOL_VERSION, type LoadMainMessage, type LoadWorkerMessage } from "./pool-protocol";
 import type { LoadModel } from "./model";
+import { TIMER_SLACK_MS } from "./__tests__/timing";
 
 const nothing = { scenarios: [], steps: [], operations: [], errors: {}, unattributed: 0 };
 
@@ -156,7 +157,7 @@ describe("a group cut short by a worker that reported no span", () => {
     const pooled = await within(BOUND_MS, runPooledLoad(poolOf(start)));
     const [span] = pooled.groups ?? [];
     expect(span?.startMs).toBe(0);
-    expect(span?.endMs).toBeGreaterThanOrEqual(20);
+    expect(span?.endMs).toBeGreaterThanOrEqual(20 - TIMER_SLACK_MS);
     // Well short of the tear-down's end, whatever the machine's timers slip.
     expect(span?.endMs).toBeLessThan(TEARDOWN_MS / 2);
     expect(pooled.wallMs).toBeLessThan(TEARDOWN_MS / 2);
@@ -250,7 +251,7 @@ describe("a worker whose channel closed while it ran", () => {
     ]);
     const pooled = await within(BOUND_MS, runPooledLoad(poolOf(start)));
     expect(children[1]?.sent.map((message) => message.type)).toContain("stop");
-    expect(pooled.endedWorkers).toEqual([1]);
+    expect(pooled.endedWorkers).toEqual([{ worker: 1, during: "load" }]);
   });
 });
 
@@ -325,5 +326,26 @@ describe("the figures so far, once every worker's figures are in", () => {
     // About half a second measured: not the two seconds the pool ran for.
     expect(last?.wallMs).toBeLessThan(1000);
     expect((last?.iterations ?? 0) / ((last?.wallMs ?? Infinity) / 1000)).toBeGreaterThan(200);
+  });
+});
+
+describe("a pooled load stopped before it began", () => {
+  it("stops every worker as it starts and tells none to start, though the stop came before it was called", async () => {
+    const stop = new AbortController();
+    stop.abort();
+    // Worker 1 takes a second to set up: the stop reaches it before then, not once every worker is ready.
+    const slowToSetUp = (child: StandIn): void =>
+      void setTimeout(() => child.emit("message", { type: "ready", version: PERF_PROTOCOL_VERSION }), 1000);
+    const { start, children } = standIns([
+      { onSpawn: slowToSetUp, onStop: (child) => finish(child) },
+      { onStop: (child) => finish(child) },
+    ]);
+    const began = performance.now();
+    await within(BOUND_MS, runPooledLoad(poolOf(start, { signal: stop.signal })));
+    expect(performance.now() - began).toBeLessThan(500);
+    expect(children.map((child) => child.sent.map((message) => message.type))).toEqual([
+      ["load", "stop"],
+      ["load", "stop"],
+    ]);
   });
 });

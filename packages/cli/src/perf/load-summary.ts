@@ -15,6 +15,7 @@ import { loadScenarioId } from "./load-runtime";
 import type { LoadPeriod } from "./periods";
 import type { LoadModel } from "./model";
 import type { LoadOutcome } from "./outcome";
+import { STOP_GRACE_MS } from "./run-load";
 import { recordSeries } from "./series";
 import { teardownFailuresOfLoad } from "./teardown";
 import type { StoppingThreshold, ThresholdResult } from "./thresholds";
@@ -38,6 +39,8 @@ export interface LoadSummaryInput {
   readonly thresholds: readonly ThresholdResult[];
   /** How many processes carried the load. Default: 1. */
   readonly workers?: number;
+  /** How long the load waited for what was still running when it ended (D-228). Default: {@link STOP_GRACE_MS}. */
+  readonly graceMs?: number;
   /** Set when every iteration recorded its assertions. Default: the smoke pass alone, which the record does not say. */
   readonly assertionRecords?: "all";
   /**
@@ -323,6 +326,8 @@ export function loadSummaryOf(input: LoadSummaryInput): LoadSummaryRecord {
     iterations: outcome.iterations,
     stopped: outcome.stopped,
     abandoned: outcome.abandoned ?? 0,
+    graceMs: input.graceMs ?? STOP_GRACE_MS,
+    endedWorkers: [...(outcome.endedWorkers ?? [])],
     ...(hasArrivals(outcome) ? { arrivals: { arrived: outcome.arrivals.arrived, dropped: outcome.arrivals.dropped } } : {}),
     histogram: { ...HISTOGRAM_SCALE, bucketsPerBar: BUCKETS_PER_BAR },
     scenarios: outcome.figures.scenarios.map((figures) => ({

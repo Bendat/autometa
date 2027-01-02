@@ -94,6 +94,7 @@ Under `--json` the same error is a [document](./cli.md#json-documents) on stdout
 | `AM33xx` | Step data conversion |
 | `AM34xx` | Reports: reading a run and writing the report file |
 | `AM35xx` | Workers (`--workers`) and watch mode (`--watch`): the processes of a standalone run, and `autometa run --watch` |
+| `AM36xx` | Performance mode (`autometa perf`): the load's targets, mix and limits |
 | `AM37xx` | UI layer (`@autometa/playwright/ui`): declaring and binding pages and components; roles and participants |
 | `AM4xxx` | HTTP |
 | `AM41xx` | HTTP request building and response reading: `.path`, `.returns`, `.expect`, `.raw`, `.parseAs`, `ensure.http.last` |
@@ -161,7 +162,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM1004`](#am1004) | error, warning | `@autometa/project` | emitted |
 | [`AM1005`](#am1005) | error | `@autometa/config` | emitted |
 | [`AM1006`](#am1006) | warning | `@autometa/cli` | emitted |
-| [`AM1007`](#am1007) | error | `@autometa/executor` | emitted |
+| [`AM1007`](#am1007) | error | `@autometa/executor`, `@autometa/config`, `@autometa/cli` | emitted |
 | [`AM1010`](#am1010) | error | `@autometa/project` | emitted |
 | [`AM1011`](#am1011) | error | `@autometa/project` | emitted |
 | [`AM1012`](#am1012) | error | `@autometa/cli` | emitted |
@@ -304,6 +305,17 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM3502`](#am3502) | warning | `@autometa/cli` | emitted |
 | [`AM3503`](#am3503) | error | `@autometa/cli` | emitted |
 | [`AM3504`](#am3504) | warning | `@autometa/cli` | emitted |
+| [`AM3601`](#am3601) | error | `@autometa/cli` | emitted |
+| [`AM3602`](#am3602) | error | `@autometa/cli` | emitted |
+| [`AM3603`](#am3603) | error | `@autometa/cli` | emitted |
+| [`AM3604`](#am3604) | error | `@autometa/project`, `@autometa/cli` | emitted |
+| [`AM3605`](#am3605) | error | `@autometa/cli` | emitted |
+| [`AM3606`](#am3606) | error | `@autometa/cli` | emitted |
+| [`AM3607`](#am3607) | error | `@autometa/cli` | emitted |
+| [`AM3608`](#am3608) | error | `@autometa/cli` | emitted |
+| [`AM3609`](#am3609) | error | `@autometa/cli` | emitted |
+| [`AM3610`](#am3610) | error | `@autometa/cli` | emitted |
+| [`AM3611`](#am3611) | error | `@autometa/cli` | emitted |
 | [`AM3701`](#am3701) | error | `@autometa/playwright` | emitted |
 | [`AM3702`](#am3702) | error | `@autometa/playwright` | emitted |
 | [`AM3703`](#am3703) | error | `@autometa/playwright` | emitted |
@@ -542,11 +554,11 @@ pnpm exec autometa run   # config is in /repo, roots.features is "features"
 
 ### `AM1007` {#am1007}
 
-**Status:** emitted. **Severity:** error. **Exit code:** 1 (the step or hook that has the timeout fails). It replaces `AUTOMETA_INVALID_DURATION`.
+**Status:** emitted. **Severity:** error. **Exit code:** 1 for a timeout (the step or hook that has it fails); 2 for `--duration`. It replaces `AUTOMETA_INVALID_DURATION`.
 
-**Meaning.** A timeout given as a string is not a duration. Accepted forms are a number of milliseconds, or a string such as `'500ms'`, `'30s'`, `'2m'`, `'1.5h'`.
+**Meaning.** A timeout, or a duration under `perf`, is not a duration. A timeout accepts a number of milliseconds, or a string such as `'500ms'`, `'30s'`, `'2m'`, `'1.5h'`; a duration under `perf` also takes hours, minutes and seconds together (`'1m30s'`): see [Durations under `perf`](./configuration.md#durations-under-perf).
 
-**Emitted by.** `@autometa/executor` (`packages/executor/src/timeouts.ts`, class `InvalidDurationError`, a `DiagnosticError`).
+**Emitted by.** `@autometa/executor` (`packages/executor/src/timeouts.ts`, class `InvalidDurationError`, a `DiagnosticError`), `@autometa/config` (in the message of a refused `perf` key) and `@autometa/cli` (`autometa perf --duration`).
 
 **Message.**
 
@@ -569,6 +581,12 @@ When("the nightly report is generated", { timeout: "30sec" as never }, async ({ 
 Use `30_000` instead. A scenario's or the config's `test.timeout` also accepts `"30s"` or `{ duration: 30, unit: "s" }`. Catching it in code: the error is an `InvalidDurationError`, exported from `@autometa/executor`, and a `DiagnosticError`, so `isDiagnosticError(error) && error.code === "AM1007"` holds. It is not a `TypeError`.
 
 The same error comes from a scenario or hook timeout, or from `test.timeout` when it reaches the executor (`Timeout "30sec" of config \`test.timeout\` ...`). Config validation may reject a malformed `test.timeout` earlier.
+
+**Under `perf`.** A config whose `perf` has a duration that is not one is refused as it loads, with the key's path and this message:
+
+```text
+AM1007: "1 minute" is not a duration: use a number of milliseconds or a string such as '500ms', '30s', '1.5h' or '1m30s'
+```
 
 **Fix.** Use a unit the grammar accepts: `ms`, `s`, `m` or `h`, for example `"30s"`.
 
@@ -1062,15 +1080,17 @@ pnpm exec autometa verify --strict; echo $?    # AM1027 ..., then 4
 
 **Status:** emitted. **Severity:** warning. **Exit code:** `autometa verify` and `autometa steps` exit `0`, or `4` under `--strict`. The [preflight](./cli.md#the-preflight) of `autometa run` prints it and the run goes on, unless `--strict`, which stops the run with `4`.
 
-**Meaning.** A feature, a rule, a scenario, an outline or an Examples block of a selected feature carries the tag `@perf`, or a tag that starts with `@perf:` (`@perf:load`, `@perf:soak`). Those tags are reserved for the performance mode, so giving them a meaning later changes nothing for a suite that does not use them. They do nothing on any host: a scenario that carries one runs as any other. The warning is given once for each place a tag is written (a tag on a feature is not repeated for the scenarios under it). Tags are case-sensitive, so `@Perf` and `@performance` are other tags and are not reserved. [Reserved tags](./cli.md#reserved-tags) lists every tag Autometa gives a meaning or reserves.
+**Meaning.** A feature, a rule, a scenario, an outline or an Examples block of a selected feature carries a tag that starts with `@perf:` but is not one [performance mode](./cli.md#autometa-perf) reads. It reads two: `@perf`, which puts a scenario in a load, and `@perf:weight=<number>`, which also weights it. Any other `@perf:` tag (`@perf:load`, `@perf:wieght=3`) still puts the scenario in a load and does nothing more, which is seldom what was meant. When the tag looks like a misspelling of one it reads, the message says which. The warning is given once for each place a tag is written (a tag on a feature is not repeated for the scenarios under it). Tags are case-sensitive, so `@Perf` and `@performance` are other tags and are not checked. `@perf` and a well-formed weight never warn, under any command. [Reserved tags](./cli.md#reserved-tags) lists every tag Autometa gives a meaning.
 
-**Emitted by.** `planProject` in `@autometa/project`, from the tags the feature parser found (`reservedTags` on each feature of the model). Reported by [`autometa verify`](../../how-to/checking/verify-your-project.md), [`autometa steps`](./cli.md#autometa-steps) and the preflight of `autometa run`, with the file and the line of the element the tag is on.
+**Emitted by.** `planProject` in `@autometa/project`, from the tags the feature parser found (`reservedTags` on each feature of the model), read with `readPerfTag`, the grammar `autometa perf` uses. Reported by [`autometa verify`](../../how-to/checking/verify-your-project.md), [`autometa steps`](./cli.md#autometa-steps) and the preflight of `autometa run`, with the file and the line of the element the tag is on.
 
 **Message.**
 
 ```text
-AM1028: The @perf:load tag on Scenario "A flat white is ordered" is reserved: @perf and every tag that starts with @perf: belong to the performance mode, so the tag does nothing.
-    Rename the tag, so that it does not take on a meaning when the performance mode arrives.  (features/orders.feature:4)
+AM1028: The @perf:wieght=3 tag on Scenario "A flat white is ordered" is not a tag performance mode reads: it reads @perf and @perf:weight=<number>, so this tag does nothing.
+    Did you mean @perf:weight=3?  (features/orders.feature:4)
+AM1028: The @perf:load tag on Scenario "A flat white is ordered" is not a tag performance mode reads: it reads @perf and @perf:weight=<number>, so this tag does nothing.
+    Rename or remove the tag.  (features/orders.feature:4)
 ```
 
 **Triggered by.**
@@ -1078,12 +1098,12 @@ AM1028: The @perf:load tag on Scenario "A flat white is ordered" is reserved: @p
 ```gherkin title="features/orders.feature"
 Feature: Orders
 
-  @perf:load
+  @perf:wieght=3
   Scenario: A flat white is ordered
     Given a till
 ```
 
-**Fix.** Rename the tag (`@load-test`, `@slow`), and rename it in any `--tags` expression or `test.tagFilter` that mentions it.
+**Fix.** Write the tag performance mode reads (`@perf:weight=3`, or `@perf`), or rename a tag that is not about a load (`@load-test`, `@slow`), and rename it in any `--tags` expression or `test.tagFilter` that mentions it.
 
 ### `AM1029` {#am1029}
 
@@ -2791,7 +2811,7 @@ export const cafe = root.group("cafe", {
 
 **Status:** emitted. **Severity:** error. **Exit code:** `1` when it fails a step or hook.
 
-**Meaning.** A fixture, or a hook, read a fixture of a narrower scope. A fixture may read only fixtures of its own scope or a wider one: a `run` fixture reads `run`; a `worker` fixture reads `run` and `worker`; a `feature` fixture adds `feature`; a `scenario` fixture reads anything. A worker or run fixture's world has no scenario in it, and the hooks that run once per worker or run have the same world. TypeScript turns the read into an error when it can see it; this is the run-time check that covers the rest, including a fixture that hands a narrower one on unchanged, which compiles. The message names both fixtures, with the scope of each and the node that declares the narrower one. `current()` is not a way round it: called while a factory runs, it is refused ([AM2502](#am2502)).
+**Meaning.** A fixture, or a hook, read a fixture of a narrower scope. A fixture may read only fixtures of its own scope or a wider one: a `run` fixture reads `run`; a `worker` fixture reads `run` and `worker`; a `vu` fixture reads `run`, `worker` and `vu`; a `feature` fixture reads `run`, `worker` and `feature`; a `scenario` fixture reads anything. `vu` and `feature` cannot read each other: a virtual user of a load keeps theirs from one feature file to the next, and every user shares a feature file's. A worker or run fixture's world has no scenario in it, and the hooks that run once per worker or run have the same world. TypeScript turns the read into an error when it can see it; this is the run-time check that covers the rest, including a fixture that hands a narrower one on unchanged, which compiles. The message names both fixtures, with the scope of each and the node that declares the narrower one. `current()` is not a way round it: called while a factory runs, it is refused ([AM2502](#am2502)).
 
 **Emitted by.** `@autometa/suite-tree` (`scopeViolation` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`, thrown by the read.
 
@@ -4351,7 +4371,7 @@ api.registerPanel({
 
 **Status:** emitted. **Severity:** error (a `ReportError`, a `DiagnosticError`). **Exit code:** 2 for the `autometa-report` command.
 
-**Meaning.** `autometa-report` was given [several Messages files](./report.md#one-report-from-several-shards) that are not the shards of one run: one scenario is in two of them, a feature file differs between two, they name different repositories, revisions, implementations or [environments](./report.md#shards-and-environments) (one that records an environment and one that records none differ too), or a file is named twice. Nothing is written, and a history is not changed.
+**Meaning.** `autometa-report` was given [several Messages files](./report.md#one-report-from-several-shards) that are not the shards of one run: one scenario is in two of them, a feature file differs between two, they name different repositories, revisions, implementations or [environments](./report.md#shards-and-environments) (one that records an environment and one that records none differ too), a file is named twice, or two of them each hold a [load's summary](./messages.md#autometa-media-types): a report shows one load, and would show the first one's verdict for both. Nothing is written, and a history is not changed.
 
 **Emitted by.** `@autometa/report` (`packages/report/src/build.ts`).
 
@@ -4361,6 +4381,7 @@ api.registerPanel({
 AM3413: These Messages files cannot be one report: the scenario "Pay for an order" (features/pay.feature:4) is in both "shard-1.ndjson" and "shard-2.ndjson".
 AM3413: These Messages files cannot be one report: the environment is "domain" in "domain.ndjson" and "component" in "component.ndjson".
 AM3413: These Messages files cannot be one report: the environment is "ci" in "shard-2.ndjson" and "shard-1.ndjson" records none.
+AM3413: These Messages files cannot be one report: a load summary is in "monday.ndjson" and another in "tuesday.ndjson": a report shows one load, so build a report from each load's stream on its own.
 ```
 
 **Triggered by.**
@@ -4368,9 +4389,10 @@ AM3413: These Messages files cannot be one report: the environment is "ci" in "s
 ```bash
 autometa-report reports/shard-1.ndjson reports/whole-run.ndjson   # the second holds the first's scenarios too
 autometa-report reports/domain.ndjson reports/component.ndjson    # runs of two environments
+autometa-report reports/monday.ndjson reports/tuesday.ndjson       # two loads, each with its summary
 ```
 
-**Fix.** Name one file for each shard of one run. If a shard was run again, keep only its newer file, and clear the folder of files an earlier run left. Build a report of its own for each environment. Run every shard with the same environment and the same version of Autometa.
+**Fix.** Name one file for each shard of one run. If a shard was run again, keep only its newer file, and clear the folder of files an earlier run left. Build a report of its own for each environment, and for each load. Run every shard with the same environment and the same version of Autometa.
 
 ### `AM3414` {#am3414}
 
@@ -4534,6 +4556,223 @@ pnpm exec autometa run --watch    # on a machine whose limit on file watches is 
 ```
 
 **Fix.** On Linux, raise `fs.inotify.max_user_watches` (and `max_user_instances`) with `sysctl`, or close the other tools that watch the same files. Check that the project folder exists and is readable. Without `--watch`, run `pnpm exec autometa run` each time you want a run.
+
+## AM36xx: performance mode
+
+The codes of [`autometa perf`](./cli.md#autometa-perf), which runs the scenarios tagged `@perf` as a load against the origins the environment lists in `perf.targets` (see [Configuration](./configuration.md#perf)). Each stops the command before or as soon as it happens, with exit code 2: a load that starts by mistake is worse than one that does not start.
+
+### `AM3601` {#am3601}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2.
+
+**Meaning.** A request of the load went to an origin the environment's `perf.targets` does not list, so it was refused before it was sent and the load stopped. No iteration starts after it; those already running end, and the figures so far are kept. The check covers requests through `fetch` and Autometa's HTTP clients, not an undici call given a dispatcher of its own, nor a `Client` or `Pool` set as the global dispatcher, nor what a hook or step sends through a global dispatcher it has just set itself. Each request is checked after request plugins have set where it goes, and each redirect's hop after redirects, before anything is sent there. It does not cover `node:http`, `node:https` or other clients that open sockets themselves (a database driver, a raw socket). A client given a transport of your own that follows redirects itself, or your own code that follows them inside a dispatcher, is checked for what Autometa sees it send, not for the redirects followed inside it. A request that names no absolute URL, a relative one say, cannot be checked, so it is refused too. During a load, a `dispatcher` given to `new Request(url, { dispatcher })` is not used: the request is sent with the global dispatcher, so that every hop of a redirect is checked. Give it to `fetch`'s second argument instead. The global dispatcher is a guard during a load: see [what a load changes about it](../../how-to/running/run-a-load-test.md).
+
+**Emitted by.** `@autometa/cli` (`packages/cli/src/perf/targets.ts`).
+
+**Message.**
+
+```text
+AM3601: A request went to https://payments.example.test, which the "load" environment's perf.targets does not list (http://127.0.0.1:4000). The load stopped before sending it. Add the origin to environments.load.perf.targets if the load should reach it.
+AM3601: A request named no absolute URL, so it cannot be checked against the "load" environment's perf.targets (http://127.0.0.1:4000). The load stopped before sending it. Give the request an absolute URL.
+AM3601: A request was redirected from http://127.0.0.1:4000 to https://payments.example.test, which the "load" environment's perf.targets does not list (http://127.0.0.1:4000). The load stopped before sending it. Add the origin to environments.load.perf.targets if the load should reach it.
+```
+
+**Triggered by.** A step that calls a service the load was not pointed at (a payment provider, an identity server), a base URL read from another environment, or a redirect to another host.
+
+**Fix.** If the load should reach the origin, add it to `environments.<name>.perf.targets`. A leading `*.` matches its subdomains: `https://*.staging.example.test`. If it should not, give the step a stub for it in the load's environment.
+
+### `AM3602` {#am3602}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2.
+
+**Meaning.** The load asks for more virtual users, a higher rate or a longer run than its limits allow, so it does not start. The limits are the environment's `perf.limits`, or 100 virtual users, 200 arrivals a second and 15 minutes when it sets none. The check is on the model as it will run, after `--vus`, `--rate`, `--duration` and `--iterations`. A closed model that only counts iterations has no length to check, beyond its warm-up: it starts, and is stopped at the duration limit, which is not this error.
+
+**Emitted by.** `@autometa/cli` (`packages/cli/src/perf/model.ts`).
+
+**Message.**
+
+```text
+AM3602: The load asks for 101 virtual users, above its limit of 100. Raise environments.<name>.perf.limits.vus if the target can take it.
+AM3602: The load asks for 300 arrivals a second, above its limit of 200. Raise environments.<name>.perf.limits.rate if the target can take it.
+AM3602: The load asks for 16m, above its limit of 15m. Raise environments.<name>.perf.limits.duration if the target can take it.
+```
+
+**Triggered by.** A model or a command-line override bigger than the ceilings, such as `--vus 500` on an environment with no `limits`.
+
+**Fix.** Ask for less, or raise the limit in the environment when its target is sized for it: `limits: { vus: 250, duration: "30m" }`.
+
+### `AM3603` {#am3603}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2.
+
+**Meaning.** The environment `autometa perf` runs in declares no `perf` block, so there is no load to run and no targets to allow. With no `-e`, the command ran in `default`, which cannot declare one.
+
+**Emitted by.** `@autometa/cli` (`packages/cli/src/commands/perf.ts`).
+
+**Message.**
+
+```text
+AM3603: The "load" environment declares no load. Add one under environments.load.perf, with the origins it may reach and its model: perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, iterations: 20 } }.
+AM3603: A load runs in an environment that declares one: pick it with -e <name>, and give it perf under environments.<name>.perf. default cannot declare perf, so no run loads a target by accident.
+```
+
+**Triggered by.** `autometa perf` without `-e`, or with an environment that has no `perf`.
+
+**Fix.** Pass `-e <name>` for an environment with a `perf` block, or add one to it (see [Configuration](./configuration.md#perf)).
+
+### `AM3604` {#am3604}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2 from `autometa perf`; `4` from `autometa verify`. The [preflight](./cli.md#the-preflight) of `autometa run` prints it and the run goes on, since a plain run gives the tag no meaning; `--strict` stops it with `4`.
+
+**Meaning.** A scenario's `@perf:weight=` tag does not give a number above 0, so a load cannot weight its mix. `autometa perf` does not start; `verify` and the preflight of `autometa run` say so before any load is tried, under the same code and from the same grammar.
+
+**Emitted by.** `planProject` in `@autometa/project` at plan time, and `@autometa/cli` (`packages/cli/src/perf/selection.ts`) at load time.
+
+**Message.**
+
+```text
+AM3604: The @perf:weight=0 tag on Scenario "Order a drink" gives no weight a load can use: a weight is a number above 0, such as @perf:weight=3.
+AM3604: "Ordering › Order a drink" has @perf:weight=many, but a weight is a number above 0, such as @perf:weight=3.
+```
+
+The first is the plan's, with the file and line of the element the tag is on; the second is `autometa perf`'s, with the scenario's full name.
+
+**Triggered by.** `@perf:weight=0`, a negative number, a word, or nothing after the `=`.
+
+**Fix.** Give a positive number, such as `@perf:weight=3`, or remove the tag for the default weight of 1. An outline's weight is shared by its rows.
+
+### `AM3605` {#am3605}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2.
+
+**Meaning.** No scenario the command registered carries `@perf` or a `@perf:` tag, so the load has nothing to run. `--tags` and `test.tagFilter` can narrow the load, never widen it.
+
+**Emitted by.** `@autometa/cli` (`packages/cli/src/commands/perf.ts`).
+
+**Message.**
+
+```text
+AM3605: No scenario is in the load. Tag the scenarios to run under load @perf, or @perf:weight=N to weight them; a tag on the feature takes in every scenario of it.
+```
+
+**Triggered by.** A suite with no `@perf` tags yet, paths or `-g`/`-m` that leave out the tagged features, or a `--tags` expression that excludes them.
+
+**Fix.** Tag the scenarios to load, or widen the paths and the expression.
+
+### `AM3606` {#am3606}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2.
+
+**Meaning.** `perf.thresholds.scenarios` names a scenario that is not in the load, `perf.thresholds.steps` names an expression that no step definition of the load's features has, or `perf.thresholds.periods` names a period that `perf.periods` does not declare. The names under a period's thresholds are checked the same way, and the message gives the path they were written under. The load does not start: a name that does not match would only fail at the end of a long load. A bound on an operation is not checked here, since an operation is known only once it is called; one no call reached fails at the end.
+
+**Emitted by.** `@autometa/cli` (`packages/cli/src/perf/thresholds.ts`).
+
+**Message.**
+
+```text
+AM3606: perf.thresholds.scenarios names "Ordering › Order drinks", which is not a scenario of the load. Name one as the summary shows it: "Ordering › Order a drink", "Ordering › Read the menu".
+AM3606: perf.thresholds.steps names "I order a {string}", which is not the expression of a step definition the load uses. A step is named by its definition's expression, as written in the step file: "I order an {string}", "I read the menu".
+AM3606: perf.thresholds.periods names "lunch", which is not a period of perf.periods. Name one it declares: "search alone", "search under the feed".
+```
+
+**Triggered by.** A renamed scenario, step or period, a scenario named without its feature (`Order a drink` for `Ordering › Order a drink`), or a step named by its text (`I order an "espresso"`) and not its expression.
+
+**Fix.** Copy the name from the message, or from the summary of a load.
+
+### `AM3607` {#am3607}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2.
+
+**Meaning.** `autometa perf --workers <n>` asks for more worker processes than the load has virtual users: a closed model's `vus`, or an open model's `maxVus`. Each worker carries one user at least, so the extra ones would have nothing to do. Nothing is sent.
+
+**Emitted by.** `@autometa/cli` (`packages/cli/src/commands/perf.ts`).
+
+**Message.**
+
+```text
+AM3607: --workers 4 is more workers than the load has virtual users (2): each worker carries one at least. Use fewer workers, or more users.
+```
+
+**Triggered by.** `--workers` raised for a bigger machine while `--vus` (or the environment's model) stayed small.
+
+**Fix.** Lower `--workers`, or raise `--vus`.
+
+### `AM3608` {#am3608}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 1.
+
+**Meaning.** One of a load's worker processes ended before it said its share was done: it crashed, ran out of memory, or was killed. It stops the load: the other workers are stopped, the figures measured so far are printed and judged, and the summary names the worker: `Worker 2 stopped the load: ` and this message. The load-summary record's `stoppedBy` is `{ worker, error }`. The command exits with `1`, or with `8` when a threshold failed as well. A worker sends its figures before it tears down. One that ends while tearing down does not stop the load: the others carry on, its share is counted, and the message, `Worker 2 of the load ended while it tore down, after its figures were counted`, is listed in the record's `teardownFailures` as `{ kind: "worker", worker, error, count }`, under the line `Teardown failed · worker 2`. The command then exits with `1`, or `8` when a threshold failed as well.
+
+**Emitted by.** `@autometa/cli` (`packages/cli/src/perf/pool.ts`).
+
+**Message.**
+
+```text
+AM3608: Worker 2 of the load ended before its share was done (exit code 134).
+```
+
+**Triggered by.** A worker that runs out of memory (exit code 134), a suite that calls `process.exit`, or a worker killed from outside.
+
+**Fix.** Read what the worker wrote before it ended, above the message. For memory, carry fewer virtual users in each worker: use more workers, or fewer users.
+
+### `AM3609` {#am3609}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2.
+
+**Meaning.** `perf.thresholds.scenarios` names a scenario by its full name, and two features of the load have a scenario of that name. The load does not start: a bound that could mean either would judge the wrong one. Name it with its feature's file instead, as `"<file>: <full name>"`; that form always names one scenario.
+
+**Emitted by.** `@autometa/cli` (`packages/cli/src/perf/thresholds.ts`).
+
+**Message.**
+
+```text
+AM3609: perf.thresholds.scenarios names "Order a coffee", which two features have: features/orders.feature and features/kiosk.feature. Say which, as "<file>: <full name>": "features/orders.feature: Order a coffee", "features/kiosk.feature: Order a coffee".
+```
+
+**Triggered by.** Two features that each have a scenario of one name, such as a counter and a kiosk that both order a coffee, with a threshold on that name.
+
+**Fix.** Copy the qualified form for the one you mean from the message: `scenarios: { "features/kiosk.feature: Order a coffee": { p95: "< 1s" } }`. To bound both, write both.
+### `AM3610` {#am3610}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2.
+
+**Meaning.** The groups of `perf.groups` do not share out the load's scenarios: a scenario is selected by two groups or by none, or a group selects no scenario. The load does not start. A scenario has one set of figures, so it cannot run under two models, and one that no group takes would drop out of the load without a word.
+
+**Emitted by.** `@autometa/cli` (`packages/cli/src/perf/groups.ts`).
+
+**Message.**
+
+```text
+AM3610: "Menu updates › Change a price" (features/menu-updates.feature) is selected by two groups, "feed" and "search". A scenario runs in one group: change a select, or the scenario's tags, so that only one takes it.
+AM3610: No group selects "Ordering › Read the menu" (features/ordering.feature), a scenario of the load. Every scenario of the load runs in a group: give it a tag a group's select takes, or narrow the load with --tags.
+AM3610: The "feed" group selects no scenario of the load (select: "@feed"). Give a scenario of the load a tag it selects, or remove the group.
+```
+
+**Triggered by.** Two `select` expressions that overlap, a scenario tagged `@perf` without a tag any group selects, a tag renamed in the features and not in the config, or `-t`, `-g`, `-m` or a path that takes every scenario of a group out of the load.
+
+**Fix.** Change the `select` expressions or the tags so that each scenario of the load has one group. To run part of the load, leave out the whole group in a `perf` of another environment. See [Give groups of scenarios a model each](../../how-to/running/scale-a-load-test.md#give-groups-of-scenarios-a-model-each).
+
+### `AM3611` {#am3611}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2.
+
+**Meaning.** `perf.periods` describes windows a load cannot keep: two of them overlap, one does not close after it opens, one has a time that is not a whole second, two are the `baseline`, or one closes after the load's planned end. An iteration belongs to one period at most, and nothing is due after the load's end. The load does not start. The planned end is known when the model, or every group's model, says how long it runs; a load that counts iterations has none, so only the other checks apply.
+
+**Emitted by.** `@autometa/cli` (`packages/cli/src/perf/periods.ts`).
+
+**Message.**
+
+```text
+AM3611: perf.periods "search alone" (0:00-1:00) and "search under the feed" (0:30-6:00) overlap. An iteration belongs to one period at most: close one no later than the other opens.
+AM3611: perf.periods "search alone" opens at 2:00 and closes at 1:00: from comes before to.
+AM3611: perf.periods "search alone" and "search under the feed" are both the baseline: one period at most is the one the others are compared with.
+AM3611: perf.periods "search under the feed" closes at 6m, after the load's planned end, 5m 15s: nothing is due after it. Close the period by then, or make the load longer.
+AM3611: perf.periods "search alone" has a time that is not a whole second (1500ms): a period opens and closes on a second.
+```
+
+**Triggered by.** A `from` or `to` changed in one period and not its neighbour, or a model shortened, by config or by `--duration`, so that a period now runs past it.
+
+**Fix.** Close each period no later than the next opens, mark one `baseline` at most, and keep every `to` within the load's length, or make the load longer.
 
 ## AM37xx: UI layer {#am37xx-ui-layer}
 

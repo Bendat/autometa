@@ -3,6 +3,8 @@
  * hooks, one untimed iteration of each scenario as a smoke gate, the measured load, then the `afterAll` hooks.
  * Nothing here reads config or the command line: the caller hands it the registered scenarios and the model.
  */
+import { redact } from "@autometa/env";
+import { perfDurationMs, type PerfConfig } from "@autometa/config";
 import type { EventDispatcher } from "@autometa/events";
 import { installConsoleCapture, isConsoleCaptured, releaseConsoleCapture } from "@autometa/executor/internal";
 import type { LoadTeardownFailure } from "@autometa/messages";
@@ -157,32 +159,41 @@ export const DEFAULT_GROUP = "default";
 /** How often a group waiting for its start looks whether the load has been stopped. */
 const WAIT_SLICE_MS = 100;
 
-/** Waits until the clock reads `at`, or the load is stopped. */
 /** How long a stopped or failed load waits for the iterations still running, by default (PF11). */
 export const STOP_GRACE_MS = 30_000;
 
+/** What set-up or a smoke iteration came to when the grace from a stop ran out first. */
+const ABANDONED: unique symbol = Symbol("abandoned");
+
+/** A load's grace in milliseconds: its environment's `perf.grace`, or {@link STOP_GRACE_MS}. */
+export const graceMsOf = (perf: Pick<PerfConfig, "grace">): number =>
+  perf.grace !== undefined ? perfDurationMs(perf.grace) : STOP_GRACE_MS;
+
 /**
  * What a load rejects with when an iteration, or what records it, threw (D-228): `cause` is the first to throw, and
- * `abandoned` the iterations still running when the grace ran out. A cause's exit code is its own.
+ * `abandoned` the iterations still running when the grace, `graceMs`, ran out. A cause's exit code is its own.
  */
 export class LoadFailure extends Error {
   override readonly name = "LoadFailure";
   readonly cause?: unknown;
   readonly abandoned: number;
+  readonly graceMs: number;
   readonly exitCode?: number;
 
-  constructor(cause: unknown, abandoned: number) {
+  constructor(cause: unknown, abandoned: number, graceMs: number) {
     const message = cause instanceof Error ? cause.message : String(cause);
     const lost = abandoned === 1 ? "1 iteration" : `${abandoned} iterations`;
     super(abandoned > 0 ? `${message}, ${lost} abandoned after the grace` : message);
     // As the package's other errors set it: the compiled library has no `cause` option.
     Object.defineProperty(this, "cause", { configurable: true, enumerable: false, writable: false, value: cause });
     this.abandoned = abandoned;
+    this.graceMs = graceMs;
     const code = (cause as { exitCode?: unknown } | undefined)?.exitCode;
     if (typeof code === "number") this.exitCode = code;
   }
 }
 
+/** Waits until the clock reads `at`, or the load is stopped. */
 async function waitUntil(clock: DriverClock, at: number, signal: AbortSignal | undefined): Promise<void> {
   while (!signal?.aborted && clock.now() < at) {
     // eslint-disable-next-line no-await-in-loop -- one slice at a time, so a stop is seen
@@ -260,6 +271,8 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
   }
   const { load, signal } = options;
   const clock = options.clock ?? realClock;
+  // How long a stop, a failure, the schedule's end and the tear-down wait for what is still running (D-228).
+  const graceMs = options.graceMs ?? STOP_GRACE_MS;
   const seed = options.seed ?? DEFAULT_SEED;
   const grouped = options.groups !== undefined;
   const mix = options.mix ?? options.groups?.flatMap((group) => group.mix) ?? load.scenarios().map((scenario) => ({ scenario, weight: 1 }));
@@ -283,7 +296,6 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
     if (!setUpBegun) return [];
     // The tear-down has the grace too (D-228): one still running then is a failure of its own, named by the fixture or
     // hook it was inside, and the load goes on to its summary.
-    const graceMs = options.graceMs ?? STOP_GRACE_MS;
     const watch = watchTeardown();
     const graceOver = new AbortController();
     const torn = watch.run(() => load.tearDown());
@@ -299,6 +311,31 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       teardownFailureOf(failure, smokePassOnly || (options.smoke !== false && failure.virtualUser === SMOKE_USER_ID))
     );
   };
+  /**
+   * `work` before the load, set-up or a smoke iteration, which a stop ends as it ends the load's iterations: once the
+   * grace from the stop is over, whatever is still running is abandoned, and {@link ABANDONED} is what it came to.
+   */
+  const untilStopped = async <T>(work: Promise<T>): Promise<T | typeof ABANDONED> => {
+    if (signal === undefined) return work;
+    // Aborted once it is settled, which also takes the listener off the stop.
+    const over = new AbortController();
+    const graceOver = new Promise<typeof ABANDONED>((resolve) => {
+      const arm = (): void =>
+        void clock.sleep(graceMs, over.signal).then(() => {
+          if (!over.signal.aborted) resolve(ABANDONED);
+        });
+      if (signal.aborted) arm();
+      else signal.addEventListener("abort", arm, { once: true, signal: over.signal });
+    });
+    try {
+      const ended = await Promise.race([work, graceOver]);
+      // What it says once it does end is not waited for.
+      if (ended === ABANDONED) work.catch(() => undefined);
+      return ended;
+    } finally {
+      over.abort();
+    }
+  };
   const loaded = async (): Promise<LoadOutcome> => {
     // The stop is read again at each step of getting ready: a load stopped before it starts sets nothing up, one stopped
     // during its set-up runs no smoke pass, and one stopped during the smoke pass runs no more of it. None starts a worker.
@@ -307,23 +344,32 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
     if (!stopped()) {
       options.onPhase?.("set-up");
       setUpBegun = true;
-      await load.setUp();
+      // A worker's share (no smoke pass here) goes on as a share stopped before it started, with nothing measured: the
+      // main process, not a worker, says the load did not start.
+      const setUp = await untilStopped(load.setUp());
+      if (setUp === ABANDONED && options.smoke !== false) return { kind: "cut-short", phase: "set-up", graceMs };
     }
     // Set up, or stopped before it: a worker says it is ready, and waits for the pool to start every worker together.
     await options.afterSetUp?.();
     if (!stopped() && options.smoke !== false) {
       options.onPhase?.("smoke");
       // The smoke gate: each scenario once, untimed. One that fails here would fail every iteration.
+      let abandonedIn: string | undefined;
       const failures = await onTheTerminal(async () => {
         const failed: SmokeFailure[] = [];
         for (const { scenario } of mix) {
           if (stopped()) break;
           // eslint-disable-next-line no-await-in-loop -- one at a time, before any load
-          const result = await load.iterate(scenario, { vu: 0, timed: false });
+          const result = await untilStopped(load.iterate(scenario, { vu: 0, timed: false }));
+          if (result === ABANDONED) {
+            abandonedIn = scenario.fullName;
+            break;
+          }
           if ("error" in result) failed.push({ scenario: scenario.fullName, error: result.error });
         }
         return failed;
       });
+      if (abandonedIn !== undefined) return { kind: "cut-short", phase: "smoke", scenario: abandonedIn, graceMs };
       if (failures.length > 0) {
         return { kind: "smoke-failed", failures };
       }
@@ -594,7 +640,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
         const arm = (): void => {
           if (armed) return;
           armed = true;
-          void clock.sleep(options.graceMs ?? STOP_GRACE_MS, over.signal).then(resolve);
+          void clock.sleep(graceMs, over.signal).then(resolve);
         };
         if (halt.signal.aborted) arm();
         else halt.signal.addEventListener("abort", arm, { once: true });
@@ -621,7 +667,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
         stopHolding();
       }
     }
-    if (failure) throw new LoadFailure(failure.error, abandoned);
+    if (failure) throw new LoadFailure(failure.error, abandoned, graceMs);
     /** Of counts so far, those not sent with a window: all of them without onWindow, as with the figures. */
     const notSent = (total: OpenModelSummary, sentSoFar: OpenModelSummary): OpenModelSummary => ({
       arrived: total.arrived - sentSoFar.arrived,
@@ -656,10 +702,11 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
   } catch (error) {
     // The load's own error is the one thrown: what failed in tearing down after it is still said.
     for (const failure of mergeTeardownFailures(await tearDown(options.drive !== undefined))) {
-      process.emitWarning(`${teardownText(failure, { figuresComplete: false })}\n${failure.error}`);
+      // Masked as every line of a load is: a fixture's or hook's name, or what it threw, may hold a secret.
+      process.emitWarning(redact(`${teardownText(failure, { figuresComplete: false })}\n${failure.error}`));
     }
     throw error;
   }
-  const failed = await tearDown(outcome.kind === "smoke-failed" || options.drive !== undefined);
+  const failed = await tearDown(outcome.kind !== "ran" || options.drive !== undefined);
   return failed.length === 0 ? outcome : { ...outcome, teardownFailures: [...(outcome.teardownFailures ?? []), ...failed] };
 }

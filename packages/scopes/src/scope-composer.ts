@@ -43,6 +43,7 @@ function normalizeStepOptions(
     ...(options?.table !== undefined ? { table: options.table } : {}),
     ...(options?.transpose !== undefined ? { transpose: options.transpose } : {}),
     ...(options?.docString !== undefined ? { docString: options.docString } : {}),
+    ...(options?.perf !== undefined ? { perf: options.perf } : {}),
   };
 }
 
