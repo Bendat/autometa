@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { GeneratorHealth, generatorLines } from "./generator-health";
+import { LATE_START_MS } from "@autometa/messages/internal";
+
+import { GeneratorHealth, generatorLines, LOOP_DELAY_LIMIT_MS } from "./generator-health";
 
 /** A delay monitor whose p99 each window is set by the test. */
 const fakeMonitor = (p99sMs: number[]) => {
@@ -40,5 +42,11 @@ describe("generator health (PF25)", () => {
     });
     health.tick();
     expect(health.summary().cpuMs).toBe(2000);
+  });
+});
+
+describe("a late start", () => {
+  it("is later than the loop delay generator health holds healthy, so a healthy generator's jitter is never one", () => {
+    expect(LATE_START_MS).toBe(LOOP_DELAY_LIMIT_MS);
   });
 });

@@ -122,6 +122,50 @@ describe("the load driver", () => {
     expect(cuts).toBe(1);
   });
 
+  describe("a start's lateness", () => {
+    /** A clock whose timers wake `lateMs` after they were due: the lateness a busy event loop gives a start. */
+    const wakingLate = (lateMs: number): DriverClock => {
+      let shift = 0;
+      return {
+        now: () => clock.now() + shift,
+        sleep: async (ms, signal) => {
+          await clock.sleep(ms, signal);
+          shift += lateMs;
+        },
+      };
+    };
+    const secondStart = async (lateMs: number, model: "paced" | "open"): Promise<CompletedIteration<string>> => {
+      const done: CompletedIteration<string>[] = [];
+      const common = { clock: wakingLate(lateMs), pick: () => "s", iterate: () => undefined, onIteration: (i: CompletedIteration<string>) => void done.push(i) };
+      await settle(
+        model === "paced"
+          ? countedClosed({ ...common, vus: 1, iterations: 2, pacingMs: 100 })
+          : countedOpen({ ...common, stages: [{ durationMs: 200, from: 10, to: 10 }], maxVus: 1 })
+      );
+      // The first starts at 0, with no wait; the second is due at 100 ms, and its timer wakes `lateMs` after.
+      expect(done[1]?.dueAt).toBe(100);
+      return done[1] as CompletedIteration<string>;
+    };
+
+    it.each(["paced", "open"] as const)("is timer jitter up to 50 ms, not a late start: %s", async (model) => {
+      for (const lateMs of [0.5, 5, 15, 49.9, 50]) {
+        // eslint-disable-next-line no-await-in-loop -- one load at a time, on the one fake clock
+        const started = await secondStart(lateMs, model);
+        expect(started.startedAt - started.dueAt).toBeCloseTo(lateMs, 6);
+        expect(started.late).toBe(false);
+      }
+    });
+
+    it.each(["paced", "open"] as const)("is a late start past 50 ms, and its latency still counts from when it was due: %s", async (model) => {
+      for (const lateMs of [50.5, 120]) {
+        // eslint-disable-next-line no-await-in-loop -- one load at a time, on the one fake clock
+        const started = await secondStart(lateMs, model);
+        expect(started.late).toBe(true);
+        expect(started.latencyMs).toBeCloseTo(lateMs, 6);
+      }
+    });
+  });
+
   describe("an open model that is stopped, or fails", () => {
     const stages = [{ durationMs: 1000, from: 10, to: 10 }];
 
@@ -366,7 +410,8 @@ describe("the load driver", () => {
       expect(done.map((i) => i.startedAt)).toEqual([0, 150, 300]);
       expect(done.map((i) => i.latencyMs)).toEqual([150, 200, 250]);
       expect(done.map((i) => i.serviceMs)).toEqual([150, 150, 150]);
-      expect(done.map((i) => i.late)).toEqual([false, true, true]);
+      // 50 ms behind is within the jitter a start is allowed; 100 ms behind is a late start.
+      expect(done.map((i) => i.late)).toEqual([false, false, true]);
     });
 
     it("with pacing, waits for the next slot when an iteration is quick", async () => {
@@ -522,7 +567,8 @@ describe("the load driver", () => {
       );
       expect(done.map((i) => i.serviceMs)).toEqual([150, 150, 150, 150]);
       expect(done.map((i) => i.latencyMs)).toEqual([150, 200, 250, 300]);
-      expect(done.map((i) => i.late)).toEqual([false, true, true, true]);
+      // Waiting 50 ms for the user is within a start's jitter; 100 and 150 ms are late starts.
+      expect(done.map((i) => i.late)).toEqual([false, false, true, true]);
     });
 
     it("drops an arrival when the queue is full, and counts it", async () => {

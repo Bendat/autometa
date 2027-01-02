@@ -312,6 +312,8 @@ During the load, an HTTP client your suite creates without a transport sends wit
 
 The generator measures itself too. If its event loop was held up for 50 ms or more (p99) for five seconds in a row, the latencies it measured include its own queueing, and the summary says so in one line: the load generator may be the bottleneck. Run fewer virtual users, and check before reading the figures as the target's.
 
+A scenario whose iterations started more than 50 ms after they were due says how many, as `12 iterations started more than 50 ms late`, and the report flags them as late starts. A start a few milliseconds late is timer jitter, the same delay the event loop gives anything, and is not counted. Later than 50 ms, the schedule itself slipped: an arrival waited for a free user (raise `maxVus`), a paced user's iterations took longer than its pacing, or the generator was overloaded. Either way, the latency counts from when the iteration was due.
+
 With workers, the main process measures itself apart from them. It runs no iteration, so its own delay never reaches the latencies; when it fell behind merging the workers' figures, the summary and the report's Run details say that instead: the live line and the stop checks may lag, and the figures themselves still hold.
 
 ## Read it in the report

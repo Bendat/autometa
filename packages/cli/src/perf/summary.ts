@@ -4,7 +4,14 @@
  * where they go.
  */
 import type { LoadSummaryRecord } from "@autometa/messages";
-import { abandonedText, assertionRecordsText, endedWorkersText, exampleLine, scenarioExample } from "@autometa/messages/internal";
+import {
+  abandonedText,
+  assertionRecordsText,
+  endedWorkersText,
+  exampleLine,
+  lateStartsText,
+  scenarioExample,
+} from "@autometa/messages/internal";
 
 import { formatMs } from "./format-ms";
 import { generatorLines } from "./generator-health";
@@ -64,7 +71,7 @@ export function summaryLines(
   for (const [at, scenario] of figures.scenarios.entries()) {
     const notes = [
       scenario.errors > 0 ? `${scenario.errors} failed` : undefined,
-      scenario.late > 0 ? `${scenario.late} started late` : undefined,
+      scenario.late > 0 ? lateStartsText(scenario.late) : undefined,
     ].filter((note): note is string => note !== undefined);
     lines.push(`  ${scenario.scenario}`, `    ${String(scenario.latency.count).padStart(6)}  ${percentiles(scenario.latency)}${notes.length > 0 ? `  ${notes.join(", ")}` : ""}`, ...exampleOf(at));
   }

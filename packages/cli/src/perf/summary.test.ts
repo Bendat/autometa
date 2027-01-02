@@ -40,7 +40,7 @@ describe("the load summary", () => {
     });
     expect(lines[0]).toBe("3 iterations in 1.00 s, 3.0 a second (seed 1)");
     expect(lines).not.toContain("The load was stopped before it ran its course: these figures cover what ran.");
-    expect(lines.join("\n")).not.toMatch(/dropped|set-up|outside any iteration|started late/u);
+    expect(lines.join("\n")).not.toMatch(/dropped|set-up|outside any iteration|started more than/u);
     expect(lines).toContain("  createOrder");
     expect(lines.some((line) => line.includes("201 × 2, 503 × 1"))).toBe(true);
     expect(lines.at(-1)).toBe("       1 × Ordering › Order a drink › When I order an espresso: Error: expected #");
