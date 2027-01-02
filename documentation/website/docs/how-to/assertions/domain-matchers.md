@@ -148,16 +148,62 @@ Subject: lines (1 row). Compared: drink, quantity.
   lines[0].quantity: expected 2, received 1
 ```
 
+## Compose another matcher
+
+A matcher's definition exposes `check`, the function it was defined with, so one `check` can call another's and return its verdict, as with `assertionChecks`. The types are the ones you wrote: the arguments are checked, and an asynchronous `check` gives a promise.
+
+Here `toBeInStock` asks a stock system, so its `check` is asynchronous, and `toBeMakeable` is built on it, which makes it asynchronous too:
+
+```ts title="src/matchers/in-stock.ts" file=packages/autometa/src/__tests__/domain-matchers/in-stock.ts
+import { defineMatcher } from "@autometa/autometa";
+
+/** What the café's stock system answers, over the network or from a database. */
+export interface Stock {
+  countOf(drink: string): Promise<number>;
+}
+
+/** `await ensure("Latte").toBeInStock(stock)`: asynchronous, because its `check` returns a promise. */
+export const toBeInStock = defineMatcher({
+  check: async (drink: string, stock: Stock) => ({
+    pass: (await stock.countOf(drink)) > 0,
+    message: (negated) => `${drink} is ${negated ? "" : "not "}in stock`,
+  }),
+});
+
+/** A matcher built on another: its verdict is the one `toBeInStock` gives for the line's drink. */
+export const toBeMakeable = defineMatcher({
+  check: (line: { readonly drink: string }, stock: Stock) => toBeInStock.check(line.drink, stock),
+});
+```
+
+**Await an asynchronous matcher**, so that the step waits there and a failure is reported at that line:
+
+```ts title="src/steps/orders.steps.ts" file=none reason="the calls a step makes; the matchers above are what the page checks"
+Then("the order can be made", async ({ state, ensure }) => {
+  await ensure(state.order.lines[0]).toBeMakeable(state.stock);
+});
+```
+
+```text
+expect(received).toBeMakeable({ countOf: [AsyncFunction: countOf] })
+Mocha is not in stock
+
+Received: { drink: 'Mocha' }
+```
+
+[Asynchronous matchers](./assertion-plugins.md#asynchronous-matchers) says what happens to one that is not awaited.
+
 ## Declare them
 
 ```ts title="src/suite.ts" file=packages/autometa/src/__tests__/domain-matchers/suite.ts region=suite
 import { defineSuite } from "@autometa/autometa";
 
+import { toBeInStock, toBeMakeable } from "./in-stock";
 import { toBePaidFor } from "./paid-order";
 import { toBeRefusedWith } from "./refusal";
 
 export const root = defineSuite({
-  assertions: { matchers: { toBePaidFor, toBeRefusedWith } },
+  assertions: { matchers: { toBeInStock, toBeMakeable, toBePaidFor, toBeRefusedWith } },
 });
 ```
 

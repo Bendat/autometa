@@ -2,7 +2,7 @@ import { parameterFlagProblem, warnIgnoredFlags } from "@autometa/cucumber-expre
 
 import { invalid } from "./errors";
 import { refuseUnknownKeys } from "./unknown-keys";
-import type { FacetContext, FacetDef, FacetMatcherNeed, MatcherDef, Narrowing, ParameterType } from "./types";
+import type { AnyMatcherDef, FacetContext, FacetDef, FacetMatcherNeed, MatcherDef, Narrowing, ParameterType } from "./types";
 
 /** What `defineParameterType` takes in the tree: Cucumber's own shape (D-27). */
 export interface ParameterTypeDefinition<N extends string, T> {
@@ -103,8 +103,15 @@ export interface MatcherVerdict {
 /** The run-time half of a matcher. */
 export interface MatcherRuntime {
   readonly subject?: string;
-  readonly check: (actual: unknown, ...args: any[]) => MatcherVerdict | Promise<MatcherVerdict>;
+  readonly check: (actual: unknown, ...args: any[]) => MatcherVerdict | PromiseLike<MatcherVerdict>;
 }
+
+/**
+ * What a synchronous `check` returns: a verdict. This overload is tried first, so that a check typed `any` or `never` is
+ * synchronous. The second member matches nothing more: it is there so that the compiler, trying this overload on an
+ * asynchronous check, still types the parameter of an inline `message`.
+ */
+type SyncVerdict = MatcherVerdict | (MatcherVerdict & PromiseLike<MatcherVerdict>);
 
 /**
  * A matcher for the `ensure` chain and for `is`: it appears where the subject fits `actual`'s type.
@@ -133,9 +140,22 @@ export interface MatcherRuntime {
  * });
  * ```
  *
+ * `check` may be asynchronous (return a promise). The chain can then be awaited, at that link or any later one: await
+ * it, and the step waits for the verdict there and fails at that line. One that is not awaited is still waited for when the
+ * step ends.
+ *
+ * ```ts
+ * export const toBeInStock = defineMatcher({
+ *   check: async (drink: string) => ({ pass: (await stockOf(drink)) > 0 }),
+ * });
+ * // await ensure("Latte").toBeInStock();
+ * ```
+ *
+ * The definition exposes `check`, so one matcher's check can call another's:
+ * `check: (order) => toBeInStock.check(order.drink)`.
+ *
  * A matcher that says what it proves gives its verdict at once: `check` returns the verdict, not a promise of one (a
- * compile error otherwise). The chain is returned before an asynchronous verdict arrives, so it could not say what was
- * proved.
+ * compile error otherwise). An asynchronous verdict arrives too late to narrow the chain's subject.
  *
  * `subject` is the noun for what the matcher checks: a failure and the assertion's record name it so, instead of `value`,
  * unless the chain names it with `ensure(x).as(...)` or `{ label }`.
@@ -149,8 +169,17 @@ export interface MatcherRuntime {
  */
 export function defineMatcher<S, const A extends readonly unknown[] = [], N extends Narrowing = never>(definition: {
   subject?: string;
-  check: (actual: S, ...args: A) => [N] extends [never] ? MatcherVerdict | Promise<MatcherVerdict> : MatcherVerdict;
-}): MatcherDef<S, A, N> {
+  check: (actual: S, ...args: A) => SyncVerdict;
+}): MatcherDef<S, A, N, false>;
+export function defineMatcher<S, const A extends readonly unknown[] = []>(definition: {
+  subject?: string;
+  check: (actual: S, ...args: A) => PromiseLike<MatcherVerdict>;
+}): MatcherDef<S, A, never, true>;
+export function defineMatcher<S, const A extends readonly unknown[] = []>(definition: {
+  subject?: string;
+  check: (actual: S, ...args: A) => MatcherVerdict | PromiseLike<MatcherVerdict>;
+}): MatcherDef<S, A>;
+export function defineMatcher(definition: { subject?: string; check: MatcherRuntime["check"] }): AnyMatcherDef {
   if (typeof definition?.check !== "function") {
     throw invalid("defineMatcher needs a check function: { check: (actual, ...args) => ({ pass }) }.");
   }
@@ -159,7 +188,7 @@ export function defineMatcher<S, const A extends readonly unknown[] = [], N exte
   if (subject !== undefined && (typeof subject !== "string" || subject.trim() === "")) {
     throw invalid("defineMatcher's subject is the noun for what the matcher checks, a non-empty string such as \"the repair job\".");
   }
-  return Object.freeze({ kind: "matcher" as const, check, ...(subject !== undefined ? { subject } : {}) }) as unknown as MatcherDef<S, A, N>;
+  return Object.freeze({ kind: "matcher" as const, check, ...(subject !== undefined ? { subject } : {}) }) as unknown as AnyMatcherDef;
 }
 
 /** The run-time half of a facet: what `defineFacet` keeps of the factory. */

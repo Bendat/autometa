@@ -900,3 +900,27 @@ describe("where a row says it was made", () => {
     expect(await captured(() => till(1).toBeBroken())).toBe(0);
   });
 });
+
+describe("a built-in check after an asynchronous matcher", () => {
+  const checked = () =>
+    extendEnsure({
+      matchers: { passesLater: () => new Promise<void>((resolve) => setTimeout(resolve, 1)) },
+      track: () => undefined,
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    }) as any;
+
+  it("gives the chain, not a promise, and is recorded when it runs", async () => {
+    for (const soft of [false, true]) {
+      const { rows, error } = await step(async () => {
+        const ensureAny = checked();
+        const chain = (soft ? ensureAny.soft : ensureAny)(1).passesLater().toBe(1);
+        // A soft chain hides its value.
+        expect(chain.value).toBe(soft ? undefined : 1);
+        chain.toBe(1).not.toBe(2);
+        await chain;
+      });
+      expect(error).toBeUndefined();
+      expect(rows.map((row) => row.matcher)).toEqual(["toBe", "toBe", "not.toBe", "passesLater"]);
+    }
+  });
+});

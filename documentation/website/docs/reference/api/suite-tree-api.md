@@ -627,7 +627,7 @@ ensure.soft(reply).toHaveStatus(200).toHaveHeader("etag"); // or a soft chain: e
 ```
  Only the node's `ensure` is soft: the imported `ensure` stays hard. `toEqual` compares as the library does: a property that is `undefined` equals a missing one, and a hole in a sparse array equals `undefined`; use `toStrictEqual` for the strict comparison.
 
-An asynchronous matcher (`check` returns a promise) is awaited before the step ends.
+An asynchronous matcher (`check` returns a promise) leaves a chain that can be awaited, at that link or any later one: `await ensure(id).toBeStored()` waits there and fails at that line. One that is not awaited is still waited for before the step ends. A matcher's definition exposes `check`, so one matcher can [compose another](../../how-to/assertions/domain-matchers.md#compose-another-matcher).
 
 A key beside `check` is refused, [AM2502](../technical/error-codes.md#am2502). The message belongs to the verdict `check` returns, not to the definition:
 
@@ -715,7 +715,7 @@ const toHaveStatus = defineMatcher({
 
 ### `Narrowing`: what a matcher proves
 
-`defineMatcher<S, A, N>` takes a third type parameter, `N extends Narrowing`, for a matcher that proves something about its subject. It defaults to `never`: a matcher that does not name one is exactly as it was. The type `MatcherDef<S, A, N>` has the same default, so a matcher annotated `MatcherDef<number>` or `MatcherDef<number, [n: number]>` never narrows; a list that accepts matchers of every kind is `AnyMatcherDef` (`MatcherDef<any, any, any>`). `Narrowing` is `{ subject; args; to }`, and a matcher says what it proves by extending it, writing `to` in terms of `this['subject']` (the type the chain holds) and `this['args']` (the arguments of the call, captured as literals):
+`defineMatcher<S, A, N>` takes a third type parameter, `N extends Narrowing`, for a matcher that proves something about its subject. It defaults to `never`: a matcher that does not name one is exactly as it was. The type `MatcherDef<S, A, N, Async>` has the same default (`Async`, whether `check` is asynchronous, defaults to `boolean`: not said), so a matcher annotated `MatcherDef<number>` or `MatcherDef<number, [n: number]>` never narrows; a list that accepts matchers of every kind is `AnyMatcherDef` (`MatcherDef<any, any, any, any>`). `Narrowing` is `{ subject; args; to }`, and a matcher says what it proves by extending it, writing `to` in terms of `this['subject']` (the type the chain holds) and `this['args']` (the arguments of the call, captured as literals):
 
 ```ts
 import { defineMatcher, type Narrowing } from "@autometa/autometa";
