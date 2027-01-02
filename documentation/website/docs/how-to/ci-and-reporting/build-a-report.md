@@ -56,6 +56,18 @@ History: wrote reports/history.jsonl, 1 run.
 
 Open `reports/run.html`. The café's run passes, and the report says so. The voucher scenario, which [`autometa.quarantine.json`](../running/quarantine-a-scenario.md) holds, is counted as [held](../../reference/technical/report.md#quarantined-scenarios), not as failed: it failed, and the run did not fail for it.
 
+## See where a scenario's time went
+
+Open a scenario and choose **Timeline**, beside **Steps**. The page still opens on the steps; the tab is there when the scenario has at least two things to compare, counting the steps and hooks that ran and the HTTP requests they made.
+
+The view is a chart with one row for each hook and step, in the order they ran, and a time axis across the top that starts at the scenario's start. The hook or step is named on the left, with the same status mark as on the **Steps** tab, a grey bar shows when it ran and for how long, and its duration is on the right. Under a step that made HTTP requests there is one indented row for each: its method, its path and its status, and a blue bar from the moment the request started to the end of its response. Two requests made at the same time have bars that overlap. A key under the chart names the two colours.
+
+For example, a `When` step that took 2.3 seconds and asked two services for something has two blue bars inside the stretch of its grey one: one that lasted 1.4 seconds, then one that lasted 700 milliseconds. What is left of the grey bar is time the step spent outside those requests. An error status is amber when the step passed; in a failed step the step's own mark says so.
+
+Point at the chart beside a name, or press Tab to reach the bars and move between them with the arrow keys, Home and End. The line above the chart then reads the bar in words: what it is, how long it took, when it started, and for a request the step that made it and the number of attempts when there was more than one. A step that did not run keeps its row and says *not run*.
+
+The timeline names only what the **Steps** tab names. It shows no header, body or value of a request, and what is redacted on the **Steps** tab is redacted here. The requests are the ones the **Steps** tab lists as HTTP exchanges.
+
 ## Related
 
 - [Autometa Report](../../reference/technical/report.md): every option, the coverage tab, panels and what a history file holds.

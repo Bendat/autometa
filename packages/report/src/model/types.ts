@@ -86,6 +86,8 @@ export interface Attachment {
   /** The body as written: text, or base64 when `base64` is true. */
   body: string;
   base64: boolean;
+  /** When it was attached, in epoch milliseconds. Kept for an HTTP exchange, which is recorded as its response ends. */
+  at?: number | undefined;
 }
 
 export interface ErrorInfo {
@@ -113,6 +115,10 @@ export interface StepRes {
   /** The step came from a Background (a feature's or a rule's). */
   isBackground: boolean;
   status: Status;
+  /** Epoch milliseconds. Absent when the stream has no start for it. */
+  startedAt?: number | undefined;
+  /** Its place among the starts of its attempt: what orders two that started in the same millisecond. */
+  order?: number | undefined;
   durationMs: number;
   error?: ErrorInfo | undefined;
   docString?: DocString | undefined;
@@ -132,6 +138,10 @@ export interface HookRes {
   /** Its kind, as Autometa's events name it (`beforeStep`), when the run recorded it: what its keyword says. */
   hook?: string | undefined;
   status: Status;
+  /** Epoch milliseconds. Absent when the stream has no start for it. */
+  startedAt?: number | undefined;
+  /** Its place among the starts of its attempt: what orders two that started in the same millisecond. */
+  order?: number | undefined;
   durationMs: number;
   source?: SourceRef | undefined;
   error?: ErrorInfo | undefined;
