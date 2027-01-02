@@ -43,8 +43,8 @@ export interface TimelineRun extends Span {
 export const isRun = (request: TimelineExchange | TimelineRun): request is TimelineRun => "calls" in request;
 
 /**
- * An assertion at its time on the step's own track, or several passed ones shown as one. It ends when its record was
- * attached, and lasts only as long as the record says it did.
+ * An assertion at the time its record was attached, on the step's own track, or several passed ones shown as one. One
+ * has no length; several span the first's time to the last's.
  */
 export interface TimelineAssertion extends Span {
   readonly id: string;
@@ -152,24 +152,20 @@ function assertionsOf(
     const row = assertionOf(attachment);
     // The row that counts what was left out stands for no one moment.
     if (!row || row.omitted || attachment?.at === undefined) return [];
-    const endMs = within(attachment.at - origin);
-    const lasted = typeof row.durationMs === "number" && row.durationMs > 0 ? row.durationMs : 0;
-    const startMs = within(endMs - lasted);
+    const startMs = within(attachment.at - origin);
     const verdict = row.passed ? "passed" : row.mode === "soft" ? "soft" : "failed";
     const name = row.label ?? (row.folded ? "each element" : row.matcher);
     const how = verdict === "soft" ? "soft failure" : verdict;
-    const when = lasted ? `, ${how}, took ${fmtMs(lasted)}, ${from(startMs)}` : `, ${how} at ${fmtMs(endMs)}`;
-    const reading = `${name}${when}, in ${said}`;
-    return [{ id, verdict, count: 1, nudge: 0, startMs, durationMs: endMs - startMs, reading }];
+    const reading = `${name}, ${how} at ${fmtMs(startMs)}, in ${said}`;
+    return [{ id, verdict, count: 1, nudge: 0, startMs, durationMs: 0, reading }];
   });
 }
 
-const endOf = (span: Span): number => span.startMs + span.durationMs;
-
+/** One mark for several, which are in the order of their times. */
 function groupOf(marks: readonly TimelineAssertion[], said: string): TimelineAssertion {
   const [first] = marks as [TimelineAssertion];
-  const startMs = marks.reduce((least, mark) => Math.min(least, mark.startMs), first.startMs);
-  const until = marks.reduce((most, mark) => Math.max(most, endOf(mark)), startMs);
+  const { startMs } = first;
+  const until = (marks[marks.length - 1] as TimelineAssertion).startMs;
   return {
     ...first,
     id: `group-${first.id}`,
@@ -193,7 +189,7 @@ function grouped(marks: readonly TimelineAssertion[], total: number, said: strin
     const joins =
       previous?.verdict === "passed" &&
       mark.verdict === "passed" &&
-      (dense || mark.startMs - endOf(previous) < total * OVERLAP);
+      (dense || mark.startMs - previous.startMs < total * OVERLAP);
     if (run && joins) run.push(mark);
     else runs.push([mark]);
   }

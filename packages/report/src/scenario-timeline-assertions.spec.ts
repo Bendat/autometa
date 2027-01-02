@@ -22,7 +22,7 @@ afterAll(async () => {
 /** A record as the recorder attaches it, `at` milliseconds into the scenario, or with no time at all. */
 interface Made {
   at?: number;
-  row: Partial<AssertionRow> & { durationMs?: number };
+  row: Partial<AssertionRow>;
 }
 
 const passed = (at: number, label = "status"): Made => ({ at, row: { label } });
@@ -96,12 +96,6 @@ describe("assertions on a step's lane", () => {
   it("stay inside their step's bar", async () => {
     const { marks } = await timeline([passed(8), passed(75, "late")]);
     expect(marks().map(place)).toEqual(["left:10%;width:0%;", "left:60%;width:0%;"]);
-  });
-
-  it("draw one with a duration as a span that ends at its time", async () => {
-    const { marks } = await timeline([{ at: 50, row: { label: "order is ready", mode: "polled", durationMs: 30 } }]);
-    expect(place(must(marks()[0]))).toBe("left:20%;width:30%;");
-    expect(label(must(marks()[0]))).toBe(`order is ready, passed, took 30 ms, starting after 20 ms, in ${WHEN}`);
   });
 
   it("group forty passing ones, and keep a failure among them apart", async () => {

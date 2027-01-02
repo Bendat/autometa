@@ -35,8 +35,6 @@ export interface AssertionRow {
   /** A mask hid something in a value the record holds. */
   masked?: boolean;
   omitted?: { passed: number; failed?: number };
-  /** How long it took, where the record says. */
-  durationMs?: number;
 }
 
 /** The record of an assertion, when the attachment is one a row can be made of. */

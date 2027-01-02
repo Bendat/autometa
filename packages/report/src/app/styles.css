@@ -4455,7 +4455,7 @@ button.row-body:hover {
 .tl-k-http {
   background: var(--data);
 }
-/* An assertion: a mark across its step's bar, as wide as it lasted. A passed one is thin and muted, to be found when
+/* An assertion: a mark across its step's bar, at the time of its verdict. A passed one is thin and muted, to be found when
    looked for. A failed one is taller, headed by a diamond and ringed in the page's colour, which is what it stands out
    against where it crosses the bar; a soft one is the same, hollow. The wider ::after is what the pointer finds. */
 .tl-bar.tl-as {
