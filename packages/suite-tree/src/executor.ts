@@ -926,6 +926,10 @@ const deferParameter = (type: ParameterType, groups: readonly unknown[], value: 
 const isDeferred = (value: unknown): value is DeferredParameter =>
   typeof value === "object" && value !== null && DEFERRED_ARGUMENT in value;
 
+/** Whether an argument is still to be resolved or awaited. */
+const isUnsettled = (value: unknown): boolean =>
+  isDeferred(value) || (typeof value === "object" && value !== null && typeof (value as { then?: unknown }).then === "function");
+
 /** The step's arguments as its handler receives them: deferred ones resolved in order, and promises awaited. */
 const convertParameters = async (parameters: readonly unknown[], world: object): Promise<unknown[]> => {
   const converted: unknown[] = [];
@@ -1155,7 +1159,8 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
         const world = treeWorld(raw, nodeChain, "scenario", host);
         return withStep(raw, world, { node: nodeChain[nodeChain.length - 1]?.path ?? "root", scope: "scenario", soft: modeOf(nodeChain) === "soft" }, (invocation) =>
           runHandler(world, invocation, registration.handler, async () => {
-            const converted = await convertParameters(parameters, world);
+            // Awaited only when there is something to wait for, so other steps keep the stack a failure is reported with.
+            const converted = parameters.some(isUnsettled) ? await convertParameters(parameters, world) : parameters;
             // Read through the declarations once the fixtures are ready, still inside the step: the step's timeout bounds the
             // conversion, and a converter that runs after the step ended is cancelled (its `signal`).
             const read = await readStepData(registration.options, { table: given.getDataTable()?.raw(), docString: given.getDocstringInfo() }, registryOf(registration), world, invocation.controller.signal);
