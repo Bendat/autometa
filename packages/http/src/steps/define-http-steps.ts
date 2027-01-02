@@ -1192,6 +1192,7 @@ function buildHttpStepsPack(
               ...(action.def.table ? { config: action.def.table } : {}),
               parameterTypes,
               world,
+              ...(stepCtx ? { prepare: (source: (...args: never[]) => unknown) => stepCtx.prepareFixtures?.(source) } : {}),
             })
           : undefined;
 
@@ -1506,6 +1507,7 @@ function buildHttpStepsPack(
               ...(check.def.table ? { config: check.def.table } : {}),
               parameterTypes,
               world,
+              ...(stepCtx ? { prepare: (source: (...args: never[]) => unknown) => stepCtx.prepareFixtures?.(source) } : {}),
             })
           : undefined;
 

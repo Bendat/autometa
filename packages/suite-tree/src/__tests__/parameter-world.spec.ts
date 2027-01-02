@@ -343,3 +343,29 @@ describe("a conversion that settles after its step ended", () => {
     expect(calls).toEqual([]);
   });
 });
+
+describe("the fixtures a table column's resolve reads", () => {
+  const member = defineParameterType({
+    name: "member",
+    regexp: /[A-Z]\w+/,
+    transformer: (text: string) => text,
+    resolve: (text: string, world: any) => world.app.members.get(text),
+  });
+
+  it.each([
+    ["a declared column", (root: any) => root.tableOf({ who: "member" })],
+    ["extra columns", (root: any) => root.tableOf({}, { extraColumns: "member" })],
+  ])("are ready for %s, as for an expression argument", async (_what, spec) => {
+    const root = defineSuite({
+      fixtures: () => ({ members: async () => new Map([["Johnny", 7]]) }),
+      parameterTypes: [member],
+    } as never) as any;
+    let seen: unknown;
+    root.Given("these members", { table: spec(root) }, (world: any) => {
+      seen = world.table.hashes();
+    });
+
+    expect(await runFeature(root, `${feature("Given these members")}      | who    |\n      | Johnny |\n`)).toEqual([]);
+    expect(seen).toEqual([{ who: 7 }]);
+  });
+});

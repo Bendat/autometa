@@ -527,6 +527,10 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
           }
           return await resolveFixture(context, record, reader);
         },
+        prepareFixtures(source: (...args: never[]) => unknown): Promise<void> | undefined {
+          const info = fixtureInfo.get(world);
+          return info === undefined ? undefined : prepare(info.context, source, info.view, info.reader);
+        },
         docStringInfo: () => runtime.getDocstringInfo(),
         readResponseByPhrase(phrase: string) {
           const allNodes = searchChains();
@@ -1183,7 +1187,8 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
             }
           }, [
             ...parameters.filter(isDeferred).map((parameter) => parameter.type.resolve as (...args: never[]) => unknown),
-            ...converterFunctions(registration.options, presence),
+            // A table's columns name the types of the registry that reads it (`registryOf`).
+            ...converterFunctions(registration.options, presence, (chainPaths.has(registration.node) ? chain : chainTo(registration.owner)).flatMap((node) => node.own.parameterTypes)),
           ])
         );
       });

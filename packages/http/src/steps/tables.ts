@@ -42,6 +42,8 @@ export interface ParseTableContext {
   readonly parameterTypes?: readonly NodeParameterTypeLike[];
   /** The step's world, for a parameter type's `resolve`. Its `signal` says whether the step ended. */
   readonly world?: unknown;
+  /** Waits for the asynchronous fixtures a `resolve` names; `undefined` when there are none to wait for. */
+  readonly prepare?: (source: (...args: never[]) => unknown) => Promise<void> | undefined;
 }
 
 /** The doc string a step declared, as the world has it: its content, and the content type written after the opening quotes. */
@@ -284,11 +286,12 @@ const isThenable = (value: unknown): value is PromiseLike<unknown> =>
   (typeof value === "object" || typeof value === "function") && value !== null && typeof (value as { then?: unknown }).then === "function";
 
 /**
- * A column type's `resolve`, given what its transformer returned (once it has) and the step's world. A step that has ended
- * by then calls none.
+ * A column type's `resolve`, given what its transformer returned (once it has) and the step's world, after the fixtures it
+ * names are ready. A step that has ended by then calls none.
  */
 function resolveCell(param: NodeParameterTypeLike, value: unknown, ctx: ParseTableContext): unknown {
-  if (param.resolve === undefined) {
+  const { resolve } = param;
+  if (resolve === undefined) {
     return value;
   }
   const signal = (ctx.world as { readonly signal?: { readonly aborted?: boolean } } | undefined)?.signal;
@@ -298,6 +301,10 @@ function resolveCell(param: NodeParameterTypeLike, value: unknown, ctx: ParseTab
     }
     return param.resolve?.(settled, ctx.world);
   };
+  const prepared = ctx.prepare?.(resolve as (...args: never[]) => unknown);
+  if (prepared !== undefined) {
+    return Promise.all([value, prepared]).then(([settled]) => call(settled));
+  }
   return isThenable(value) ? Promise.resolve(value).then(call) : call(value);
 }
 
