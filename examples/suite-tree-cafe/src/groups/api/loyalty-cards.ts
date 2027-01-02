@@ -10,10 +10,11 @@ export interface Card {
 export class LoyaltyCards {
   static deps = [loyaltyApi] as const;
 
-  constructor(private readonly loyalty: LoyaltyApi) {}
+  /** `client` is read by a mapped pack too (`packs/card-desk-steps.ts`). */
+  constructor(readonly client: LoyaltyApi) {}
 
   async of(holder: string): Promise<Card> {
-    const response = await this.loyalty.route("cards", holder).returns<Card>().get();
+    const response = await this.client.route("cards", holder).returns<Card>().get();
     return response.data;
   }
 }

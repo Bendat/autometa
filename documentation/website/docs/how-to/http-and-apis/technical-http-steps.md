@@ -291,24 +291,24 @@ Feature: Orders API
         attached HTTP check failed: orders response (text/plain, 1.2 kB)
 
         EnsureError: response 'orders response' body must match expected payload
-        ensure(received).toEqual(expected)
-        Expected values to be deeply equal
+        matches(expected)
+        Expected the received value to match
 
-        Expected: {"drink": toBeOnTheMenu(), "id": ToBeUUID, "key": Ignored, "path": Any<String>, "quantity": 2, "shots": 2, "size": "12oz", "status": "ready", "total": Any<Number>}
+        Expected: {"drink": "latte", "id": "60ed7042-1a16-45d8-85ff-ec6d97157473", "key": "‹CAFE_API_KEY›", "path": "/orders", "quantity": 2, "shots": 2, "size": "12oz", "status": "ready", "total": 8}
         Received: {"drink": "latte", "id": "60ed7042-1a16-45d8-85ff-ec6d97157473", "key": "‹CAFE_API_KEY›", "path": "/orders", "quantity": 2, "shots": 2, "size": "12oz", "status": "queued", "total": 8}
 
         - Expected
         + Received
 
         @@ -4,8 +4,8 @@
-            "key": Ignored,
-            "path": Any<String>,
+            "key": "‹CAFE_API_KEY›",
+            "path": "/orders",
             "quantity": 2,
             "shots": 2,
             "size": "12oz",
         -   "status": "ready",
         +   "status": "queued",
-            "total": Any<Number>,
+            "total": 8,
           }
 
         'orders response', made by: I GET /orders/#(placed.data.id)
@@ -320,7 +320,7 @@ Feature: Orders API
             {"id":"60ed7042-1a16-45d8-85ff-ec6d97157473","drink":"latte","quantity":2,"size":"12oz","shots":2,"status":"queued","total":8,"path":"/orders","key":"‹CAFE_API_KEY›"}
 ```
 
-`Expected` shows the markers as the matchers they became (`ToBeUUID`, `Any<Number>`), and `Received` is the body that came back, with the `-` and `+` lines of what differs. The request block shows what was sent and what came back, `‹CAFE_API_KEY›` is the `api-key` that the environment declares secret, and `‹BARISTA_TOKEN›` is the token the fixture registered with `registerSecrets`. The output goes on with the place of the step in the pack, which is left out here. A status that is not what the step expects gives the same block with a shorter message:
+`Received` is the body that came back. `Expected` writes a value that its marker accepted as it was received, so the `-` and `+` lines show only what differs; a marker that refused its value stays, written as the matcher it became (`Any<Number>`). The request block shows what was sent and what came back, `‹CAFE_API_KEY›` is the `api-key` that the environment declares secret, and `‹BARISTA_TOKEN›` is the token the fixture registered with `registerSecrets`. The output goes on with the place of the step in the pack, which is left out here. A status that is not what the step expects gives the same block with a shorter message:
 
 ```text
 EnsureError: response 'orders response' must have status 200 (OK)
