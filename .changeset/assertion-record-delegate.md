@@ -1,5 +1,6 @@
 ---
 "@autometa/assertions": patch
+"@autometa/executor": patch
 "@autometa/messages": patch
 "@autometa/suite-tree": patch
 "@autometa/report": patch

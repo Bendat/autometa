@@ -146,7 +146,7 @@ Each is Playwright's matcher of the same name. `Locatable` is a Playwright `Loca
 
 A raw `Locator` with no label is called as Playwright writes it, and a raw `Page` is called `page`.
 
-- **Awaiting.** Every matcher is asynchronous: `await` it, and it fails at that line. `.not` is Playwright's `.not`. The step's own timeout applies over `within`, and a polled matcher value stops being read when its step ends.
+- **Awaiting.** Every matcher is asynchronous: `await` it, and it fails at that line. `.not` is Playwright's `.not`. The step's own timeout applies over `within`: no check is given longer than the step has left. A scenario's timeout does not shorten it, and with no `within` inside a Playwright test Playwright keeps its `expect.timeout`.
 - **Matcher values.** `is.stringContaining(x)` on `toHaveText` is `toContainText(x)`, and `is.stringMatching(x)` is `toHaveText` with the pattern. Any other `Matcher<string>` is polled with `expect.poll` on the element's text, with spaces collapsed as `toHaveText` does. One element has to match, negated or not.
 - **Failures** are `EnsureError`s: the declaration's path, then Playwright's message and call log.
 - **Report records.** Each check is one [assertion record](../technical/messages.md): `label` is the path, `delegate` is `"playwright"`. A polled check has `mode: "polled"` and `attempts` instead of `delegate`.

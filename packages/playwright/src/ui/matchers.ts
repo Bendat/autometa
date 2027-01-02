@@ -4,7 +4,7 @@ import { inspect, stripVTControlCharacters } from "node:util";
 import { EnsureError, toMilliseconds, type Duration, type Matcher } from "@autometa/assertions";
 import type { MatcherDef } from "@autometa/suite-tree";
 import { defineContextMatcher, type ContextMatcherContext } from "@autometa/suite-tree/internal";
-import { expect, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import type { Located, UIElement } from "./bound";
 
@@ -40,13 +40,35 @@ const nameOf = (subject: Locatable | PageSubject): string => {
 
 // ------------------------------------------------------------------------------------------------ one call
 
+/** Playwright's own `expect.timeout` where no config is read. */
+const PLAYWRIGHT_DEFAULT = 5000;
+
+const inPlaywrightTest = (): boolean => {
+  try {
+    test.info();
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 /**
  * How long Playwright is given, and the one place that says: `within`, or else nothing, which leaves Playwright its own
- * `expect.timeout`. Patience that depends on who is looking belongs here. The step's own timeout ends the step first.
+ * `expect.timeout`. Patience that depends on who is looking belongs here.
+ *
+ * Neither outlasts a step that has a timeout: `expect` takes no signal, so it would go on retrying after the step had
+ * ended. With no `within` in a Playwright test it is left alone, as the config's `expect.timeout` cannot be read.
  */
-const patience = (options: SeeOptions | undefined): { timeout?: number } =>
+const patience = ({ options, context }: Call): { timeout?: number } => {
+  const within = options?.within === undefined ? undefined : toMilliseconds(options.within, "within");
+  const { deadline } = context;
+  const wanted = within ?? (deadline === undefined || inPlaywrightTest() ? undefined : PLAYWRIGHT_DEFAULT);
+  if (wanted === undefined) return {};
+  // A moment past the deadline, so that the step fails with its own timeout and not with this check's.
+  const left = deadline === undefined ? wanted : Math.ceil(deadline - performance.now()) + 100;
   // Playwright reads 0 as "no limit"; `within: 0` means look once.
-  options?.within === undefined ? {} : { timeout: Math.max(1, toMilliseconds(options.within, "within")) };
+  return { timeout: Math.max(1, Math.min(wanted, left)) };
+};
 
 const written = (value: unknown): string => inspect(value, { depth: 2, breakLength: Infinity });
 
@@ -81,11 +103,15 @@ interface PlaywrightFailure {
 const isVerdict = (error: unknown): error is Error & PlaywrightFailure => error instanceof Error && "matcherResult" in error;
 
 /** Runs one of Playwright's matchers, negated as the chain is, and fails as a matcher of `ensure` does. */
-async function delegate<T>(call: Call, target: T, check: (assertion: ReturnType<typeof expect<T>>) => Promise<void>): Promise<void> {
+async function delegate<T>(
+  call: Call,
+  target: T,
+  check: (assertion: ReturnType<typeof expect<T>>, wait: { timeout?: number }) => Promise<void>
+): Promise<void> {
   call.context.annotate?.({ label: labelOf(call), args: call.args, delegate: "playwright" });
   const assertion = expect(target);
   try {
-    await check(call.context.isNot ? (assertion.not as typeof assertion) : assertion);
+    await check(call.context.isNot ? (assertion.not as typeof assertion) : assertion, patience(call));
   } catch (error) {
     if (!isVerdict(error)) throw error;
     const { actual, expected } = error.matcherResult;
@@ -163,7 +189,7 @@ async function polled(call: Call, subject: Locatable, matcher: Matcher<string>):
   };
   try {
     const message = `${label}${isNot ? " not" : ""} ${call.name} ${said}`;
-    await expect.poll(next, { message, ...patience(call.options) }).toBe("met");
+    await expect.poll(next, { message, ...patience(call) }).toBe("met");
   } catch (error) {
     if (broke) throw broke.error;
     const log = stripVTControlCharacters((error as Error).message).split(/Call Log:\n/i)[1] ?? "";
@@ -212,15 +238,15 @@ type StateName = "toBeVisible" | "toBeHidden" | "toBeEnabled" | "toBeDisabled" |
 
 const stateOf = (name: StateName) =>
   defineContextMatcher((subject: Locatable, context, options?: SeeOptions) =>
-    delegate({ name, args: [], options, context, subject }, locatorOf(subject), (assertion) => assertion[name](patience(options)))
+    delegate({ name, args: [], options, context, subject }, locatorOf(subject), (assertion, wait) => assertion[name](wait))
   );
 
 type TextName = "toContainText" | "toHaveValue";
 
 const textOf = (name: TextName) =>
   defineContextMatcher((subject: Locatable, context, expected: string | RegExp, options?: SeeOptions) =>
-    delegate({ name, args: [expected], options, context, subject }, locatorOf(subject), (assertion) =>
-      assertion[name](expected, patience(options))
+    delegate({ name, args: [expected], options, context, subject }, locatorOf(subject), (assertion, wait) =>
+      assertion[name](expected, wait)
     )
   );
 
@@ -228,20 +254,20 @@ const toHaveText = defineContextMatcher(
   (subject: Locatable, context, expected: string | RegExp | Matcher<string>, options?: SeeOptions) => {
     const call: Call = { name: "toHaveText", args: [expected], options, context, subject };
     if (!isMatcher(expected)) {
-      return delegate(call, locatorOf(subject), (assertion) => assertion.toHaveText(expected, patience(options)));
+      return delegate(call, locatorOf(subject), (assertion, wait) => assertion.toHaveText(expected, wait));
     }
     const asked = asPlaywright(expected);
     if (!asked) return polled(call, subject, expected);
     // The record names the check that was made, with what it was made of.
     const made: Call = { ...call, args: [asked.expected] };
     context.annotate?.({ name: asked.name });
-    return delegate(made, locatorOf(subject), (assertion) => assertion[asked.name](asked.expected, patience(options)));
+    return delegate(made, locatorOf(subject), (assertion, wait) => assertion[asked.name](asked.expected, wait));
   }
 );
 
 const toHaveCount = defineContextMatcher((subject: Locatable, context, expected: number, options?: SeeOptions) =>
-  delegate({ name: "toHaveCount", args: [expected], options, context, subject }, locatorOf(subject), (assertion) =>
-    assertion.toHaveCount(expected, patience(options))
+  delegate({ name: "toHaveCount", args: [expected], options, context, subject }, locatorOf(subject), (assertion, wait) =>
+    assertion.toHaveCount(expected, wait)
   )
 );
 
@@ -256,10 +282,10 @@ const toHaveAttribute = defineContextMatcher<Locatable, AttributeArgs>((subject,
   const value = isOptions(second) ? undefined : second;
   const options = isOptions(second) ? second : third;
   const args = value === undefined ? [name] : [name, value];
-  return delegate({ name: "toHaveAttribute", args, options, context, subject }, locatorOf(subject), (assertion) =>
+  return delegate({ name: "toHaveAttribute", args, options, context, subject }, locatorOf(subject), (assertion, wait) =>
     value === undefined
-      ? assertion.toHaveAttribute(name, patience(options))
-      : assertion.toHaveAttribute(name, value, patience(options))
+      ? assertion.toHaveAttribute(name, wait)
+      : assertion.toHaveAttribute(name, value, wait)
   );
 });
 
@@ -267,8 +293,8 @@ type PageName = "toHaveURL" | "toHaveTitle";
 
 const pageTextOf = (name: PageName) =>
   defineContextMatcher((subject: PageSubject, context, expected: string | RegExp, options?: SeeOptions) =>
-    delegate({ name, args: [expected], options, context, subject }, pageOf(subject), (assertion) =>
-      assertion[name](expected, patience(options))
+    delegate({ name, args: [expected], options, context, subject }, pageOf(subject), (assertion, wait) =>
+      assertion[name](expected, wait)
     )
   );
 

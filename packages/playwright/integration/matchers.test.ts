@@ -240,6 +240,29 @@ describe.skipIf(!hasBrowser)("the locator matchers in a browser", () => {
     expect(reads).toBe(readsByTheEnd);
   }, 20_000);
 
+  it.each([
+    ["with a longer `within`", { within: "10s" }],
+    ["with no `within`", undefined],
+  ])("gives Playwright no longer than its step has left, %s", async (_, options) => {
+    resetHostRegistry();
+    const suite = defineHostSuite({ assertions: { matchers: { ...locatorMatchers } } }) as any;
+    let stopped: number | undefined;
+    suite.Given("the order is ready", { timeout: 300 }, async ({ ensure }: { ensure: Ensure }) => {
+      const verdict = ensure(on(browserPage, OrderPage).status).toHaveText("Ready", options);
+      const stop = (): void => void (stopped = Date.now());
+      verdict.then(stop, stop);
+      await verdict;
+    });
+    const failures = await runFeature(suite, "Feature: F\n  Scenario: a\n    Given the order is ready\n");
+    const ended = Date.now();
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+
+    // The step's timeout is still what it fails with.
+    expect(failures[0]).toMatch(/timed out after 300ms/i);
+    expect(stopped).toBeDefined();
+    expect((stopped as number) - ended).toBeLessThan(1_000);
+  }, 20_000);
+
   it("reads a bound page's URL and title whatever its children are called", async () => {
     const Shop = page("shop", "/", { goto: button(by.role("button", { name: "Order" })) });
     const { error } = await runStep(defineSuite({ assertions: { matchers: { ...locatorMatchers } } }), async ({ ensure }) => {

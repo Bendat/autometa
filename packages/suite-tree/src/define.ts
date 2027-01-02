@@ -200,11 +200,15 @@ export const MATCHER_RUN = Symbol.for("@autometa/suite-tree/matcher-run");
 
 /**
  * What {@link defineContextMatcher}'s `run` is told. `signal` is the running step's or hook's own: it aborts when that
- * ends, so work that repeats stops there. There is none outside a step or hook.
+ * ends, so work that repeats stops there. `deadline` is when its timeout will end it, on `performance.now()`'s clock, for
+ * work that takes a time limit and no signal. There is neither outside a step or hook.
  *
  * @internal
  */
-export type ContextMatcherContext = CustomMatcherContext & { readonly signal?: AbortSignal | undefined };
+export type ContextMatcherContext = CustomMatcherContext & {
+  readonly signal?: AbortSignal | undefined;
+  readonly deadline?: number | undefined;
+};
 
 /**
  * An asynchronous matcher that is told what `check` is not: whether the chain is negated, its label and how to annotate

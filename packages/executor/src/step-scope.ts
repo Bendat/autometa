@@ -65,6 +65,17 @@ const stepScopeStorage = sharedState<AsyncLocalStorage<StepScope>>("@autometa/ex
   () => new AsyncLocalStorage<StepScope>()
 );
 
+// On the scope object and not in the interface, so another copy of this package can read it and it is no public API.
+const DEADLINE = Symbol.for("@autometa/executor/step-deadline");
+
+/**
+ * When the running step or hook will be ended by its own timeout, on `performance.now()`'s clock; `undefined` when it has
+ * none or none is running. Internal.
+ */
+export function stepDeadline(): number | undefined {
+  return (tryGetStepScope() as { readonly [DEADLINE]?: number } | undefined)?.[DEADLINE];
+}
+
 /** The scope of the step or hook that is running, or `undefined` outside one (and in what one left running behind it). */
 export function tryGetStepScope(): StepScope | undefined {
   const scope = stepScopeStorage.getStore();
@@ -226,6 +237,7 @@ export async function runStepScope<T>(
       // the handler counts towards the limit. It cannot be interrupted, but the timeout fires
       // as soon as the event loop is free.
       const began = performance.now();
+      Object.defineProperty(scope, DEADLINE, { value: began + timeout.milliseconds });
       const limit = new Promise<never>((_resolve, reject) => {
         timer = setTimeout(() => {
           timedOut = true;

@@ -9,7 +9,7 @@ export type { StepArgumentMatcher } from "./scenario-runner";
 export { reportProcessHookFailure } from "./hook-failure";
 export type { FailedProcessHook } from "./hook-failure";
 export { installConsoleCapture, isConsoleCaptured, releaseConsoleCapture } from "./console-capture";
-export { runHookScope } from "./step-scope";
+export { runHookScope, stepDeadline } from "./step-scope";
 export { currentHostFixtures, runWithHostFixtures } from "./host-fixtures";
 export type { HostFixtures } from "./host-fixtures";
 export { featureScopeHooks } from "./feature-hooks";
