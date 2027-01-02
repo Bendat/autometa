@@ -8,7 +8,7 @@ import {
   is as baseIs,
 } from "@autometa/assertions";
 
-import { MATCHER_RUN, type FacetRuntime } from "./define";
+import { MATCHER_RUN, type ContextMatcherContext, type FacetRuntime } from "./define";
 import { facetMemberAbsent, invalid } from "./errors";
 
 /**
@@ -50,6 +50,8 @@ export interface AssertionsHost {
    * by `fn` takes its sink from; outside a soft invocation it runs `fn` as it is.
    */
   collect<R>(fn: () => R): R;
+  /** The signal of the step or hook that is running, which aborts when it ends; none outside one. */
+  signal(): AbortSignal | undefined;
   /** The world this `ensure` belongs to: what a facet's `world` is. Read when a facet is built, never before the world is. */
   world(): object;
   /** The scope of that world (`scenario`, `feature`, `worker` or `run`), which a facet's error names. */
@@ -181,7 +183,8 @@ export const buildAssertions = (
     const matcher = matchers[name] as MatcherImpl;
     const own = (matcher as { readonly [MATCHER_RUN]?: CustomMatcher })[MATCHER_RUN];
     if (own) {
-      adapted[name] = own;
+      // Read when the matcher is called, which is inside the step that made the call.
+      adapted[name] = (subject, context, ...args) => own(subject, { ...context, signal: host.signal() } as ContextMatcherContext, ...args);
       continue;
     }
     adapted[name] = (subject, context, ...args) => {

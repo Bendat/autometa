@@ -1,9 +1,9 @@
 // Web-first matchers on `ensure`: each hands its check to Playwright's `expect`, which does the waiting and retrying.
 import { inspect, stripVTControlCharacters } from "node:util";
 
-import { EnsureError, toMilliseconds, type CustomMatcherContext, type Duration, type Matcher } from "@autometa/assertions";
+import { EnsureError, toMilliseconds, type Duration, type Matcher } from "@autometa/assertions";
 import type { MatcherDef } from "@autometa/suite-tree";
-import { defineContextMatcher } from "@autometa/suite-tree/internal";
+import { defineContextMatcher, type ContextMatcherContext } from "@autometa/suite-tree/internal";
 import { expect, type Locator, type Page } from "@playwright/test";
 
 import type { Located, UIElement } from "./bound";
@@ -29,7 +29,8 @@ const isBound = (subject: Locatable | PageSubject): subject is Located =>
 
 const locatorOf = (subject: Locatable): Locator => (isBound(subject) ? subject.locator : subject);
 
-const pageOf = (subject: PageSubject): Page => ("goto" in subject ? subject : subject.page);
+// By what a bound thing has, never by a child's name: a page may declare a child called `goto`.
+const pageOf = (subject: PageSubject): Page => (isBound(subject) ? (subject as { readonly page: Page }).page : subject);
 
 /** What a subject nobody named is called: its declaration's path, or else the locator as Playwright writes it. */
 const nameOf = (subject: Locatable | PageSubject): string => {
@@ -55,7 +56,7 @@ interface Call {
   /** Its arguments, without the options. */
   readonly args: readonly unknown[];
   readonly options: SeeOptions | undefined;
-  readonly context: CustomMatcherContext;
+  readonly context: ContextMatcherContext;
   readonly subject: Locatable | PageSubject;
 }
 
@@ -125,12 +126,14 @@ const normalized = (text: string): string => text.replace(/[\u200b\u00ad]/g, "")
 async function polled(call: Call, subject: Locatable, matcher: Matcher<string>): Promise<void> {
   const locator = locatorOf(subject);
   const label = labelOf(call);
-  const { isNot, annotate } = call.context;
+  const { isNot, annotate, signal } = call.context;
   const wanted = shown(matcher);
   const said = wanted.map(written).join(" ");
   let attempts = 0;
   let received = "";
   const look = async (): Promise<"met" | "unmet"> => {
+    // Nothing outside a Playwright test would stop this once its step had timed out. Throwing ends `expect.poll`.
+    signal?.throwIfAborted();
     attempts += 1;
     const texts = await locator.allTextContents();
     const [first] = texts;

@@ -214,4 +214,37 @@ describe.skipIf(!hasBrowser)("the locator matchers in a browser", () => {
     expect(waited).toBeGreaterThanOrEqual(500);
     expect(waited).toBeLessThan(5000);
   });
+
+  it.each([
+    ["awaited", true],
+    ["left unawaited", false],
+  ])("stops polling for a matcher value when its step times out, %s", async (_, awaited) => {
+    resetHostRegistry();
+    const suite = defineHostSuite({ assertions: { matchers: { ...locatorMatchers } } }) as any;
+    let reads = 0;
+    const ready = { asymmetricMatch: (text: string) => text === "Ready" };
+    suite.Given("the order is ready", { timeout: 300 }, async ({ ensure }: { ensure: Ensure }) => {
+      const { locator, path } = on(browserPage, OrderPage).status;
+      const counted = { allTextContents: () => ((reads += 1), locator.allTextContents()), toString: () => String(locator) };
+      const verdict = ensure({ locator: counted, path }).toHaveText(ready, { within: "10s" });
+      if (awaited) await verdict;
+      else await new Promise((resolve) => setTimeout(resolve, 5_000));
+    });
+    const failures = await runFeature(suite, "Feature: F\n  Scenario: a\n    Given the order is ready\n");
+    const readsByTheEnd = reads;
+    // Longer than the widest gap `expect.poll` leaves between two tries.
+    await new Promise((resolve) => setTimeout(resolve, 2_500));
+
+    expect(failures[0]).toMatch(/timed out after 300ms/i);
+    expect(readsByTheEnd).toBeGreaterThan(0);
+    expect(reads).toBe(readsByTheEnd);
+  }, 20_000);
+
+  it("reads a bound page's URL and title whatever its children are called", async () => {
+    const Shop = page("shop", "/", { goto: button(by.role("button", { name: "Order" })) });
+    const { error } = await runStep(defineSuite({ assertions: { matchers: { ...locatorMatchers } } }), async ({ ensure }) => {
+      await ensure(on(browserPage, Shop)).toHaveURL(/orders\/1$/).toHaveTitle("Your order");
+    });
+    expect(error).toBeUndefined();
+  });
 });

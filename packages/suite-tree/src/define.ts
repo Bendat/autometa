@@ -199,6 +199,14 @@ export function defineMatcher(definition: { subject?: string; check: MatcherRunt
 export const MATCHER_RUN = Symbol.for("@autometa/suite-tree/matcher-run");
 
 /**
+ * What {@link defineContextMatcher}'s `run` is told. `signal` is the running step's or hook's own: it aborts when that
+ * ends, so work that repeats stops there. There is none outside a step or hook.
+ *
+ * @internal
+ */
+export type ContextMatcherContext = CustomMatcherContext & { readonly signal?: AbortSignal | undefined };
+
+/**
  * An asynchronous matcher that is told what `check` is not: whether the chain is negated, its label and how to annotate
  * its record. For a package that hands the check to a library with its own negation and waiting, such as Playwright's
  * `expect`. `run` is the assertions package's own kind of matcher: it fails by throwing an `EnsureError` and honours
@@ -207,7 +215,7 @@ export const MATCHER_RUN = Symbol.for("@autometa/suite-tree/matcher-run");
  * @internal
  */
 export function defineContextMatcher<S, const A extends readonly unknown[] = []>(
-  run: (actual: S, context: CustomMatcherContext, ...args: A) => PromiseLike<void>
+  run: (actual: S, context: ContextMatcherContext, ...args: A) => PromiseLike<void>
 ): MatcherDef<S, A, never, true> {
   const check = (actual: S, ...args: A): PromiseLike<MatcherVerdict> =>
     Promise.resolve(run(actual, { isNot: false }, ...args)).then(

@@ -292,6 +292,8 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
       invocation().attachments.push(pending);
     },
     collect: (fn) => invocation().collect(fn),
+    // The running one, whichever world this `ensure` is from: a fixture's is used by the steps of its whole scope.
+    signal: () => invocations.getStore()?.controller.signal,
     world: () => world,
     scope: level,
   });
