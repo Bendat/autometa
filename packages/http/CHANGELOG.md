@@ -1,5 +1,68 @@
 # @autometa/http
 
+## 3.0.0
+
+### Minor Changes
+
+- 0ca1fe204: Mapped HTTP steps:
+
+  - An anchored pack, `defineHttpSteps(node, name, config)`, takes `clients`, and a new `http`: a client
+    fixture's name, a client, or `(world) => client`, so a pack can reach a client your own class holds.
+    `.with({ http })` takes the same on an anchored pack.
+  - `.with(...)` on an anchored pack keeps the anchor's world in its type.
+  - `storeAs` is optional: an action without it stores no response.
+  - `clients` with a literal list now type-checks.
+  - A failed `matches` or `contains` step diffs only what its placeholders did not accept, and is headed
+    as a match instead of `toEqual`.
+
+- 584027fe0: `@autometa/http/undici` (and `@autometa/autometa/http/undici`): `createUndiciTransport`, an `HTTPTransport` over
+  undici's `request()` on keep-alive connections. It is the fetch transport with undici underneath, so redirects, masking,
+  the ledger and transport errors behave the same, at about half the CPU a request. `undici` is an optional peer
+  dependency.
+
+### Patch Changes
+
+- 0fa1bc2d5: Trimming trailing slashes from module group roots and ledger paths, and trailing newlines from a report's log
+  entries, now takes linear time.
+- a927bf181: A parameter type takes an optional `resolve(value, world)`: it is given what the transformer returned and the scenario's
+  world, and its result is the step's argument. The transformer is still given the captured text only.
+
+  - `resolve` runs with the step, within its timeout, and is not called once the step has ended. The fixtures it reads
+    are ready for it: in step text, in a declared table's column and in a mapped HTTP step's table.
+  - A step's `step.started` event carries the captured text for such an argument, and `step.completed` the resolved
+    value.
+  - `autometa verify` runs the transformer and leaves the step for the run, without calling `resolve`.
+  - A transformer or `resolve` that throws has the parameter type's name in front of its message.
+  - An asynchronous transformer's value reaches the handler and a mapped HTTP step table, as its type says. It used to
+    arrive as a promise.
+
+- 8a67a03c8: Peer dependencies on `@autometa/env` and `@autometa/openapi` are caret ranges (`^1.0.0`, not an exact
+  version), so a minor release of either no longer forces a major release of the packages that peer on
+  them, and a project can take a newer minor of either side.
+- ef52d3a64: Performance mode: a fixture can have the scope `vu`, one instance for each virtual user of a load. It is built on the
+  user's first read, kept for the user's iterations and torn down when the load ends or is stopped, so a user signs in
+  once. A build that fails is tried again in the user's next iteration. Each worker and each load group has its own
+  users, and the smoke gate is a user of its own. On every other run there is one user per process, and `vu` behaves as
+  `worker`.
+
+  - A `vu` fixture reads fixtures of `run`, `worker` and `vu` scope. A `worker`, `run` or `feature` fixture cannot read
+    it (AM2513). `unique` on a `vu` fixture's world gives each user names of its own.
+  - A step definition can say it is a load's set-up with `{ perf: "setup" }`. In a load the step still runs in every
+    iteration and its failures count, but it is listed quietly under its scenario and its HTTP calls are not tabled as
+    operations. Every other step, a `Given` included, is timed. Ordinary runs ignore the option, and any other value is
+    refused when the step is registered (AM2502).
+  - An HTTP client of a `vu` fixture that is used after its user has ended says so. During a load, the fetch and undici
+    transports check each redirect hop against the load's targets before following it; nothing changes without a load.
+
+- Updated dependencies [4c055bf79]
+- Updated dependencies [457697bf1]
+- Updated dependencies [a927bf181]
+- Updated dependencies [ef52d3a64]
+- Updated dependencies [51892816c]
+- Updated dependencies [7a6bde9db]
+  - @autometa/suite-tree@1.1.0
+  - @autometa/assertions@1.1.0
+
 ## 2.0.1
 
 ### Patch Changes

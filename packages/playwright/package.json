@@ -1,6 +1,6 @@
 {
   "name": "@autometa/playwright",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Autometa's UI layer for Playwright: locators, components, pages and lists as typed values",
   "repository": {
     "type": "git",

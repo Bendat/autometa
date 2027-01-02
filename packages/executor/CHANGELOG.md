@@ -1,5 +1,39 @@
 # @autometa/executor
 
+## 1.0.2
+
+### Patch Changes
+
+- a927bf181: A parameter type takes an optional `resolve(value, world)`: it is given what the transformer returned and the scenario's
+  world, and its result is the step's argument. The transformer is still given the captured text only.
+
+  - `resolve` runs with the step, within its timeout, and is not called once the step has ended. The fixtures it reads
+    are ready for it: in step text, in a declared table's column and in a mapped HTTP step's table.
+  - A step's `step.started` event carries the captured text for such an argument, and `step.completed` the resolved
+    value.
+  - `autometa verify` runs the transformer and leaves the step for the run, without calling `resolve`.
+  - A transformer or `resolve` that throws has the parameter type's name in front of its message.
+  - An asynchronous transformer's value reaches the handler and a mapped HTTP step table, as its type says. It used to
+    arrive as a promise.
+
+- 51892816c: Two runs of one scenario open at once in one process each conclude with their own result: a run that ends pending
+  while another run of the same scenario passes is reported pending, not passed. An error raised as a worker's scopes
+  end says which fixture or hook failed, with its message unchanged. The suite tree's shared state moves to version 2,
+  so a process that loads two copies of `@autometa/suite-tree` from different releases is refused with AM1021 rather
+  than failing a fixture's cleanup.
+- Updated dependencies [d6abd7fce]
+- Updated dependencies [a927bf181]
+- Updated dependencies [75a7b0c4e]
+- Updated dependencies [ef52d3a64]
+- Updated dependencies [51892816c]
+- Updated dependencies [ef52d3a64]
+- Updated dependencies [ef52d3a64]
+- Updated dependencies [e84a8f2b9]
+  - @autometa/config@1.2.0
+  - @autometa/project@1.1.0
+  - @autometa/scopes@1.1.0
+  - @autometa/test-builder@1.0.2
+
 ## 1.0.1
 
 ### Patch Changes

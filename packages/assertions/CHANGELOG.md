@@ -1,5 +1,45 @@
 # @autometa/assertions
 
+## 1.1.0
+
+### Minor Changes
+
+- 4c055bf79: Assertion ergonomics:
+
+  - A facet's `ensure` is typed with the domain matchers its context names:
+    `FacetContext<Need, { toBeOnTheMenu: typeof toBeOnTheMenu }>`.
+  - A facet's context hands it the world's built-ins (`log`, `attach`, `skip`, `unique`, `run`,
+    `cleanup`, `scenario`, `feature`, `is`), so its need says only what the suite adds.
+  - `scenario.startedAt` says when the scenario began.
+  - A facet that uses `attach`, `skip`, `scenario`, `feature` or `unique` where the world has none
+    fails with `AM2510`, naming the member and the scope.
+  - A node matcher's failure names its subject in its first line, `ensure(cups).toBeEven()`, when the
+    chain or the matcher names one.
+  - A passing assertion record compares what the matcher read: `toHaveLength` keeps the length and
+    `toHaveProperty` the property, not the whole received value.
+  - A node's domain matchers are typed on the chains `each`, `toSatisfyAll` and `toSatisfyAny` give
+    their callbacks, and after `as`, `map`, `pluck` and `prop`.
+
+  `ScenarioInfo` gains `startedAt`, and `FacetContext` gains `is`, `log`, `attach`, `skip`, `unique`,
+  `run`, `cleanup`, `scenario` and `feature`. Code that builds either object itself, such as a test
+  double, has to add them.
+
+- 457697bf1: An asynchronous custom matcher can be awaited. `await ensure(order).toBeStored()` waits for the verdict and fails
+  at that line; before, it returned at once and the failure was reported when the step ended. One that is not awaited
+  is still waited for by the step, as before, and an awaited failure is reported once.
+
+  Nothing that compiled stops compiling: the chain is still chained on as before. Every link after an asynchronous
+  matcher can also be awaited, and `await ensure(order).toBeStored().toBe(order)` waits for `toBeStored`. A chain of
+  synchronous matchers is unchanged, and is not thenable.
+
+  A matcher's definition also exposes `check` in its type, so one matcher can compose another.
+
+### Patch Changes
+
+- Updated dependencies [a927bf181]
+- Updated dependencies [51892816c]
+  - @autometa/executor@1.0.2
+
 ## 1.0.1
 
 ### Patch Changes

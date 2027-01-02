@@ -1,5 +1,19 @@
 # @autometa/vitest-plugins
 
+## 1.0.2
+
+### Patch Changes
+
+- b4167bb62: Paths and feature text written into generated modules now have `<`, U+2028 and U+2029 escaped. The values they hold
+  are unchanged.
+- Updated dependencies [a927bf181]
+- Updated dependencies [51892816c]
+- Updated dependencies [ef52d3a64]
+- Updated dependencies [e84a8f2b9]
+  - @autometa/project@1.1.0
+  - @autometa/vitest-executor@1.0.2
+  - @autometa/runner@1.0.2
+
 ## 1.0.1
 
 ### Patch Changes

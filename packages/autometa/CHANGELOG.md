@@ -1,5 +1,57 @@
 # @autometa/core
 
+## 1.1.0
+
+### Minor Changes
+
+- 584027fe0: `@autometa/http/undici` (and `@autometa/autometa/http/undici`): `createUndiciTransport`, an `HTTPTransport` over
+  undici's `request()` on keep-alive connections. It is the fetch transport with undici underneath, so redirects, masking,
+  the ledger and transport errors behave the same, at about half the CPU a request. `undici` is an optional peer
+  dependency.
+- e84a8f2b9: - A module that `modules.discover` finds in a folder with no `node.*` file needs no empty node: it runs on its
+  parent's node with no AM2532 warning. `Config.resolve` names such modules in `implicitModules`.
+  - `autometa verify` checks the arguments of a step on a group or module with no node, with the parameter types of the
+    node it runs on.
+  - `autometa --version --verbose` lists the installed version of each Autometa package.
+  - `autometaVersion` in the `--json` documents of `list`, `steps`, `verify` and `env check` is the installed
+    `@autometa/autometa`'s version, as `--version` prints it.
+  - `@autometa/autometa` exports the `Cleanup` type.
+
+### Patch Changes
+
+- Updated dependencies [4c055bf79]
+- Updated dependencies [457697bf1]
+- Updated dependencies [0fa1bc2d5]
+- Updated dependencies [b4167bb62]
+- Updated dependencies [0ca1fe204]
+- Updated dependencies [584027fe0]
+- Updated dependencies [d6abd7fce]
+- Updated dependencies [0fa1bc2d5]
+- Updated dependencies [a927bf181]
+- Updated dependencies [8a67a03c8]
+- Updated dependencies [2e01bb326]
+- Updated dependencies [ef52d3a64]
+- Updated dependencies [75a7b0c4e]
+- Updated dependencies [9d2f91eba]
+- Updated dependencies [ef52d3a64]
+- Updated dependencies [4c89a1a36]
+- Updated dependencies [51892816c]
+- Updated dependencies [ef52d3a64]
+- Updated dependencies [51892816c]
+- Updated dependencies [ef52d3a64]
+- Updated dependencies [7a6bde9db]
+- Updated dependencies [32123723c]
+- Updated dependencies [e84a8f2b9]
+  - @autometa/suite-tree@1.1.0
+  - @autometa/assertions@1.1.0
+  - @autometa/cli@1.2.0
+  - @autometa/http@3.0.0
+  - @autometa/config@1.2.0
+  - @autometa/executor@1.0.2
+  - @autometa/project@1.1.0
+  - @autometa/scopes@1.1.0
+  - @autometa/runner@1.0.2
+
 ## 1.0.1
 
 ### Patch Changes
