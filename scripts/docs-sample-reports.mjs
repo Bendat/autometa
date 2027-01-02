@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 /**
  * The docs site's sample reports: real runs of the examples, each built into one Autometa Report under
  * `documentation/website/build/reports/<name>/`. The deploy runs this after `pnpm build:docs`, and CI runs it on every
