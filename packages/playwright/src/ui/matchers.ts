@@ -59,23 +59,32 @@ const lookerPatience = (subject: Locatable | PageSubject): Duration | undefined 
   return patienceIn(page?.context?.());
 };
 
+/** What the check was asked to wait, in milliseconds: `within`, else the patience of the participant looking. */
+const asked = ({ options, subject }: Call): number | undefined => {
+  if (options?.within !== undefined) return toMilliseconds(options.within, "within");
+  const theirs = lookerPatience(subject);
+  return theirs === undefined ? undefined : toMilliseconds(theirs, "patience");
+};
+
+// Playwright reads 0 as "no limit"; `within: 0` means look once.
+const timeoutOf = (milliseconds: number | undefined): { timeout?: number } =>
+  milliseconds === undefined ? {} : { timeout: Math.max(1, milliseconds) };
+
 /**
- * How long Playwright is given, and the one place that says: `within`, else the patience of the participant looking, or
- * else nothing, which leaves Playwright its own `expect.timeout`.
+ * How long Playwright's own matchers are given, and with {@link asked} the one place that says: what was asked, or else
+ * nothing, which leaves Playwright its own `expect.timeout`.
  *
- * Neither outlasts a step that has a timeout: `expect` takes no signal, so it would go on retrying after the step had
- * ended. With no `within` and no patience, in a Playwright test it is left alone, as the config's `expect.timeout` cannot be read.
+ * None outlasts a step that has a timeout: `expect` takes no signal, so it would go on retrying after the step had
+ * ended. With nothing asked, in a Playwright test it is left alone, as the config's `expect.timeout` cannot be read.
+ * This is not for `expect.poll`, which gives up as soon as its next try would not fit, and so before the step does.
  */
-const patience = ({ options, context, subject }: Call): { timeout?: number } => {
-  const asked = options?.within ?? lookerPatience(subject);
-  const within = asked === undefined ? undefined : toMilliseconds(asked, options?.within === undefined ? "patience" : "within");
-  const { deadline } = context;
-  const wanted = within ?? (deadline === undefined || inPlaywrightTest() ? undefined : PLAYWRIGHT_DEFAULT);
-  if (wanted === undefined) return {};
+const patience = (call: Call): { timeout?: number } => {
+  const { deadline } = call.context;
+  const within = asked(call);
+  if (deadline === undefined) return timeoutOf(within);
+  const wanted = within ?? (inPlaywrightTest() ? undefined : PLAYWRIGHT_DEFAULT);
   // A moment past the deadline, so that the step fails with its own timeout and not with this check's.
-  const left = deadline === undefined ? wanted : Math.ceil(deadline - performance.now()) + 100;
-  // Playwright reads 0 as "no limit"; `within: 0` means look once.
-  return { timeout: Math.max(1, Math.min(wanted, left)) };
+  return timeoutOf(wanted === undefined ? undefined : Math.min(wanted, Math.ceil(deadline - performance.now()) + 100));
 };
 
 const written = (value: unknown): string => inspect(value, { depth: 2, breakLength: Infinity });
@@ -197,7 +206,7 @@ async function polled(call: Call, subject: Locatable, matcher: Matcher<string>):
   };
   try {
     const message = `${label}${isNot ? " not" : ""} ${call.name} ${said}`;
-    await expect.poll(next, { message, ...patience(call) }).toBe("met");
+    await expect.poll(next, { message, ...timeoutOf(asked(call)) }).toBe("met");
   } catch (error) {
     if (broke) throw broke.error;
     const log = stripVTControlCharacters((error as Error).message).split(/Call Log:\n/i)[1] ?? "";
