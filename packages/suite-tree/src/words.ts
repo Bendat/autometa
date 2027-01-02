@@ -5,8 +5,9 @@
  * A package fixture that wraps a factory the user wrote (`httpClient(({ env, app }) => ...)`) sets it: the user's text is
  * where the fixtures it reads are named, and the package's wrapper is not.
  *
- * This is an internal seam for the packages of this repository (`@autometa/http/runner` is the one that uses it). It is
- * not part of the documented API; a package outside the repository that needs it is a question for the maintainers.
+ * This is an internal seam for the packages of this repository (`@autometa/http/runner` and `@autometa/playwright/ui`'s
+ * participants fixture use it). It is not part of the documented API; a package outside the repository that needs it is
+ * a question for the maintainers.
  */
 export const WRAPS = Symbol.for("@autometa/suite-tree/wraps");
 

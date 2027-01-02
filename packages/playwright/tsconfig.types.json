@@ -32,7 +32,25 @@
   ],
   "references": [
     {
+      "path": "../assertions/tsconfig.types.json"
+    },
+    {
       "path": "../errors/tsconfig.types.json"
+    },
+    {
+      "path": "../env/tsconfig.types.json"
+    },
+    {
+      "path": "../executor/tsconfig.types.json"
+    },
+    {
+      "path": "../messages/tsconfig.types.json"
+    },
+    {
+      "path": "../playwright-loader/tsconfig.types.json"
+    },
+    {
+      "path": "../suite-tree/tsconfig.types.json"
     }
   ]
 }
