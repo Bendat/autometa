@@ -112,7 +112,7 @@ const sidebars = {
     {
       type: "category",
       label: "Pages and UI",
-      items: ["how-to/ui/describe-pages-with-components"],
+      items: ["how-to/ui/describe-pages-with-components", "how-to/ui/write-scenarios-with-several-users"],
     },
     {
       type: "category",
@@ -141,6 +141,9 @@ const sidebars = {
         "how-to/running/rerun-on-save",
         "how-to/running/parallel-feature-files",
         "how-to/running/share-set-up-data",
+        "how-to/running/run-a-load-test",
+        "how-to/running/scale-a-load-test",
+        "how-to/running/measure-processing-lag",
       ],
     },
     {
@@ -231,6 +234,7 @@ const sidebars = {
     "concepts/how-autometa-decides-what-runs",
     "concepts/lifecycle-and-scopes",
     "concepts/hosts",
+    "concepts/one-suite-two-modes",
     "concepts/how-ensure-works",
     "concepts/diagnostics-and-failures",
     {

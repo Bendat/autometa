@@ -44,3 +44,16 @@ describe("a step's table and doc string declarations", () => {
     expect(skipped?.options).toMatchObject({ mode: "skip", docString });
   });
 });
+
+describe("a step's perf option", () => {
+  it("is kept in the normalised options, through tags(), and left out when not given", () => {
+    const [plain, tagged, untimed] = stepsOf((scopes) => {
+      scopes.given("the café has espresso in stock", vi.fn(), { perf: "setup" });
+      scopes.given.tags("@slow")("a slow cup", vi.fn(), { perf: "setup" });
+      scopes.when("I order an espresso", vi.fn());
+    });
+    expect(plain?.options.perf).toBe("setup");
+    expect(tagged?.options.perf).toBe("setup");
+    expect(untimed?.options).not.toHaveProperty("perf");
+  });
+});

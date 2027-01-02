@@ -68,11 +68,14 @@
   },
   "dependencies": {
     "@autometa/assertions": "workspace:*",
-    "@autometa/errors": "workspace:*"
+    "@autometa/errors": "workspace:*",
+    "@autometa/project": "workspace:*"
   },
   "devDependencies": {
+    "@autometa/env": "workspace:*",
     "@autometa/executor": "workspace:*",
     "@autometa/messages": "workspace:*",
+    "@autometa/playwright-loader": "workspace:*",
     "@autometa/suite-tree": "workspace:*",
     "@playwright/test": "^1.51.0",
     "@types/node": "^18.11.18",

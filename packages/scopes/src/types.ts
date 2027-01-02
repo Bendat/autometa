@@ -201,6 +201,12 @@ export interface StepOptions {
    * world as `docString`.
    */
   readonly docString?: object;
+  /**
+   * `"setup"`: in a load (`autometa perf`), the step runs in every iteration and counts its failures and the iteration's
+   * time, but is listed quietly under its scenario and its HTTP calls are not tabled as operations (D-201). Every other
+   * step is timed. Ordinary runs ignore it.
+   */
+  readonly perf?: "setup";
 }
 
 export type StepTagInput = string | readonly string[];
@@ -228,6 +234,8 @@ export interface NormalizedStepOptions {
   readonly transpose?: boolean;
   /** The step's declared doc string (see {@link StepOptions.docString}). */
   readonly docString?: object;
+  /** A load's set-up step (see {@link StepOptions.perf}). */
+  readonly perf?: "setup";
 }
 
 export interface NormalizedHookOptions {

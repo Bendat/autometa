@@ -1,7 +1,7 @@
 ---
 title: "Sample reports"
 sidebar_label: "Sample reports"
-description: "Open an Autometa Report made from a real run of the café example, rebuilt on every merge."
+description: "Open Autometa Reports made from a real run and a real load test of the café example, rebuilt on every merge."
 slug: /reference/technical/sample-reports
 ---
 
@@ -29,3 +29,9 @@ What to look at:
 - **Coverage**: which operations of the café's OpenAPI document the run called, and which statuses it saw.
 
 A sample report holds one run, so it shows no [trends](./report.md#history-and-trends).
+
+## A load test of the café
+
+[Open the load report](pathname:///reports/load/)
+
+About half a minute of [`autometa perf`](../../how-to/running/run-a-load-test.md) against the café, started on a loopback port by the load itself, from `examples/cafe-guide/load`. Four customers read the menu throughout, and a rush of orders joins them after six seconds: open the **Load** tab for the verdict and thresholds, the [two groups](../../how-to/running/scale-a-load-test.md#give-groups-of-scenarios-a-model-each), the menu before and during the rush as [periods](./report.md#periods), where each step's time goes, and example iterations. The figures are of the shared machine that builds the site, so read them as a sample of the report, not as a benchmark.

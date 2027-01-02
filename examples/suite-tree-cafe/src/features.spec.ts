@@ -20,3 +20,4 @@ import "./groups/loyalty/loyalty.feature";
 import "./groups/loyalty/gold/gold.feature";
 import "./groups/web/web.feature";
 import "./groups/web/board/board.feature";
+import "./groups/web/counter/counter.feature";

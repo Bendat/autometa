@@ -540,6 +540,9 @@ importers:
       '@autometa/jest-transformer':
         specifier: workspace:*
         version: link:../../packages/jest-transformer
+      '@autometa/playwright':
+        specifier: workspace:*
+        version: link:../../packages/playwright
       '@autometa/playwright-loader':
         specifier: workspace:*
         version: link:../../packages/playwright-loader
@@ -1775,13 +1778,22 @@ importers:
       '@autometa/errors':
         specifier: workspace:*
         version: link:../errors
+      '@autometa/project':
+        specifier: workspace:*
+        version: link:../project
     devDependencies:
+      '@autometa/env':
+        specifier: workspace:*
+        version: link:../env
       '@autometa/executor':
         specifier: workspace:*
         version: link:../executor
       '@autometa/messages':
         specifier: workspace:*
         version: link:../messages
+      '@autometa/playwright-loader':
+        specifier: workspace:*
+        version: link:../playwright-loader
       '@autometa/suite-tree':
         specifier: workspace:*
         version: link:../suite-tree

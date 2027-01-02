@@ -26,3 +26,10 @@ export const isSecret = (text: string): boolean =>
 /** Text for people: anything still secret-shaped reads as "•••• redacted". */
 export const redactLabel = (text: string): string =>
   text.replace(SECRET_SHAPE_ALL, REDACTED);
+
+/**
+ * Parses JSON the report is going to show, masking every string in it. Use it for a record or a document that names a
+ * method or a path: a JSON escape can hide a value from `redactLine`, and once parsed here no view has to remember.
+ */
+export const parseRedacted = (json: string): unknown =>
+  JSON.parse(json, (_, value: unknown) => (typeof value === "string" ? redactLabel(value) : value));

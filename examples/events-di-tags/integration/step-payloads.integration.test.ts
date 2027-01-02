@@ -280,7 +280,7 @@ describe("a step whose arguments cannot be converted", () => {
     expect(failed).toMatchObject({
       status: "failed",
       args: [],
-      error: { message: '"£free" is not a price' },
+      error: { message: 'parameter type {price}: "£free" is not a price' },
     });
     expect(skipped).toMatchObject({ status: "skipped", durationMs: 0, args: [] });
   });

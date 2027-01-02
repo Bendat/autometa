@@ -8,8 +8,8 @@ import { verifyProject } from "./verify";
 
 /**
  * `autometa verify` and the two findings of this slice: AM1027 for an entry of `test.serial` that matches no feature file (D-146
- * item 4), and AM1028 for a `@perf` or `@perf:...` tag, which the performance mode reserves (D-158). Both are warnings:
- * exit 0, and 4 under `--strict`. The scratch folders sit under `packages/cli/.conformance`, below this package's `node_modules`.
+ * item 4), and AM1028 for a `@perf:...` tag that performance mode does not read (D-204). Both are warnings: exit 0, and 4
+ * under `--strict`. A `@perf:weight=` with a value it cannot use is AM3604, an error. The scratch folders sit under `packages/cli/.conformance`, below this package's `node_modules`.
  */
 const packageDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const scratch = join(packageDir, ".conformance", "verify-serial");
@@ -113,20 +113,31 @@ describe("verify: test.serial (AM1027)", () => {
   });
 });
 
-describe("verify: the reserved @perf tags (AM1028)", () => {
-  it("warns for a @perf tag and for a @perf: tag, at the line they are written: exit 0, and 4 under --strict", async () => {
+describe("verify: the @perf tags (D-204)", () => {
+  it("says nothing about @perf or a weight, and warns for a @perf: tag outside the grammar: exit 0, and 4 under --strict", async () => {
     const root = write("perf", "", {
-      "features/pay.feature": `Feature: Pay\n\n  @perf\n  Scenario: Pay by card\n    Given a card\n\n  @perf:load\n  Scenario: Pay twice\n    Given a card\n`,
+      "features/pay.feature":
+        `Feature: Pay\n\n  @perf:weight=3\n  Scenario: Pay by card\n    Given a card\n\n  @perf:load\n  Scenario: Pay twice\n    Given a card\n` +
+        `\n  @perf\n  Scenario: Pay in cash\n    Given a card\n`,
     });
     const lax = await verifyProject({ cwd: root, env: env() });
     expect(lax.report.diagnostics).toEqual([
-      expect.objectContaining({ code: "AM1028", severity: "warning", stage: "resolve", location: { file: "features/pay.feature", line: 4 } }),
       expect.objectContaining({ code: "AM1028", severity: "warning", stage: "resolve", location: { file: "features/pay.feature", line: 8 } }),
     ]);
-    expect(lax.report.diagnostics[0]?.message).toContain("reserved");
-    expect(lax.report.diagnostics[0]?.message).toContain("performance mode");
+    expect(lax.report.diagnostics[0]?.message).toContain("is not a tag performance mode reads");
     expect(lax.report.exitCode).toBe(0);
     expect((await verifyProject({ cwd: root, env: env(), strict: true })).report.exitCode).toBe(4);
+  });
+
+  it("refuses a weight that is not a number above 0 as AM3604, an error: exit 4", async () => {
+    const root = write("perf-weight", "", {
+      "features/pay.feature": `Feature: Pay\n\n  @perf:weight=0\n  Scenario: Pay by card\n    Given a card\n`,
+    });
+    const { report } = await verifyProject({ cwd: root, env: env() });
+    expect(report.diagnostics).toEqual([
+      expect.objectContaining({ code: "AM3604", severity: "error", stage: "resolve", location: { file: "features/pay.feature", line: 4 } }),
+    ]);
+    expect(report.exitCode).toBe(4);
   });
 
   it("says nothing about the tags Autometa gives a meaning, or about a tag that only starts with perf", async () => {

@@ -1997,6 +1997,36 @@ img.shot {
   background: transparent;
 }
 
+/* calls in a row to one method and path: one line over the exchanges' own, which it unfolds into */
+.att-run,
+.att-calls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+.att-calls {
+  padding-left: 20px;
+}
+.att-fold-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  align-items: center;
+  padding: 3px 8px 3px 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.att-fold-line .chev {
+  width: 12px;
+  flex: none;
+}
+.att-fold-line code {
+  background: none;
+  padding: 0;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
 /* run-level problems, the scenario's reason, and the HTTP exchange record */
 .modline {
   margin-top: 6px;
@@ -4424,6 +4454,91 @@ button.row-body:hover {
 .tl-http-bar,
 .tl-k-http {
   background: var(--data);
+}
+/* An assertion: a mark across its step's bar, at the time of its verdict. A passed one is thin and muted, to be found when
+   looked for. A failed one is taller, headed by a diamond and ringed in the page's colour, which is what it stands out
+   against where it crosses the bar; a soft one is the same, hollow. The wider ::after is what the pointer finds. */
+.tl-bar.tl-as {
+  height: 16px;
+  margin-top: -8px;
+  border-radius: 1px;
+}
+.tl-as::after {
+  content: "";
+  position: absolute;
+  inset: -3px -4px;
+}
+.tl-as.passed,
+.tl-key i.tl-k-as.passed {
+  background: var(--muted);
+}
+.tl-as.failed,
+.tl-key i.tl-k-as.failed {
+  background: var(--failed);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+.tl-bar.tl-as.failed {
+  height: 18px;
+  margin-top: -9px;
+  min-width: 4px;
+  z-index: 2;
+}
+.tl-as.failed::before {
+  content: "";
+  position: absolute;
+  top: -5px;
+  left: 50%;
+  width: 7px;
+  height: 7px;
+  margin-left: -3.5px;
+  background: var(--failed);
+  transform: rotate(45deg);
+}
+.tl-bar.tl-as.soft,
+.tl-key i.tl-k-as.soft {
+  box-sizing: border-box;
+  background: var(--failed-soft);
+  border: 1.5px solid var(--failed);
+}
+.tl-bar.tl-as.soft {
+  min-width: 7px;
+}
+.tl-as.soft::before {
+  box-sizing: border-box;
+  top: -6px;
+  background: var(--failed-soft);
+  border: 1.5px solid var(--failed);
+}
+/* Several passed ones: a muted tick at each end, and how many between them. */
+.tl-bar.tl-as.group {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 4px;
+  background: none;
+  border-inline: 2px solid var(--muted);
+  z-index: 1;
+}
+.tl-as.group b {
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--muted);
+  font: 600 10px/12px var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+.tl-key i.tl-k-as {
+  width: 2px;
+  height: 11px;
+  border-radius: 1px;
+}
+.tl-key i.tl-k-as.failed {
+  width: 4px;
+}
+.tl-key i.tl-k-as.soft {
+  width: 7px;
 }
 .tl-row .dur {
   text-align: right;

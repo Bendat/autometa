@@ -1,4 +1,5 @@
 import {
+  AM3604,
   formatDiagnostic,
   loadProject,
   planProject,
@@ -254,7 +255,8 @@ const resolve: StageDef = {
           ...(entry.entry !== undefined ? { entry: entry.entry } : {}),
         })
       );
-    // A quarantine entry that holds nothing (AM7002, AM7004) or a duplicated `@id:` (AM2115) is an error of the plan that
+    // A quarantine entry that holds nothing (AM7002, AM7004), a duplicated `@id:` (AM2115) or a perf weight the load cannot
+    // use (AM3604) is an error of the plan that
     // is not a step: it fails the stage.
     const integrityErrors = plan.diagnostics.filter((entry) => entry.severity === "error" && isIntegrityError(entry));
     const lines = [...formatStepFindings(report)];
@@ -268,7 +270,8 @@ const resolve: StageDef = {
       }
     };
     list("Duplicated ids", integrityErrors.filter((entry) => entry.code === "AM2115"));
-    list("Quarantine entries that hold nothing", integrityErrors.filter((entry) => entry.code !== "AM2115"));
+    list("Performance tags the load cannot use", integrityErrors.filter((entry) => entry.code === AM3604));
+    list("Quarantine entries that hold nothing", integrityErrors.filter((entry) => entry.code !== "AM2115" && entry.code !== AM3604));
     if (warnings.length > 0) {
       lines.push("", `Warnings (${warnings.length})`);
       for (const warning of warnings) {
@@ -335,7 +338,8 @@ const bindStage: StageDef = {
     }
     const notes: string[] = [];
     if (result.needsWorld > 0) {
-      notes.push(`${plural(result.needsWorld, "step")} convert arguments with the scenario's world; they are checked when the scenario runs.`);
+      const [verb, checked] = result.needsWorld === 1 ? ["converts", "it is"] : ["convert", "they are"];
+      notes.push(`${plural(result.needsWorld, "step")} ${verb} arguments with the scenario's world; ${checked} checked when the scenario runs.`);
     }
     if (result.unreachable > 0) {
       notes.push(`${plural(result.unreachable, "step")} could not be checked: no parameter registry was reachable for them.`);

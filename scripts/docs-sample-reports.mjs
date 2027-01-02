@@ -54,6 +54,35 @@ export const SAMPLE_REPORTS = [
       ];
     },
   },
+  {
+    name: "load",
+    project: "examples/cafe-guide",
+    steps: ({ work, html, commit }) => {
+      const stream = join(work, "load.ndjson");
+      return [
+        // About half a minute of load on the café the run starts itself. A failed threshold (exit 8) is something the
+        // report shows; any other failure is not.
+        {
+          bin: CLI,
+          args: ["perf", "-c", "load/autometa.config.ts", "-e", "load", "--format", `messages:${stream}`],
+          exitCodes: [0, 8],
+          finishes: stream,
+        },
+        {
+          bin: REPORT,
+          args: [
+            stream,
+            "--title",
+            "Sample: a load test of the café guide example",
+            "--source-url",
+            `https://github.com/Bendat/autometa/blob/${commit}/examples/cafe-guide/load/{path}#L{line}`,
+            "--out",
+            html,
+          ],
+        },
+      ];
+    },
+  },
 ];
 
 /**

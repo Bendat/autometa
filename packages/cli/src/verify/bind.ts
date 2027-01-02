@@ -41,6 +41,9 @@ export interface BindResult {
   readonly unreachable: number;
 }
 
+/** What the parameter types `@autometa/project` collects ask the world for when they have a `resolve`. */
+const RESOLVES_IN_RUN = Symbol.for("@autometa/project/resolves-in-run");
+
 /** What a transform reads from the world; a stand-in for one throws this, so the step is left for the run. */
 class WorldNeeded extends Error {
   constructor(property: string) {
@@ -54,11 +57,15 @@ class WorldNeeded extends Error {
  * reads the scenario's world (`runtime.world.app`) cannot be judged without a scenario, so the read is
  * recognised and the step is counted as left for the run rather than failed.
  */
-const absentWorld = (): object =>
+const absentWorld = (onResolve: () => void): object =>
   new Proxy(
     {},
     {
       get: (_target, property) => {
+        // A parameter type with `resolve` says so, after its transformer: the step is left for the run.
+        if (property === RESOLVES_IN_RUN) {
+          return onResolve;
+        }
         throw new WorldNeeded(String(property));
       },
     }
@@ -186,7 +193,10 @@ const checkEach = async (model: ProjectModel, plan: ProjectPlan, loaded: LoadedP
   const compilers = new Map<unknown, ReturnType<typeof createExpressionCompiler>>();
   const matchers = new Map<unknown, Map<StepId, StepArgumentMatcher<object>>>();
   const seen = new Set<string>();
-  const world = absentWorld();
+  let resolvesInRun = false;
+  const world = absentWorld(() => {
+    resolvesInRun = true;
+  });
   const environmentOfNode = (live as { readonly environmentOf?: (node: string) => { getPlan(): { parameterRegistry?: unknown } } | undefined }).environmentOf;
 
   for (const scenario of plan.scenarios) {
@@ -290,7 +300,12 @@ const checkEach = async (model: ProjectModel, plan: ProjectPlan, loaded: LoadedP
             }
             byDefinition.set(id, matcher);
           }
+          resolvesInRun = false;
           await settle(matcher(text, world));
+          if (resolvesInRun) {
+            worldBound += 1;
+            continue;
+          }
           checked += 1;
         } catch (error) {
           if (needsWorld(error)) {

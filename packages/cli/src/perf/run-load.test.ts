@@ -13,6 +13,7 @@ import { createLoadRuntime } from "./load-runtime";
 import { runLoad, warmUpModel } from "./run-load";
 import { stepDefinitionsOf } from "./step-definitions";
 import { summaryLines } from "./summary";
+import { TIMER_SLACK_MS } from "./__tests__/timing";
 
 /** Where the project under load reads the café's URL. */
 const CAFE_URL_VARIABLE = "PERF_TEST_CAFE";
@@ -57,7 +58,7 @@ export const root = defineSuite({
 });
 const { Given, When, Then } = root;
 
-Given("the café is open", async ({ http, ensure }) => {
+Given("the café is open", { perf: "setup" }, async ({ http, ensure }) => {
   ensure((await http.route("menu").get()).status).toBe(200);
 });
 When("I read the menu", async ({ http, state, ensure }) => {
@@ -230,9 +231,9 @@ export default defineConfig({
     // Every fifth order is a 503; the smoke gate took the first.
     expect(order?.errors).toBeGreaterThan(0);
 
-    // Every step is timed.
+    // Every step is timed. The Given's definition says it is set-up: marked, and its call is not an operation.
     expect(figures.steps.map((s) => `${s.keyword} ${s.text}${s.setUp ? " (set-up)" : ""}`).sort()).toEqual([
-      "Given the café is open",
+      "Given the café is open (set-up)",
       "Then the menu lists drinks",
       "Then the order can be looked up",
       "When I order an espresso",
@@ -242,7 +243,6 @@ export default defineConfig({
     // Without a spec, calls are tabled by the step that made them.
     const operations = Object.fromEntries(figures.operations.map((o) => [o.key, o]));
     expect(Object.keys(operations).sort()).toEqual([
-      "Given the café is open › GET",
       "Then the order can be looked up › GET",
       "When I order an espresso › POST",
       "When I read the menu › GET",
@@ -256,7 +256,7 @@ export default defineConfig({
     const lines = summaryLines(outcome);
     expect(lines[0]).toMatch(/^40 iterations in /u);
     expect(lines).toContain("HTTP operations");
-    expect(lines.filter((line) => line.startsWith("    Given the café is open"))).toHaveLength(1);
+    expect(lines).toContain("    Given the café is open  (set-up)");
   });
 
   it("runs the model unmeasured for its warm-up, then measures the load from a fresh start", { timeout: 60_000 }, async () => {
@@ -313,7 +313,7 @@ export default defineConfig({
     });
     if (outcome.kind !== "ran") throw new Error("the smoke gate ran");
     expect(phases).toEqual(["set-up", "load", "tear-down"]);
-    expect(performance.now() - started).toBeGreaterThanOrEqual(3300);
+    expect(performance.now() - started).toBeGreaterThanOrEqual(3300 - TIMER_SLACK_MS);
     // Each second's figures went to onWindow and were forgotten; the outcome holds only what came after the last one.
     expect(windows.length).toBeGreaterThanOrEqual(2);
     const sent = windows.reduce((sum, window) => sum + window.reads, 0);

@@ -183,6 +183,15 @@ describe("an environment's perf block", () => {
   it("refuses a duration that is not one", () => {
     expect(refusal({ ...load, warmUp: "soon" })).toContain(`AM1007: "soon" is not a duration: ${GRAMMAR}`);
   });
+
+  it("takes the grace a stopped load waits for its iterations, no time at all included (D-228)", () => {
+    for (const grace of ["10s", "2m", 0, "0s"]) {
+      const perf = { ...load, grace };
+      expect(findUnknownConfigKeys({ default: base, environments: { load: { perf } } }), String(grace)).toEqual([]);
+      expect(defineConfig({ default: base, environments: { load: { perf } } }).resolve({ environment: "load" }).config.perf).toEqual(perf);
+    }
+    expect(refusal({ ...load, grace: "soon" })).toContain(`AM1007: "soon" is not a duration: ${GRAMMAR}`);
+  });
 });
 
 describe("an environment's perf.groups (D-220)", () => {

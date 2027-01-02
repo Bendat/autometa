@@ -73,3 +73,70 @@ describe("the target guard", () => {
     expect((await fetch(`${unlisted}/menu`)).status).toBe(200);
   });
 });
+
+describe("a request's signal under the target guard", () => {
+  let server: Server;
+  let listed = "";
+  beforeAll(async () => {
+    // `/held` never answers: only a signal ends a request to it.
+    server = createServer((request, response) => {
+      if (request.url === "/held") return;
+      response.end("{}");
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    listed = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+  afterAll(async () => {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  });
+
+  const guarded = async (body: (guard: ReturnType<typeof installTargetGuard>) => Promise<void>): Promise<void> => {
+    const guard = installTargetGuard({ targets: [listed], environment: "load", onRefused: () => undefined });
+    try {
+      await body(guard);
+    } finally {
+      guard.uninstall();
+    }
+  };
+  const isAbort = (error: unknown): boolean =>
+    error instanceof Error && (error.name === "AbortError" || /abort|cancel/iu.test(`${error.message} ${String(error.cause)}`));
+
+  it("follows fetch's rule: a signal given to the call replaces the Request's, so an aborted Request can be sent again", async () => {
+    const stale = new Request(`${listed}/menu`, { signal: AbortSignal.abort() });
+    // As a functional run sends it.
+    expect((await fetch(stale, { signal: new AbortController().signal })).status).toBe(200);
+    // A null one removes it.
+    expect((await fetch(stale, { signal: null })).status).toBe(200);
+    await guarded(async () => {
+      expect((await fetch(stale, { signal: new AbortController().signal })).status).toBe(200);
+      expect((await fetch(stale, { signal: null })).status).toBe(200);
+    });
+  });
+
+  it("still ends a request whose own signal was aborted, given to the call or held by its Request", async () => {
+    await guarded(async () => {
+      const fromCall = await fetch(`${listed}/menu`, { signal: AbortSignal.abort() }).catch((error: unknown) => error);
+      const fromRequest = await fetch(new Request(`${listed}/menu`, { signal: AbortSignal.abort() })).catch((error: unknown) => error);
+      expect([isAbort(fromCall), isAbort(fromRequest)]).toEqual([true, true]);
+    });
+  });
+
+  it("ends every request still in flight when the load is over, whatever signal it came with", async () => {
+    await guarded(async (guard) => {
+      const inFlight = [
+        fetch(`${listed}/held`),
+        fetch(`${listed}/held`, { signal: new AbortController().signal }),
+        fetch(new Request(`${listed}/held`)),
+        fetch(new Request(`${listed}/held`, { signal: new AbortController().signal })),
+        fetch(new Request(`${listed}/held`, { signal: AbortSignal.abort() }), { signal: new AbortController().signal }),
+      ].map((sent) => sent.then(() => "answered", (error: unknown) => (isAbort(error) ? "cancelled" : String(error))));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      guard.abandon();
+      expect(await Promise.all(inFlight)).toEqual(["cancelled", "cancelled", "cancelled", "cancelled", "cancelled"]);
+      // One sent after the load is over is cancelled at once: the end is a state, not an event it could miss.
+      const late = await fetch(`${listed}/menu`).then(() => "answered", (error: unknown) => (isAbort(error) ? "cancelled" : String(error)));
+      expect(late).toBe("cancelled");
+    });
+  });
+});

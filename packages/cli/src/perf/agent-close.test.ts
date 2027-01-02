@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import * as undici from "undici";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { closeAgent } from "./agent-close";
+import { closeAgent, dropAgent } from "./agent-close";
 
 let server: Server | undefined;
 
@@ -47,5 +47,32 @@ describe("closing a worker's HTTP client", () => {
     const began = performance.now();
     await closeAgent(agent, 5_000);
     expect(performance.now() - began).toBeLessThan(100);
+  });
+});
+
+describe("dropping the command's HTTP client once a load is over", () => {
+  const connections = (): Promise<number> =>
+    new Promise((resolve, reject) => server?.getConnections((error, count) => (error ? reject(error) : resolve(count))));
+
+  it("drops a request still streaming, at once, so nothing holds the process open", async () => {
+    const url = await streaming();
+    const agent = new undici.Agent();
+    const response = await undici.request(url, { dispatcher: agent });
+    response.body.on("error", () => undefined);
+    response.body.resume();
+    expect(await connections()).toBe(1);
+    const began = performance.now();
+    await dropAgent(agent, 5_000);
+    expect(performance.now() - began).toBeLessThan(1000);
+    // The server sees the connection go.
+    await expect.poll(connections, { timeout: 2_000 }).toBe(0);
+  });
+
+  it("goes on once the bound is over if dropping never settles", async () => {
+    const began = performance.now();
+    await dropAgent({ destroy: () => new Promise<void>(() => undefined) }, 150);
+    const took = performance.now() - began;
+    expect(took).toBeGreaterThanOrEqual(140);
+    expect(took).toBeLessThan(1000);
   });
 });

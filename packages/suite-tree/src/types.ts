@@ -37,18 +37,17 @@ export type { DurationString };
 export type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
 export type Flat<T> = { [K in keyof T]: T[K] } & {};
 
-/** Widest first. D-69: a plain factory is per-scenario; `fixture(f, { scope })` sets a wider one. */
-export type Scope = 'run' | 'worker' | 'feature' | 'scenario';
 /**
- * The scopes the runtime keeps a store for: the public ones and `vu`, one virtual user of a load (PF15), the worker on
- * every other run. A user outlives a feature file, and a feature file is shared by every user, so neither `vu` nor
- * `feature` is wider than the other. Internal until `autometa perf` ships: a suite cannot declare a `vu` fixture yet.
+ * D-69: a plain factory is per-scenario; `fixture(f, { scope })` sets a wider one. `vu` is one virtual user of a load
+ * (PF15), and the worker on every other run. A user outlives a feature file, and a feature file is shared by every user,
+ * so neither `vu` nor `feature` is wider than the other.
  */
-export type RuntimeScope = Scope | 'vu';
+export type Scope = 'run' | 'worker' | 'vu' | 'feature' | 'scenario';
 /** The scopes a fixture of scope S may depend on: the same or a wider one. */
 export type AtLeastAsWide = {
   run: 'run';
   worker: 'run' | 'worker';
+  vu: 'run' | 'worker' | 'vu';
   feature: 'run' | 'worker' | 'feature';
   scenario: Scope;
 };
@@ -100,6 +99,7 @@ export interface ParameterType<N extends string = string, Out = unknown> extends
   readonly kind: 'parameterType';
   readonly regexp: readonly RegExp[];
   readonly transformer: (this: unknown, ...groups: string[]) => unknown;
+  readonly resolve?: (this: unknown, value: any, world: any) => unknown;
   readonly '~out': Out;
 }
 /** What `defineTableType(...)` of `@autometa/gherkin` returns, as far as a node needs to know (D-41). */
@@ -735,7 +735,7 @@ export type Is<M> = typeof baseIs & (string extends keyof M ? {} : {
 export type StateOf<St> = { -readonly [K in keyof St]: St[K] } & { has(key: keyof St & string): boolean };
 
 /** In words, for the error text (a union inside a template literal would print one message per member). */
-export type ScopeText = { run: 'run'; worker: 'run or worker'; feature: 'run, worker or feature'; scenario: 'any' };
+export type ScopeText = { run: 'run'; worker: 'run or worker'; vu: 'run, worker or vu'; feature: 'run, worker or feature'; scenario: 'any' };
 export declare const SCOPE_ERROR: unique symbol;
 /** What a fixture of a narrower scope looks like to a wider one: not a value, a message. The message is the type's
  *  own argument, so TypeScript prints it in every error that mentions the type. */
@@ -842,7 +842,7 @@ export type StepMembers<St extends StepInfo = StepInfo> = {
 
 /** The world a fixture factory receives (E1): the same world, minus the per-step members. Narrower scopes lose `state`. */
 export type FactoryWorld<S extends Spec, Sc extends Scope, ScInfo extends ScenarioInfo = ScenarioInfo> =
-  Flat<BaseWorld<S, Sc> & (Sc extends 'worker' | 'feature' ? UniqueMembers : {}) & (Sc extends 'scenario' | 'feature' ? FeatureMembers : {}) & (Sc extends 'scenario' ? ScenarioMembers<S, ScInfo> : {}) & LayerGuard<S>>;
+  Flat<BaseWorld<S, Sc> & (Sc extends 'worker' | 'vu' | 'feature' ? UniqueMembers : {}) & (Sc extends 'scenario' | 'feature' ? FeatureMembers : {}) & (Sc extends 'scenario' ? ScenarioMembers<S, ScInfo> : {}) & LayerGuard<S>>;
 /** The world a step handler receives, and `this` in a `function` handler (E1, D-23). */
 export type WorldOf<N extends AnyNode> = StepWorld<N['~spec']>;
 export type StepWorld<S extends Spec, St extends StepInfo = StepInfo> = Flat<BaseWorld<S, 'scenario'> & FeatureMembers & ScenarioMembers<S> & StepMembers<St>>;
@@ -891,6 +891,12 @@ export interface StepOptions {
   readonly table?: AnyTableSpec;
   readonly transpose?: boolean;
   readonly docString?: AnyDocStringSpec;
+  /**
+   * `"setup"`: in a load (`autometa perf`), the step runs in every iteration and counts its failures and the iteration's
+   * time, but is listed quietly under its scenario and its HTTP calls are not tabled as operations (D-201). Every other
+   * step is timed. Ordinary runs ignore it.
+   */
+  readonly perf?: "setup";
 }
 
 /** The world's `table` for a declaration: the typed table, `undefined` too when the declaration is `.optional()`. */
@@ -952,7 +958,8 @@ export type CheckStepOptions<O, TableNames extends string, DocNames extends stri
     : K extends 'table' ? CheckRegistered<O[K], 'tableType', TableNames>
     : K extends 'docString' ? CheckRegistered<O[K], 'docStringType', DocNames>
     : K extends 'transpose' ? ('table' extends keyof O ? O[K] : { readonly error: 'transpose needs a table option' })
-    : { readonly error: `'${K & string}' is not a step option: the options are timeout, table, transpose and docString` };
+    : K extends 'perf' ? "setup"
+    : { readonly error: `'${K & string}' is not a step option: the options are timeout, table, transpose, docString and perf` };
 };
 
 /**

@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 
 import { resolveLoadGroups } from "./groups";
 import { resolveLoadModel } from "./model";
+import { graceMsOf } from "./run-load";
 
 /** The parts of a zod schema the walk reads. */
 interface Schema {
@@ -134,6 +135,10 @@ const FIELDS: Readonly<Record<string, Field>> = {
   warmUp: {
     config: (value) => ({ ...closed({}), warmUp: value }) as PerfConfig,
     read: (perf) => resolveLoadModel(perf, {}).warmUpMs,
+  },
+  grace: {
+    config: (value) => ({ ...closed({}), grace: value }) as PerfConfig,
+    read: (perf) => graceMsOf(perf),
   },
   "limits.duration": {
     config: (value) => ({ ...closed({}), limits: { duration: value } }) as PerfConfig,

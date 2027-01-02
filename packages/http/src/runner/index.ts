@@ -92,7 +92,9 @@ export function httpClient<Sp extends Spec = Spec, S extends NotRunScope = "scen
     const lifetime = new AbortController();
     world.cleanup.add("cancel the HTTP client's calls in flight", () => {
       // A call made after this (a timer a step left behind) carries the reason, so its failure says why it never ran.
-      const ended = new Error(`The ${settings?.scope ?? "scenario"} this HTTP client belongs to has ended, so the client sends no more requests.`);
+      const scope = settings?.scope ?? "scenario";
+      const owner = scope === "vu" ? "virtual user" : scope;
+      const ended = new Error(`The ${owner} this HTTP client belongs to has ended, so the client sends no more requests.`);
       ended.name = "AbortError";
       lifetime.abort(ended);
     });

@@ -297,6 +297,8 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
     "iterations",
     "stopped",
     "abandoned",
+    "graceMs",
+    "endedWorkers",
     "histogram",
     "scenarios",
     "steps",
@@ -315,6 +317,17 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
     iterations: { type: "integer", minimum: 0 },
     stopped: { type: "boolean" },
     abandoned: { type: "integer", minimum: 0 },
+    graceMs: { type: "integer", minimum: 0 },
+    endedWorkers: {
+      type: "array",
+      items: {
+        type: "object",
+        required: ["worker", "during"],
+        additionalProperties: false,
+        properties: { worker: { type: "integer", minimum: 1 }, during: { enum: ["load", "teardown"] } },
+      },
+      uniqueItems: true,
+    },
     arrivals: {
       type: "object",
       required: ["arrived", "dropped"],

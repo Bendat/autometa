@@ -390,6 +390,17 @@ export type LoadStop =
  * A tear-down that failed once the load had run (PF15): what failed, what it said (redacted in the process it happened
  * in), and `count`, in how many of the load's own virtual users or worker processes. Identical failures are one entry.
  */
+/** A worker process the grace ended (D-228). Its tear-down did not finish. */
+export interface LoadEndedWorker {
+  /** Its number, from 1. */
+  readonly worker: number;
+  /**
+   * `load`: it was still waiting on its iterations, so the figures are missing what it measured last. `teardown`: its
+   * figures were in, and it was in its tear-down.
+   */
+  readonly during: "load" | "teardown";
+}
+
 export type LoadTeardownFailure = (
   | ((
       /** A fixture's cleanup, by the fixture's name. `vu` counts in virtual users, `run` once, the others in processes. */
@@ -560,8 +571,18 @@ export interface LoadSummaryRecord {
   readonly iterations: number;
   /** The load was stopped before it ran its course: by an interrupt, or by `stoppedBy`. */
   readonly stopped: boolean;
-  /** The iterations still running when a stopped or failed load's grace ran out, and abandoned (PF11, D-228): 0 normally. */
+  /**
+   * The iterations still running when a stopped or failed load's grace ran out, and abandoned (PF11, D-228): 0 normally.
+   * With a worker in `endedWorkers` during the load, at least this many: its are counted as its last window saw them.
+   */
   readonly abandoned: number;
+  /** How long the load waited for the iterations running when it was stopped, failed or reached its end (D-228). */
+  readonly graceMs: number;
+  /**
+   * The workers the main process ended once the grace was over (D-228), still waiting on their iterations (`load`) or
+   * in their tear-down (`teardown`), each once, by number in order: none normally. Their tear-down did not finish.
+   */
+  readonly endedWorkers: readonly LoadEndedWorker[];
   /**
    * The iterations that were due on a schedule, and how many never ran: an open model's arrivals that found no free
    * virtual user, and a paced closed model's slots left unrun when its duration ended. A paced closed model that ran

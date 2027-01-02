@@ -1,12 +1,12 @@
-// A scenario on its time axis: a lane for each hook and step, and in it the HTTP exchanges the step recorded. Its
-// figures and words are worked out here; `ui/Timeline.tsx` only places them. Only what the steps view shows of a step or
-// an exchange is taken: never a body, a header or a value.
+// A scenario on its time axis: a lane for each hook and step, and in it the assertions the step made and the HTTP
+// exchanges it recorded. Its figures and words are worked out here; `ui/Timeline.tsx` only places them. Only what the
+// steps view shows of a step, an assertion or an exchange is taken: never a body, a header or a value.
 import { keywordOf } from "../model/hooks.js";
 import { redactLabel } from "../model/redact.js";
 import type { Attachment, HookRes, Scenario, Status, StepRes } from "../model/types.js";
-import { isTranscriptOf, parse, pathOfTranscript, type HttpRecord } from "./exchange.js";
+import { assertionOf } from "./assertions.js";
+import { callOf, foldRepeats, isWrong } from "./exchange.js";
 import { fmtMs, STATUS_LABEL } from "./format.js";
-import { HTTP_EXCHANGE_MEDIA_TYPE } from "./media-types.js";
 
 /** A stretch of the axis, in milliseconds from its start. */
 export interface Span {
@@ -42,8 +42,19 @@ export interface TimelineRun extends Span {
 
 export const isRun = (request: TimelineExchange | TimelineRun): request is TimelineRun => "calls" in request;
 
-/** Fewer calls in a row than this stay a line each. */
-const FOLD_FROM = 3;
+/**
+ * An assertion at the time its record was attached, on the step's own track, or several passed ones shown as one. One
+ * has no length; several span the first's time to the last's.
+ */
+export interface TimelineAssertion extends Span {
+  readonly id: string;
+  readonly verdict: "passed" | "failed" | "soft";
+  /** How many assertions the mark stands for: more than one only for passed ones. */
+  readonly count: number;
+  /** How many places right of its time it is drawn, so that failures at one instant stay apart. */
+  readonly nudge: number;
+  readonly reading: string;
+}
 
 export interface TimelineLane {
   readonly id: string;
@@ -52,6 +63,7 @@ export interface TimelineLane {
   readonly text: string;
   /** Absent for a step or hook that did not run: it has a lane and no bar. */
   readonly bar: (Span & { readonly reading: string }) | undefined;
+  readonly assertions: readonly TimelineAssertion[];
   /** The lane's HTTP requests, in the order they were recorded, repeated ones folded. */
   readonly requests: readonly (TimelineExchange | TimelineRun)[];
 }
@@ -95,13 +107,9 @@ function exchangesOf(
 ): TimelineExchange[] {
   const items = item.attachments.flatMap((id) => attachments[id] ?? []);
   return items.flatMap((attachment, at): TimelineExchange[] => {
-    if (attachment.mediaType !== HTTP_EXCHANGE_MEDIA_TYPE || attachment.at === undefined) return [];
-    const record = parse(attachment) as Partial<HttpRecord> | undefined;
-    if (typeof record?.method !== "string" || typeof record.durationMs !== "number") return [];
-    const next = items[at + 1];
-    const raw = record.template ?? pathOfTranscript(next && isTranscriptOf(attachment, next) ? next : undefined);
-    const path = raw === undefined ? undefined : redactLabel(raw);
-    const method = redactLabel(record.method);
+    const made = callOf(attachment, items[at + 1]);
+    if (!made || attachment.at === undefined) return [];
+    const { record, method, path } = made;
     // The record is attached as the response ends, so the request started that much before it. The two clocks
     // differ by a little, which is not to put a bar before its own step.
     const startMs = Math.max((item.startedAt ?? origin) - origin, attachment.at - record.durationMs - origin);
@@ -114,13 +122,86 @@ function exchangesOf(
         method,
         path,
         status: record.status,
-        wrong: record.status === undefined || record.status >= 400,
-        flagged: item.status === "passed" && (record.status === undefined || record.status >= 400),
+        wrong: isWrong(record.status),
+        flagged: item.status === "passed" && isWrong(record.status),
         startMs,
         durationMs: record.durationMs,
         reading: `${method}${path ? ` ${path}` : ""}, ${outcome}: ${fmtMs(record.durationMs)}, ${from(startMs)}${retried}${error}, in ${said}`,
       },
     ];
+  });
+}
+
+/** Marks closer than this share of the axis would be drawn over one another. */
+const OVERLAP = 0.008;
+/** A step with this many assertions has its passed neighbours shown as one, however far apart they are. */
+const DENSE_FROM = 20;
+
+function assertionsOf(
+  item: StepRes | HookRes,
+  attachments: Record<string, Attachment>,
+  origin: number,
+  said: string
+): TimelineAssertion[] {
+  if (!ran(item)) return [];
+  const first = item.startedAt - origin;
+  // The two clocks differ by a little, which is not to put a mark outside its own step.
+  const within = (ms: number): number => Math.min(first + item.durationMs, Math.max(first, ms));
+  return item.attachments.flatMap((id): TimelineAssertion[] => {
+    const attachment = attachments[id];
+    const row = assertionOf(attachment);
+    // The row that counts what was left out stands for no one moment.
+    if (!row || row.omitted || attachment?.at === undefined) return [];
+    const startMs = within(attachment.at - origin);
+    const verdict = row.passed ? "passed" : row.mode === "soft" ? "soft" : "failed";
+    const name = row.label ?? (row.folded ? "each element" : row.matcher);
+    const how = verdict === "soft" ? "soft failure" : verdict;
+    const reading = `${name}, ${how} at ${fmtMs(startMs)}, in ${said}`;
+    return [{ id, verdict, count: 1, nudge: 0, startMs, durationMs: 0, reading }];
+  });
+}
+
+/** One mark for several, which are in the order of their times. */
+function groupOf(marks: readonly TimelineAssertion[], said: string): TimelineAssertion {
+  const [first] = marks as [TimelineAssertion];
+  const { startMs } = first;
+  const until = (marks[marks.length - 1] as TimelineAssertion).startMs;
+  return {
+    ...first,
+    id: `group-${first.id}`,
+    count: marks.length,
+    startMs,
+    durationMs: until - startMs,
+    reading: `${marks.length} assertions passed, between ${fmtMs(startMs)} and ${fmtMs(until)}, in ${said}`,
+  };
+}
+
+/**
+ * Shows neighbouring passed assertions as one where they would overlap, or all of them in a dense step. A failure is
+ * never merged, and parts the passed ones either side of it.
+ */
+function grouped(marks: readonly TimelineAssertion[], total: number, said: string): TimelineAssertion[] {
+  const dense = marks.length >= DENSE_FROM;
+  const runs: TimelineAssertion[][] = [];
+  for (const mark of [...marks].sort((a, b) => a.startMs - b.startMs)) {
+    const run = runs[runs.length - 1];
+    const previous = run?.[run.length - 1];
+    const joins =
+      previous?.verdict === "passed" &&
+      mark.verdict === "passed" &&
+      (dense || mark.startMs - previous.startMs < total * OVERLAP);
+    if (run && joins) run.push(mark);
+    else runs.push([mark]);
+  }
+  // Failures that would cover one another are set side by side, each still to be pointed at.
+  let failure: TimelineAssertion | undefined;
+  return runs.map((run) => {
+    const [first] = run as [TimelineAssertion];
+    if (run.length > 1) return groupOf(run, said);
+    if (first.verdict === "passed") return first;
+    const covers = failure !== undefined && first.startMs - failure.startMs < total * OVERLAP;
+    failure = covers ? { ...first, nudge: (failure as TimelineAssertion).nudge + 1 } : first;
+    return failure;
   });
 }
 
@@ -145,22 +226,6 @@ function runOf(calls: readonly TimelineExchange[], path: string, said: string): 
   };
 }
 
-/** Folds each run of calls with one method and path. Only neighbours: paths that take turns stay apart, in their order. */
-function folded(calls: readonly TimelineExchange[], said: string): (TimelineExchange | TimelineRun)[] {
-  const runs: TimelineExchange[][] = [];
-  for (const call of calls) {
-    const run = runs[runs.length - 1];
-    const last = run?.[0];
-    // A call whose path the stream does not say cannot be told to be the same as another.
-    if (run && last && call.path !== undefined && last.path === call.path && last.method === call.method) run.push(call);
-    else runs.push([call]);
-  }
-  return runs.flatMap((run): (TimelineExchange | TimelineRun)[] => {
-    const path = run[0]?.path;
-    return run.length >= FOLD_FROM && path !== undefined ? [runOf(run, path, said)] : run;
-  });
-}
-
 /** A step of 1, 2 or 5 times a power of ten that cuts `total` into no more than six parts. */
 function ticksOf(total: number): number[] {
   const magnitude = 10 ** Math.floor(Math.log10(total / 6));
@@ -176,7 +241,7 @@ export function timelineOf(scenario: Scenario, attachments: Record<string, Attac
   const items = inOrder(scenario);
   const origin = items.filter(ran).reduce((first, item) => Math.min(first, item.startedAt), scenario.startedAt);
   let comparable = false;
-  const lanes = items.map((item): TimelineLane => {
+  const read = items.map((item): TimelineLane & { readonly said: string } => {
     const keyword = isStep(item) ? item.keyword.trim() : keywordOf(item);
     const text = redactLabel(isStep(item) ? item.text : item.name);
     const said = isStep(item) ? `${keyword} ${text}` : `${keyword === undefined ? "" : `${keyword} `}hook ${text}`;
@@ -197,14 +262,23 @@ export function timelineOf(scenario: Scenario, attachments: Record<string, Attac
             ].toLowerCase()}`,
           }
         : undefined,
-      requests: folded(calls, said),
+      assertions: assertionsOf(item, attachments, origin, said),
+      requests: foldRepeats(calls, (call) => call).map((fold) =>
+        "one" in fold ? fold.one : runOf(fold.many, fold.path, said)
+      ),
+      said,
     };
   });
-  if (!comparable && lanes.filter((lane) => lane.bar).length < 2) return undefined;
-  const spans: Span[] = lanes.flatMap((lane) => [...(lane.bar ? [lane.bar] : []), ...lane.requests]);
+  if (!comparable && read.filter((lane) => lane.bar).length < 2) return undefined;
+  const spans: Span[] = read.flatMap((lane) => [...(lane.bar ? [lane.bar] : []), ...lane.requests]);
   const totalMs = spans.reduce(
     (most, span) => Math.max(most, span.startMs + span.durationMs),
     Math.max(scenario.durationMs, 1)
   );
+  // What overlaps depends on the whole axis, so passed assertions are grouped once its length is known.
+  const lanes = read.map(({ said, assertions, ...lane }): TimelineLane => ({
+    ...lane,
+    assertions: grouped(assertions, totalMs, said),
+  }));
   return { totalMs, ticks: ticksOf(totalMs), lanes };
 }

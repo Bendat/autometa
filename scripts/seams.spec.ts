@@ -62,9 +62,11 @@ const FOREIGN_KEYS: ReadonlySet<string> = new Set(["jest.asymmetricMatcher", "no
 /** Brands that a package other than the one in the key also reads, so that it needs no import of the owner. */
 const READERS: ReadonlyMap<string, readonly string[]> = new Map([
   ["@autometa/suite-tree/pack", ["@autometa/http"]],
-  ["@autometa/suite-tree/wraps", ["@autometa/http"]],
+  ["@autometa/suite-tree/wraps", ["@autometa/http", "@autometa/playwright"]],
   ["@autometa/suite-tree/failed-hook", ["@autometa/messages"]],
   ["@autometa/project/rewritten-maps", ["@autometa/scopes"]],
+  ["@autometa/suite-tree/deferred-argument", ["@autometa/executor"]],
+  ["@autometa/project/resolves-in-run", ["@autometa/cli"]],
 ]);
 
 /** The platform's own properties of `globalThis` that a package may read. */

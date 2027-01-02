@@ -115,7 +115,7 @@ export const cafe = root.group("cafe", {
 });
 ```
 
-A fixture is a value a node builds for the steps and hooks beneath it, in the scope you give it (`run`, `worker`, `feature` or `scenario`), and tears down when the scope ends. `override(...)` replaces an inherited one, `layers(...)` lets one read another declared above it, and `packageFixture(...)` puts a fixture at the top of the world, as `httpClient` does for `http`. See [Fixtures](./suite-tree-api.md#fixtures).
+A fixture is a value a node builds for the steps and hooks beneath it, in the scope you give it (`run`, `worker`, `vu`, `feature` or `scenario`), and tears down when the scope ends. `override(...)` replaces an inherited one, `layers(...)` lets one read another declared above it, and `packageFixture(...)` puts a fixture at the top of the world, as `httpClient` does for `http`. See [Fixtures](./suite-tree-api.md#fixtures).
 
 ## Environment variables
 
@@ -237,7 +237,7 @@ A project lists **`@autometa/autometa`, one host package, and the host**, and th
 
 `@autometa/autometa` carries the `autometa` command and everything your files import, at its root and at subpaths such as `@autometa/autometa/config`. You do not list `@autometa/cli`, `@autometa/http`, the runner or the executors: `@autometa/autometa` and the host package depend on the ones they need. Listing one of them as well does no harm.
 
-The UI layer is a package of its own. A suite on Playwright that imports `@autometa/playwright/ui` (locators, components and pages: [Playwright UI](./playwright-ui.md)) lists `@autometa/playwright` too.
+The UI layer is a package of its own. A suite on Playwright that imports `@autometa/playwright/ui` (locators, components, pages and participants: [Playwright UI](./playwright-ui.md)) lists `@autometa/playwright` too.
 
 One name exists twice. `StatusCode` from the root is the union of the status codes `@autometa/status-codes` names; `@autometa/http` has its own `StatusCode`, any integer from 100 to 599, which the root exports as `HttpStatusCode`.
 
@@ -259,6 +259,7 @@ The host is yours, so its package takes it as a peer dependency:
 | `@autometa/jest-transformer` | `jest` | `^29.0.0 \|\| ^30.0.0` |
 | `@autometa/playwright-loader` | `@playwright/test` | `^1.51.0` |
 | `@autometa/playwright` | `@playwright/test` | `^1.51.0` |
+| `@autometa/playwright` | `@autometa/suite-tree` | `^1.1.0` (`@autometa/autometa` brings it) |
 
 Vitest installs a compatible Vite itself. A Vitest config written for Vitest 1 may need two changes on Vitest 4: remove `server.deps.inline: ["uuid"]` if it is there, and name a reporter (`--reporter=default`) in a test that reads Vitest's own output. Vitest's [migration guide](https://vitest.dev/guide/migration) has the rest.
 
