@@ -8,9 +8,11 @@ import type { StatusCode } from "../types";
  *
  * @example
  * ```ts
+ * import type { GetOrderResponse200, GetOrderResponse404 } from "#openapi/cafe";
+ *
  * declare module "@autometa/http" {
  *   interface HttpOperationReplies {
- *     getOrder: { 200: { id: string; status: string }; 404: { code: string } };
+ *     getOrder: { 200: GetOrderResponse200; 404: GetOrderResponse404 };
  *   }
  * }
  * ```
