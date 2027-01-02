@@ -97,6 +97,7 @@ export type {
 
 export { ledgerPlugin, scenarioExchanges, lastHttpResponse } from "./ledger/ledger";
 export type { HttpExchangeFilter } from "./ledger/ledger";
+export type { HttpOperationReplies, HttpReplyOf } from "./ledger/replies";
 export {
 	HTTP_EXCHANGE_MEDIA_TYPE,
 	HTTP_EXCHANGE_SCHEMA,
