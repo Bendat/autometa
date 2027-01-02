@@ -39,7 +39,7 @@ export default defineConfig({
 });
 ```
 
-`targets` lists the origins the load may reach: scheme, host and port, and nothing else. A request to any other origin is refused before it is sent, and the load stops ([AM3601](../../reference/technical/error-codes.md#am3601)). The check is on before the support and step files are imported, so a request one of them sends as it loads is refused too, and the load does not start. A leading `*.` takes in the subdomains of a host: `https://*.staging.example.test`.
+`targets` lists the origins the load may reach: scheme, host and port, and nothing else. A request to any other origin is refused before it is sent, and the load stops ([AM3601](../../reference/technical/error-codes.md#am3601)). The check is on before the support and step files are imported, in the command and in each worker, so a request one of them sends as it loads is refused too, and the load does not start. A leading `*.` takes in the subdomains of a host: `https://*.staging.example.test`.
 
 The guard checks HTTP requests through `fetch` and Autometa's HTTP clients, redirects included, so a load refuses other hosts. It does not see everything: read [what the target guard covers](./scale-a-load-test.md#what-the-target-guard-covers) before you load with a client or dispatcher of your own.
 
@@ -308,7 +308,7 @@ VUs 50 · 31.2 it/s · p95 212 ms · errors 0.4% · 4:12 of 10:00
 
 It is cleared before the summary, and left out when the output is not a terminal, such as in CI.
 
-During the load, an HTTP client your suite creates without a transport sends with the [undici transport](../../reference/api/http-client.md#transports), which takes about half the CPU a request that `fetch` does, so the generator can carry more virtual users before it is the bottleneck. A client given its own transport keeps it, and the header names which is used. To load with `fetch`, as functional runs send, set `transport: "fetch"` in the environment's `perf`.
+During the load, an HTTP client your suite creates without a transport sends with the [undici transport](../../reference/api/http-client.md#transports), which takes about half the CPU a request that `fetch` does, so the generator can carry more virtual users before it is the bottleneck. A client given its own transport keeps it, and the header names which is used. A client a support or step file creates as it is imported takes the load's transport too: the transport is in place before the files load. To load with `fetch`, as functional runs send, set `transport: "fetch"` in the environment's `perf`.
 
 The generator measures itself too. If its event loop was held up for 50 ms or more (p99) for five seconds in a row, the latencies it measured include its own queueing, and the summary says so in one line: the load generator may be the bottleneck. Run fewer virtual users, and check before reading the figures as the target's.
 
@@ -390,6 +390,10 @@ environments: {
   ```text
   2 iterations were still running when the 10 s grace ran out, and were abandoned.
   ```
+
+  A request an abandoned iteration was still waiting on is cancelled once the grace and the tear-down are over,
+  whether it went through a client or through `fetch`, so a response that never ends does not keep the command
+  running.
 
 - **The tear-down has the grace too.** One still running when it runs out is a teardown failure, named by the fixture
   or hook it was still in when that is known, and the load goes on to its summary:

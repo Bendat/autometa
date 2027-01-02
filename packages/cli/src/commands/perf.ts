@@ -16,11 +16,8 @@ import { loadSummaryAttachment, type LoadTeardownFailure } from "@autometa/messa
 import { figuresComplete, teardownText } from "@autometa/messages/internal";
 import { NOT_A_DURATION_CODE, notADuration, parsePerfDuration } from "@autometa/config";
 import { releaseConsoleCapture } from "@autometa/executor/internal";
-import { installDefaultTransport } from "@autometa/http/internal";
-import { createUndiciTransport } from "@autometa/http/undici";
-// undici ships CommonJS only: a default import, destructured, is what every ES module loader can read.
-import undici from "undici";
 import { resolveProjectCacheDir, resolveProjectRoot, toRelative } from "@autometa/project";
+import { toPosix } from "@autometa/project/pure";
 import { Command, InvalidArgumentError } from "commander";
 
 import { loadExecutorConfig } from "../loaders/config";
@@ -52,7 +49,8 @@ import { SeriesBuilder, seriesPlanOf } from "../perf/series";
 import { mostWorkers } from "../perf/split";
 import { stepDefinitionsOf, stepExpressionsOf } from "../perf/step-definitions";
 import { summaryLines } from "../perf/summary";
-import { installTargetGuard, type TargetRefusal } from "../perf/targets";
+import { prepareAndRegister } from "../perf/prepare";
+import type { TargetRefusal } from "../perf/targets";
 import {
   createStopCheck,
   stopsOnFail,
@@ -62,7 +60,7 @@ import {
   thresholdLines,
   type StoppingThreshold,
 } from "../perf/thresholds";
-import { quarantinedKey, registerFeatures } from "../runtime/standalone-features";
+import { quarantinedKey } from "../runtime/standalone-features";
 import { createRunReader, serializedBeforeRuns } from "../runtime/workers/run-scope";
 import { resolveFeatureFiles } from "../runtime/standalone-run";
 import { buildCatalogue, DEFAULT_MESSAGES_PATH } from "../utils/messages-output";
@@ -151,7 +149,10 @@ const sigint = (): { signal: AbortSignal; dispose: () => void } => {
 export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCommandResult> {
   registerEnvironmentSecrets();
   // eslint-disable-next-line no-console -- the command's output
-  const write = options.write ?? ((line: string) => console.log(line));
+  const out = options.write ?? ((line: string) => console.log(line));
+  // Every line the command writes is masked as its records are: a scenario's name or a step's text may hold a secret,
+  // dry run or not. The secrets are registered below, before any line could hold one.
+  const write = (line: string): void => out(redact(line));
   const cwd = options.cwd ?? process.cwd();
   const { resolved, config, filePath } = await loadExecutorConfig(cwd, {
     ...(options.configPath !== undefined ? { configPath: options.configPath } : {}),
@@ -206,40 +207,48 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
   });
   // The flag wins over config. Only `"all"` is carried on: the default goes unsaid.
   const recording = options.recordAssertions || perf.assertionRecords === "all" ? { assertionRecords: "all" as const } : {};
-  // Held to the targets from before the support and step files are imported: a request one sends as it loads is
-  // refused too (AM3601). Uninstalled however the command ends, a refused or failed registration included.
   const stop = new AbortController();
   let refusal: TargetRefusal | undefined;
   // Read through a call: the guard sets it from a callback, which narrowing does not see.
   const refusalSoFar = (): TargetRefusal | undefined => refusal;
-  const guard = installTargetGuard({
-    targets: perf.targets,
-    environment,
-    onRefused: (refused) => {
-      refusal = refused;
-      stop.abort();
-    },
-  });
-  try {
-    const load = createLoadRuntime(recording);
-    const registered = await registerFeatures({
-      cwd,
-      projectRoot,
-      cacheDir: resolveProjectCacheDir(projectRoot),
-      config,
-      configPath: filePath,
-      executorConfig,
+  const transportName = perf.transport ?? "undici";
+  const load = createLoadRuntime(recording);
+  // D-210, D-213: held to the targets, with clients created without a transport sending with undici unless
+  // perf.transport says fetch, from before the support and step files are imported, as in each worker. A request one
+  // sends as it loads is refused too (AM3601), and a client one creates then takes the load's transport. Put back
+  // however the command ends, a refused or failed registration included.
+  const { prepared, registered } = await prepareAndRegister(
+    {
+      targets: perf.targets,
       environment,
-      featureFiles,
-      ...(options.groups ? { groups: [...options.groups] } : {}),
-      ...(options.modules ? { modules: [...options.modules] } : {}),
-      runtime: load.runtime,
-      // Each iteration runs once: a retry would hide the failure a load is there to count.
-      retries: 0,
-      repeat: 1,
-      // Every failure counts in a load, so nothing is held (PF10).
-      ignoreQuarantine: true,
-    });
+      transport: transportName,
+      onRefused: (refused) => {
+        refusal = refused;
+        stop.abort();
+      },
+      // The command does not exit itself: once the grace and the tear-down are over, what is in flight is dropped.
+      endAgent: (agent) => dropAgent(agent),
+    },
+    {
+        cwd,
+        projectRoot,
+        cacheDir: resolveProjectCacheDir(projectRoot),
+        config,
+        configPath: filePath,
+        executorConfig,
+        environment,
+        featureFiles,
+        ...(options.groups ? { groups: [...options.groups] } : {}),
+        ...(options.modules ? { modules: [...options.modules] } : {}),
+        runtime: load.runtime,
+        // Each iteration runs once: a retry would hide the failure a load is there to count.
+        retries: 0,
+        repeat: 1,
+        // Every failure counts in a load, so nothing is held (PF10).
+        ignoreQuarantine: true,
+    }
+  );
+  try {
     // A request a support or step file sent as it loaded: refused before it was sent, and the command with it.
     const refusedAsLoaded = refusalSoFar();
     if (refusedAsLoaded !== undefined) throw refusedAsLoaded.error;
@@ -279,7 +288,6 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
       const { limits } = single;
       write(`Limits: ${limits.vus} virtual users, ${limits.rate} a second, ${formatDuration(limits.durationMs)}`);
     }
-    const transportName = perf.transport ?? "undici";
     write(`Transport: ${transportName} (a client given its own transport keeps it)`);
     // Said before the first request, as the transport is: recording every iteration's assertions adds to its latency.
     if (recording.assertionRecords === "all") write("Assertion records: every iteration");
@@ -316,11 +324,6 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
     }
     write("");
 
-    // D-210, D-213: clients created without a transport send with undici for the load, unless perf.transport says fetch.
-    // Restored, and the agent closed, however the load ends.
-    // The agent is perf's own (it depends on undici directly, so the default never rests on what happens to resolve).
-    const agent = transportName === "undici" ? new undici.Agent() : undefined;
-    const restoreTransport = agent ? installDefaultTransport(() => createUndiciTransport({ dispatcher: agent })) : () => undefined;
     // A bound with stopOnFail is checked once a second on the figures so far, past its delay, and stops the load once it
     // has failed on every check for its hold (D-207).
     let stoppedBy: StoppingThreshold | undefined;
@@ -354,7 +357,9 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
     const streamAttachments: ReturnType<typeof loadSummaryAttachment>[] = [];
     // The live line: in place on a terminal, cleared before the summary.
     const terminal = options.live === undefined && process.stderr.isTTY === true;
-    const live = options.live ?? (terminal ? (line: string) => void process.stderr.write(`\r\x1b[2K${line}`) : undefined);
+    const liveOut = options.live ?? (terminal ? (line: string) => void process.stderr.write(`\r\x1b[2K${line}`) : undefined);
+    // Masked as every line the command writes is.
+    const live = liveOut ? (line: string) => liveOut(redact(line)) : undefined;
     let previous: RanLoad | undefined;
     const planned = plan ? groupsPlannedOf(plan) : plannedOf(model);
     // The load over time (PF57): windows from its planned length on its clock, or from the ceiling that would stop it.
@@ -557,7 +562,8 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
           const target = resolve(cwd, path);
           mkdirSync(dirname(target), { recursive: true });
           writeFileSync(target, `${body}\n`);
-          write(`Wrote the load summary to ${path}`);
+          // The file where it was asked for; the line in forward slashes, as every path the CLI prints.
+          write(`Wrote the load summary to ${toPosix(path)}`);
         }
       }
       if (teardownRefusal !== undefined) {
@@ -579,12 +585,11 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
       interrupt.dispose();
       // The console is the process's: put it back.
       releaseConsoleCapture();
-      restoreTransport();
-      // Over the grace and the tear-down, whatever is still in flight was abandoned: dropped, so it holds nothing open.
-      if (agent) await dropAgent(agent);
     }
   } finally {
-    guard.uninstall();
+    // Over the grace and the tear-down, whatever is still in flight was abandoned: cancelled and dropped, so it holds
+    // nothing open, and the transport and the guard put back.
+    await prepared.release();
   }
 }
 

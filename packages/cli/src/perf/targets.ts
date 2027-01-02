@@ -69,6 +69,12 @@ export interface TargetGuardOptions {
 }
 
 export interface TargetGuard {
+  /**
+   * Cancels every `fetch` made through the guard that is still in flight, and any made after: once the grace is over,
+   * what is still running was abandoned, and a response that never ends would hold the process open. It goes through
+   * the global dispatcher, not the load's client, so ending the client does not end it.
+   */
+  abandon(): void;
   /** Puts the request guard, `fetch` and the global dispatcher back as they were. */
   uninstall(): void;
 }
@@ -148,6 +154,14 @@ function dispatcherGuard(check: (options: Dispatcher.DispatchOptions) => void) {
 const withDispatcher = (init: RequestInit | undefined, dispatcher: Dispatcher): RequestInit =>
   ({ ...init, dispatcher }) as unknown as RequestInit;
 
+/** `init`, cancelled by `ending` too, as well as by the caller's own signal or the `Request`'s. */
+const endingWith = (input: Parameters<typeof fetch>[0], init: RequestInit | undefined, ending: AbortSignal): RequestInit => {
+  const own = [init?.signal, input instanceof Request ? input.signal : undefined].filter(isSignal);
+  return { ...init, signal: own.length > 0 ? AbortSignal.any([ending, ...own]) : ending };
+};
+
+const isSignal = (signal: AbortSignal | null | undefined): signal is AbortSignal => signal !== undefined && signal !== null;
+
 /** The URL an address names, or nothing when it names no absolute one: such a request cannot be checked. */
 const urlOf = (address: unknown): URL | undefined => {
   try {
@@ -213,6 +227,8 @@ export function installTargetGuard(options: TargetGuardOptions): TargetGuard {
     { name: "autometa performance mode targets" }
   );
   const original = globalThis.fetch;
+  // Aborted once the load has abandoned what it still has in flight (see `abandon`).
+  const ending = new AbortController();
   const guardedFetch: typeof fetch = (input, init) => {
     // A dispatcher set since the load began, by a `BeforeAll`, say, is guarded as the first was.
     dispatchers.install();
@@ -231,7 +247,8 @@ export function installTargetGuard(options: TargetGuardOptions): TargetGuard {
     const own = (init as { dispatcher?: Dispatcher } | undefined)?.dispatcher;
     const target = input instanceof Request ? input : address;
     const chosen = own ?? (input instanceof Request ? undici.getGlobalDispatcher() : undefined);
-    const sent = chosen === undefined ? init : withDispatcher(init, dispatchers.guard(chosen));
+    const cancellable = endingWith(input, init, ending.signal);
+    const sent = chosen === undefined ? cancellable : withDispatcher(cancellable, dispatchers.guard(chosen));
     return started.run(url as URL, () => original(target, sent)).catch((error: unknown) => {
       // `fetch` wraps what a dispatcher throws in "fetch failed": the refusal is what the caller should see.
       const cause = error instanceof Error ? (error as Error & { cause?: unknown }).cause : undefined;
@@ -240,6 +257,7 @@ export function installTargetGuard(options: TargetGuardOptions): TargetGuard {
   };
   globalThis.fetch = guardedFetch;
   return {
+    abandon: () => ending.abort(new Error("The load is over: a request it abandoned when the grace ran out was cancelled.")),
     uninstall: () => {
       uninstallGuard();
       stopWatching();

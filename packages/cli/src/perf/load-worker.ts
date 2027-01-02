@@ -7,15 +7,10 @@
  */
 import { DiagnosticError } from "@autometa/errors";
 import { releaseConsoleCapture } from "@autometa/executor/internal";
-import { installDefaultTransport } from "@autometa/http/internal";
-import { createUndiciTransport } from "@autometa/http/undici";
 import { resolveProjectCacheDir, resolveProjectRoot } from "@autometa/project";
-// undici ships CommonJS only: a default import, destructured, is what every ES module loader can read.
-import undici from "undici";
 
 import { registerEnvironmentSecrets } from "@autometa/env";
 import { loadExecutorConfig } from "../loaders/config";
-import { registerFeatures } from "../runtime/standalone-features";
 import { closeAgent } from "./agent-close";
 import { exemplarViewsOf } from "./exemplar-views";
 import { serializeError } from "../runtime/workers/protocol";
@@ -30,7 +25,7 @@ import type { LoadOutcome } from "./outcome";
 import { seriesPlanOf } from "./series";
 import { stepDefinitionsOf } from "./step-definitions";
 import { registerLoadSecrets } from "./secrets";
-import { installTargetGuard } from "./targets";
+import { prepareAndRegister } from "./prepare";
 
 /** The code of a worker that could not be started, or that speaks another protocol (as the run's pool says). */
 const AM3503 = "AM3503";
@@ -90,47 +85,52 @@ export function runLoadWorker(channel: LoadWorkerChannel): void {
     const projectRoot = resolveProjectRoot(filePath);
     // The main process's answer, not this config's: `--record-assertions` is known only there.
     const load = createLoadRuntime(init.assertionRecords ? { assertionRecords: init.assertionRecords } : {});
-    const registered = await registerFeatures({
-      cwd: init.cwd,
-      projectRoot,
-      cacheDir: resolveProjectCacheDir(projectRoot),
-      config,
-      configPath: filePath,
-      executorConfig,
-      environment: resolved.environment,
-      featureFiles: [...init.featureFiles],
-      ...(init.groups ? { groups: [...init.groups] } : {}),
-      ...(init.modules ? { modules: [...init.modules] } : {}),
-      ...(init.bundle ? { bundle: init.bundle } : {}),
-      runtime: load.runtime,
-      host: { name: "a load with workers", wholeRun: false, worker: "one worker process", run: link.host(init.beforeRun) },
-      retries: 0,
-      repeat: 1,
-      ignoreQuarantine: true,
-    });
-    const loadFailure = load.loadFailures()[0];
-    if (loadFailure) {
-      throw loadFailure.error;
-    }
-    const found = load.scenarios();
-    // Each worker reads the periods from its own config, as the main process does: nothing about them is sent.
-    const periods = periodPlanOf(perf);
-    const mix = mixOf(init, init.mix, found);
-    const loadGroups = init.loadGroups?.map((group) => ({ ...group, mix: mixOf(init, group.mix, found) }));
-    // As in the main process: only the suites of the share's scenarios are set up and torn down.
-    load.keep((loadGroups ? loadGroups.flatMap((group) => group.mix) : mix).map(({ scenario }) => scenario));
-
-    const agent = (perf.transport ?? "undici") === "undici" ? new undici.Agent() : undefined;
-    const restoreTransport = agent ? installDefaultTransport(() => createUndiciTransport({ dispatcher: agent })) : () => undefined;
-    const guard = installTargetGuard({
-      targets: perf.targets,
-      environment: resolved.environment,
-      onRefused: (refused) => {
-        channel.send({ type: "refused", error: serializeError(refused.error) });
-        stop.abort();
+    // As in the main process: held to the targets, and with the load's default transport, from before the support and
+    // step files are imported. Put back however the worker ends, a failed registration included.
+    const { prepared, registered } = await prepareAndRegister(
+      {
+        targets: perf.targets,
+        environment: resolved.environment,
+        transport: perf.transport ?? "undici",
+        onRefused: (refused) => {
+          channel.send({ type: "refused", error: serializeError(refused.error) });
+          stop.abort();
+        },
+        // A request the grace abandoned can hold the client open: it closes within a bound, then the worker exits.
+        endAgent: (agent) => closeAgent(agent),
       },
-    });
+      {
+        cwd: init.cwd,
+        projectRoot,
+        cacheDir: resolveProjectCacheDir(projectRoot),
+        config,
+        configPath: filePath,
+        executorConfig,
+        environment: resolved.environment,
+        featureFiles: [...init.featureFiles],
+        ...(init.groups ? { groups: [...init.groups] } : {}),
+        ...(init.modules ? { modules: [...init.modules] } : {}),
+        ...(init.bundle ? { bundle: init.bundle } : {}),
+        runtime: load.runtime,
+        host: { name: "a load with workers", wholeRun: false, worker: "one worker process", run: link.host(init.beforeRun) },
+        retries: 0,
+        repeat: 1,
+        ignoreQuarantine: true,
+      }
+    );
     try {
+      const loadFailure = load.loadFailures()[0];
+      if (loadFailure) {
+        throw loadFailure.error;
+      }
+      const found = load.scenarios();
+      // Each worker reads the periods from its own config, as the main process does: nothing about them is sent.
+      const periods = periodPlanOf(perf);
+      const mix = mixOf(init, init.mix, found);
+      const loadGroups = init.loadGroups?.map((group) => ({ ...group, mix: mixOf(init, group.mix, found) }));
+      // As in the main process: only the suites of the share's scenarios are set up and torn down.
+      load.keep((loadGroups ? loadGroups.flatMap((group) => group.mix) : mix).map(({ scenario }) => scenario));
+
       // Each worker masks what it keeps, with the secrets it registered above, before any of it is sent (PF23).
       const exemplars = new ExemplarRecorder({ views: exemplarViewsOf(projectRoot, registered.plans), worker: init.number });
       /** The share's last figures, sent before anything is torn down. */
@@ -179,10 +179,7 @@ export function runLoadWorker(channel: LoadWorkerChannel): void {
     } finally {
       // The console is the process's: put it back.
       releaseConsoleCapture();
-      guard.uninstall();
-      restoreTransport();
-      // A request the grace abandoned can hold the client open: it closes within a bound, then is destroyed.
-      if (agent) await closeAgent(agent);
+      await prepared.release();
     }
   };
 

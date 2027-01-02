@@ -19,6 +19,8 @@ import { UsageError } from "./run";
 /** Where the project under load reads the café's URL, and the URL of a service the load does not list. */
 const CAFE_URL_VARIABLE = "PERF_TEST_CAFE";
 const ELSEWHERE_URL_VARIABLE = "PERF_TEST_ELSEWHERE";
+/** A secret by `reporting.redact`: made up, for this test. */
+const TILL_CODE_VARIABLE = "CAFE_TILL_CODE";
 
 const packageDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const workRoot = join(packageDir, ".conformance", "perf-command");
@@ -27,8 +29,12 @@ const workRoot = join(packageDir, ".conformance", "perf-command");
  * Counts what reaches it: the café on one loopback port, "elsewhere" on another. `/moved` redirects to where `movedTo`
  * says.
  */
-const startServer = async (movedTo?: () => string): Promise<{ server: Server; url: string; hits: () => number; agents: () => Set<string> }> => {
+const startServer = async (
+  movedTo?: () => string
+): Promise<{ server: Server; url: string; hits: () => number; agents: () => Set<string>; streaming: () => number }> => {
   let hits = 0;
+  // The ticker responses still streaming: one a load abandoned is closed once the load has let it go.
+  let streaming = 0;
   // Node's fetch sends "user-agent: node"; undici's request() sends none: what each request came by.
   const agents = new Set<string>();
   const server = createServer((request, response) => {
@@ -38,7 +44,11 @@ const startServer = async (movedTo?: () => string): Promise<{ server: Server; ur
       // A response that streams and never ends.
       response.writeHead(200, { "content-type": "text/plain" });
       const beat = setInterval(() => response.write("."), 20);
-      response.on("close", () => clearInterval(beat));
+      streaming += 1;
+      response.on("close", () => {
+        clearInterval(beat);
+        streaming -= 1;
+      });
       return;
     }
     if (request.url === "/moved" && movedTo) {
@@ -50,7 +60,13 @@ const startServer = async (movedTo?: () => string): Promise<{ server: Server; ur
     response.end(JSON.stringify({ items: ["espresso"] }));
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  return { server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, hits: () => hits, agents: () => agents };
+  return {
+    server,
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    hits: () => hits,
+    agents: () => agents,
+    streaming: () => streaming,
+  };
 };
 
 const suite = `import { defineSuite, HTTP, httpClient } from "@autometa/autometa";
@@ -112,6 +128,14 @@ When("I watch a ticker that never ends", async () => {
   watches += 1;
   await HTTP.create({ baseUrl: process.env.PERF_TEST_CAFE as string }).route(watches > 1 ? "ticker" : "menu").get();
 });
+let fetches = 0;
+// As the ticker above, through the global fetch: the load's own client is not what sends it.
+When("I fetch a ticker that never ends", async () => {
+  fetches += 1;
+  const response = await fetch(process.env.PERF_TEST_CAFE + (fetches > 1 ? "/ticker" : "/menu"));
+  await response.text();
+});
+When("I pay with till {word}", () => undefined);
 When("I wait at a till that never opens", async () => {
   waits += 1;
   if (waits > 1) await new Promise(() => undefined);
@@ -471,6 +495,94 @@ root.BeforeFeature(({ feature }) => appendFileSync(${JSON.stringify(seen)}, feat
     expect(readFileSync(seen, "utf8").trim().split("\n")).toEqual(["The café under load"]);
   });
 
+  it("refuses a request a step file sends as it loads in a worker only, to an unlisted origin", { timeout: 120_000 }, async () => {
+    project(
+      `Feature: The café under load
+
+  @perf
+  Scenario: Read the menu
+    When I read the menu
+`,
+      `{ targets: [process.env.PERF_TEST_CAFE as string], model: { kind: "closed", vus: 2, iterations: 4 } }`
+    );
+    // Sent as the module is imported, and only in a worker: the main process's guard never sees it.
+    write(dir, {
+      "src/suite.ts": `${suite}\nif (process.env.AUTOMETA_PERF_WORKER) void fetch(process.env.PERF_TEST_ELSEWHERE + "/pay").catch(() => undefined);\n`,
+    });
+    const before = elsewhere.hits();
+    const refusal = await refusalOf(perf({ workers: 2 }));
+    expect(refusal).toMatchObject({ code: AM3601, exitCode: 2 });
+    expect(elsewhere.hits()).toBe(before);
+  });
+
+  it.each([1, 2])("sends with the load's transport through a client a module creates as it loads, with %i worker(s)", { timeout: 120_000 }, async (workers) => {
+    project(
+      `Feature: The café under load
+
+  @perf
+  Scenario: Read the menu early
+    When I read the menu through the early client
+`,
+      `{ targets: [process.env.PERF_TEST_CAFE as string], model: { kind: "closed", vus: 2, iterations: 4 } }`
+    );
+    // Created as the module is imported, with no transport of its own: it takes the default there and then.
+    write(dir, {
+      "src/suite.ts": `${suite}
+const early = HTTP.create({ baseUrl: process.env.PERF_TEST_CAFE as string });
+When("I read the menu through the early client", async ({ ensure }) => {
+  ensure((await early.route("menu").get()).status).toBe(200);
+});
+`,
+    });
+    cafe.agents().clear();
+    expect((await perf({ workers })).exitCode).toBe(0);
+    expect(lines).toContain("Transport: undici (a client given its own transport keeps it)");
+    expect([...cafe.agents()]).toEqual(["(none)"]);
+  });
+
+  it.each([true, false])("writes no secret in a scenario's name or its step's text to the terminal (dry run: %s)", { timeout: 60_000 }, async (dryRun) => {
+    const code = "till-code-5521-flat-white";
+    process.env[TILL_CODE_VARIABLE] = code;
+    try {
+      write(dir, {
+        "autometa.config.ts": `import { defineConfig } from "@autometa/config";
+export default defineConfig({
+  default: { runner: "vitest", roots: { features: ["src/features"], steps: ["src/suite.ts"] }, reporting: { redact: ["CAFE_TILL_CODE"] } },
+  environments: { load: { perf: { targets: [process.env.PERF_TEST_CAFE as string], model: { kind: "closed", vus: 1, iterations: 2 } } } },
+});
+`,
+        "src/suite.ts": suite,
+        "src/features/cafe.feature": `Feature: The café under load
+
+  @perf
+  Scenario Outline: Pay with till <code>
+    When I pay with till <code>
+
+    Examples:
+      | code |
+      | ${code} |
+`,
+      });
+      expect((await perf({ dryRun })).exitCode).toBe(0);
+      const printed = [...lines, ...liveLines].join("\n");
+      expect(printed).toContain("Pay with till");
+      expect(printed).not.toContain(code);
+    } finally {
+      delete process.env[TILL_CODE_VARIABLE];
+    }
+  });
+
+  it("writes the summary's path with forward slashes, whatever the path was given with", { timeout: 60_000 }, async () => {
+    project(`Feature: The café under load
+
+  @perf
+  Scenario: Read the menu
+    When I read the menu
+`);
+    expect((await perf({ formats: ["json:reports\\load.json"] })).exitCode).toBe(0);
+    expect(lines).toContain("Wrote the load summary to reports/load.json");
+  });
+
   it("refuses a request a step file sends as it loads, to an unlisted origin, before anything reaches it", { timeout: 60_000 }, async () => {
     project(`Feature: The café under load
 
@@ -675,6 +787,29 @@ root.BeforeFeature(({ feature }) => appendFileSync(${JSON.stringify(seen)}, feat
     expect(exitCode).toBe(130);
     expect(Date.now() - began).toBeLessThan(15_000);
     expect(lines).toContain("1 iteration was still running when the 1 s grace ran out, and was abandoned.");
+  });
+
+  it.each([
+    ["the global fetch", "When I fetch a ticker that never ends", ""],
+    ["a client on the fetch transport", "When I watch a ticker that never ends", `, transport: "fetch"`],
+  ])("lets go of a request %s abandoned once the grace is over", { timeout: 60_000 }, async (_, step, transport) => {
+    project(
+      `Feature: The café under load
+
+  @perf
+  Scenario: Watch the ticker
+    ${step}
+`,
+      `{ targets: [process.env.PERF_TEST_CAFE as string], model: { kind: "closed", vus: 1, duration: "20s" }, grace: "1s"${transport} }`
+    );
+    const interrupt = new AbortController();
+    setTimeout(() => interrupt.abort(), 1500);
+    const { exitCode } = await perf({ interrupt: interrupt.signal });
+    expect(exitCode).toBe(130);
+    // Nothing holds the process open: the abandoned response is closed within a moment of the command's end.
+    const by = Date.now() + 2000;
+    while (cafe.streaming() > 0 && Date.now() < by) await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(cafe.streaming()).toBe(0);
   });
 
   it("ends a worker whose process is jammed once the grace is over, and names it (D-228)", { timeout: 120_000 }, async () => {
