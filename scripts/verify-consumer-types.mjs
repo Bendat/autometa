@@ -55,6 +55,7 @@ const NAMED_EXPORTS = {
   "@autometa/openapi": "loadSpec",
   "@autometa/openapi/generate": "generateOpenapi",
   "@autometa/openapi/runner": "runGenerateOpenapi",
+  "@autometa/playwright/ui": "by",
   "@autometa/project": "bind",
   "@autometa/project/pure": "planProject",
   "@autometa/project/runtime": "MANIFEST_ENV_VAR",

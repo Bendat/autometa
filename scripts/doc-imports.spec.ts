@@ -37,6 +37,7 @@ const ALLOWED: ReadonlySet<string> = new Set([
   "@autometa/autometa/http/envelopes",
   "@autometa/vitest-plugins",
   "@autometa/jest-transformer",
+  "@autometa/playwright/ui",
   "@autometa/playwright-loader",
   "@autometa/playwright-loader/register",
   "@autometa/playwright-loader/world",
