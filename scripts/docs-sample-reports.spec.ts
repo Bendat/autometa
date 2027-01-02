@@ -44,6 +44,31 @@ describe("the café's sample report", () => {
   });
 });
 
+describe("the load's sample report", () => {
+  const load = SAMPLE_REPORTS.find((sample) => sample.name === "load");
+  const [perf, build] = load?.steps({ work: "work", html: "out.html", commit: "abc" }) ?? [];
+
+  it("is a load of the example's own config, built with links to the commit it ran", () => {
+    expect(perf?.args.slice(0, 5)).toEqual(["perf", "-c", "load/autometa.config.ts", "-e", "load"]);
+    expect(perf?.args).toContain(`messages:${join("work", "load.ndjson")}`);
+    const line = parseCommandLine(build?.args ?? []);
+    expect(line.messages).toEqual([join("work", "load.ndjson")]);
+    expect(line.title).toBe("Sample: a load test of the café guide example");
+    expect(line.sourceUrl).toContain("/blob/abc/examples/cafe-guide/load/{path}");
+    expect(line.out).toBe("out.html");
+  });
+
+  it("is published when a threshold fails, and not when the load breaks", () => {
+    const finished = () => '{"testRunFinished":{}}';
+    expect(stepProblem(perf!, 0, finished)).toBeUndefined();
+    expect(stepProblem(perf!, 8, finished)).toBeUndefined();
+    expect(stepProblem(perf!, 8, () => "")).toBe("did not finish its Messages stream");
+    expect(stepProblem(perf!, 1, finished)).toBe("exited with 1");
+    expect(stepProblem(perf!, 2, finished)).toBe("exited with 2");
+    expect(stepProblem(build!, 2)).toBe("exited with 2");
+  });
+});
+
 describe("the sample reports on the site", () => {
   it("are built after the site and before it is published", () => {
     const deploy = read(".github/workflows/deploy.yaml");

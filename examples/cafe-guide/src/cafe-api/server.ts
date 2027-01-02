@@ -43,12 +43,17 @@ const readBody = (req: IncomingMessage): Promise<unknown> =>
     });
   });
 
-const listen = async (server: Server): Promise<string> => {
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+const listen = async (server: Server, port = 0): Promise<string> => {
+  await new Promise<void>((resolve, reject) => {
+    // A port that is taken is an error to report, not an unhandled event.
+    server.once("error", reject);
+    server.listen(port, "127.0.0.1", resolve);
+  });
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 };
 
-export async function startCafeApi(keys: { readonly apiKey: string }): Promise<CafeApi> {
+/** `port` is the café's, for a load, whose config has to name its origin. Unset, the operating system picks one. */
+export async function startCafeApi(options: { readonly apiKey: string; readonly port?: number }): Promise<CafeApi> {
   const placed = new Map<string, Record<string, unknown>>();
 
   const cafe = createServer((req, res) => {
@@ -57,7 +62,7 @@ export async function startCafeApi(keys: { readonly apiKey: string }): Promise<C
       if (path === "/health") {
         return send(res, 200, { ok: true });
       }
-      if (req.headers["api-key"] !== keys.apiKey) {
+      if (req.headers["api-key"] !== options.apiKey) {
         return send(res, 401, { error: "a valid api-key header is needed" });
       }
       const [, area, rest] = path.split("/");
@@ -119,7 +124,7 @@ export async function startCafeApi(keys: { readonly apiKey: string }): Promise<C
     send(res, 404, { error: `nothing at ${path}` });
   });
 
-  const [url, loyaltyUrl] = [await listen(cafe), await listen(loyalty)];
+  const [url, loyaltyUrl] = [await listen(cafe, options.port), await listen(loyalty)];
   return {
     url,
     loyaltyUrl,
