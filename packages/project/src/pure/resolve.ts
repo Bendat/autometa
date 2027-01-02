@@ -229,11 +229,12 @@ const declarationOf = (id: NodeId): string => {
 const withoutNodeFindings = (
   features: readonly FeatureModel[],
   declared: ReadonlyMap<NodeId, DeclaredNode>,
-  treeNodes: ReadonlySet<NodeId>
+  treeNodes: ReadonlySet<NodeId>,
+  implicit: ReadonlySet<NodeId>
 ): ProjectDiagnostic[] => {
   const found: ProjectDiagnostic[] = [];
   for (const node of declared.values()) {
-    if (node.kind === "root" || treeNodes.has(node.id)) {
+    if (node.kind === "root" || treeNodes.has(node.id) || implicit.has(node.id)) {
       continue;
     }
     const runners = features.filter((feature) => feature.selected && feature.node === node.id);
@@ -460,7 +461,7 @@ export const resolveProject = (input: ProjectInput, selection: SelectionInput = 
 
   // AM2532: needs the tree's node ids, which only a load with the suite tree gives.
   if (input.treeNodes !== undefined) {
-    diagnostics.push(...withoutNodeFindings(features, declared, new Set(input.treeNodes)));
+    diagnostics.push(...withoutNodeFindings(features, declared, new Set(input.treeNodes), new Set(input.implicitModules)));
   }
 
   const nodes: NodeModel[] = declaredList.map((node) => {

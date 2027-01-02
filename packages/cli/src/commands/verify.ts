@@ -6,7 +6,7 @@ import { STAGES, type StageInput } from "../verify/stages";
 import { buildReport, formatVerifyText, rerunArgv, type StageRecord } from "../verify/report";
 import { STAGE_NAMES, VERIFY_SCHEMA, type StageName, type VerifyReport, type VerifyState } from "../verify/types";
 import { reportCommandError } from "../utils/report-command-error";
-import { cliVersion } from "../version";
+import { releaseVersion } from "../version";
 
 export interface VerifyOptions {
   readonly cwd?: string;
@@ -96,7 +96,7 @@ export async function verifyProject(options: VerifyOptions = {}): Promise<Verify
 
   const argv = rerunArgv({ ...options, changed: input.changed });
   const report = buildReport({
-    version: cliVersion,
+    version: releaseVersion(resolvePath(options.cwd ?? process.cwd())),
     records,
     state,
     strict: options.strict === true,

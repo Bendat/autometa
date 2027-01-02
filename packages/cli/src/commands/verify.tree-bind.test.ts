@@ -287,6 +287,65 @@ shop.Given("a {girth} coffee", () => undefined);
   });
 });
 
+describe("verify: a module discovered from a folder with no node file", () => {
+  it("checks its steps with its group's parameter types, and says nothing of the missing node", async () => {
+    const dir = join(base, "implicit-module");
+    const files: Record<string, string> = {
+      "autometa.config.ts": `import { defineConfig } from "@autometa/config";
+
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["groups"], steps: ["suite.ts", "groups/**/*.ts"] },
+    modules: { discover: "groups", stepScoping: "scoped" },
+  },
+});
+`,
+      "suite.ts": `import { defineSuite } from "@autometa/autometa";
+
+export const root = defineSuite({});
+`,
+      "groups/shop/node.ts": `import { defineParameterType } from "@autometa/autometa";
+import { root } from "../../suite";
+
+const size = defineParameterType({
+  name: "size",
+  regexp: /[a-z]+/,
+  transformer: (text) => {
+    if (text === "huge") {
+      throw new Error("no huge size");
+    }
+    return text;
+  },
+});
+export const shop = root.group("shop", { parameterTypes: [size] });
+`,
+      "groups/shop/till/till.steps.ts": `import { shop } from "../node";
+
+shop.Given("a {size} coffee", () => undefined);
+`,
+      "groups/shop/till/till.feature": `Feature: Till
+
+  Scenario: Converts
+    Given a small coffee
+
+  Scenario: Does not
+    Given a huge coffee
+`,
+    };
+    for (const [path, content] of Object.entries(files)) {
+      const target = join(dir, ...path.split("/"));
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, content, "utf8");
+    }
+    const env = { ...process.env };
+    delete env.AUTOMETA_ENVIRONMENT;
+    const { report } = await verifyProject({ cwd: dir, env, allStages: true });
+
+    expect(report.diagnostics.map((entry) => [entry.code, entry.location?.line])).toEqual([["AM2110", 7]]);
+  });
+});
+
 describe("verify: a parameter type whose regexp has the u flag", () => {
   it("matches and binds accented text, as the run does", async () => {
     const dir = join(base, "unicode");

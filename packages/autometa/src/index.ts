@@ -153,6 +153,7 @@ export type {
   RootNode,
   RunData,
   RunInfo,
+  Cleanup,
   StepHandlerWorld,
   StepPack,
   StepWorld,

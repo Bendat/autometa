@@ -188,6 +188,11 @@ export interface ResolvedConfig {
 	environment: string;
 	/** The settings of the run, frozen. */
 	config: ExecutorConfig;
+	/**
+	 * The modules (`shop/till`) that only `modules.discover` declares and whose folder has no `node.*` file: each runs on
+	 * its parent's node with no warning. Absent without `discover`.
+	 */
+	implicitModules?: readonly string[];
 }
 
 export type {

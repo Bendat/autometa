@@ -30,5 +30,7 @@ describe("the root of @autometa/autometa carries every name its suite-tree modul
     const missing = [...exportsOf(program, "suite-tree.ts")].filter((name) => !inRoot.has(name)).sort();
 
     expect(missing).toEqual([]);
+    // The type of the world's `cleanup`, for a helper that takes it.
+    expect(inRoot.has("Cleanup")).toBe(true);
   }, COMPILE_TIMEOUT_MS);
 });

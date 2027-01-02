@@ -19,6 +19,8 @@ export interface DiscoveredGroup {
 /** A folder that holds a feature or a step file beneath it, and the folders under it that do. */
 interface Folder {
   readonly name: string;
+  /** True when a `node.*` file is in the folder itself. */
+  readonly hasNode: boolean;
   readonly folders: readonly Folder[];
 }
 
@@ -37,6 +39,8 @@ const isStepFile = (name: string): boolean => {
   return stem === "node" || (stem.endsWith(".steps") && stem.length > 6) || (stem.endsWith(".step") && stem.length > 5);
 };
 
+const isNodeFile = (name: string): boolean => isStepFile(name) && name.slice(0, name.lastIndexOf(".")) === "node";
+
 /** A folder a run never looks in: hidden (`.features`), private (`_shared`) or a package folder. */
 const isIgnoredFolder = (name: string): boolean =>
   name.startsWith(".") || name.startsWith("_") || name === "node_modules";
@@ -47,8 +51,9 @@ const byName = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const entriesOf = (folder: string): Dirent[] => readdirSync(folder, { withFileTypes: true }).sort((a, b) => byName(a.name, b.name));
 
 /** The folders under `folder` that hold a feature or a step file, at any depth. */
-const foldersUnder = (folder: string): { readonly holds: boolean; readonly folders: Folder[] } => {
+const foldersUnder = (folder: string): { readonly holds: boolean; readonly hasNode: boolean; readonly folders: Folder[] } => {
   let holds = false;
+  let hasNode = false;
   const folders: Folder[] = [];
   for (const entry of entriesOf(folder)) {
     if (entry.isDirectory()) {
@@ -57,13 +62,14 @@ const foldersUnder = (folder: string): { readonly holds: boolean; readonly folde
       }
       const inner = foldersUnder(join(folder, entry.name));
       if (inner.holds) {
-        folders.push({ name: entry.name, folders: inner.folders });
+        folders.push({ name: entry.name, hasNode: inner.hasNode, folders: inner.folders });
       }
     } else if (isFeatureFile(entry.name) || isStepFile(entry.name)) {
       holds = true;
+      hasNode ||= isNodeFile(entry.name);
     }
   }
-  return { holds: holds || folders.length > 0, folders };
+  return { holds: holds || folders.length > 0, hasNode, folders };
 };
 
 const moduleOf = (folder: Folder): DiscoveredModule =>
@@ -97,7 +103,14 @@ const discoverFailure = (message: string): DiagnosticError => new DiagnosticErro
  * @param discover - `modules.discover`, relative to `baseDir`.
  * @param baseDir - The config's folder, absolute. Without it `discover` has nothing to be relative to.
  */
-export const discoverGroups = (discover: string, baseDir: string | undefined): Record<string, DiscoveredGroup> => {
+export const discoverGroups = (discover: string, baseDir: string | undefined): Record<string, DiscoveredGroup> =>
+  discoverTree(discover, baseDir).groups;
+
+/** {@link discoverGroups}, with the root-relative folder of each module that has no `node.*` file of its own. */
+export const discoverTree = (
+  discover: string,
+  baseDir: string | undefined
+): { readonly groups: Record<string, DiscoveredGroup>; readonly withoutNodeFile: ReadonlySet<string> } => {
   const folder = normalizeDiscoverFolder(discover);
   const absolutePath = isAbsolute(folder);
   if (baseDir === undefined && !absolutePath) {
@@ -121,10 +134,21 @@ export const discoverGroups = (discover: string, baseDir: string | undefined): R
   }
 
   const groups: Record<string, DiscoveredGroup> = {};
+  const withoutNodeFile = new Set<string>();
+  const collect = (path: string, modules: readonly Folder[]): void => {
+    for (const module of modules) {
+      const inner = posix.join(path, module.name);
+      if (!module.hasNode) {
+        withoutNodeFile.add(inner);
+      }
+      collect(inner, module.folders);
+    }
+  };
   for (const group of foldersUnder(absolute).folders) {
     groups[group.name] = { root: posix.join(folder, group.name), modules: group.folders.map(moduleOf) };
+    collect(posix.join(folder, group.name), group.folders);
   }
-  return groups;
+  return { groups, withoutNodeFile };
 };
 
 type Written = { readonly root: string; readonly title?: string | undefined; readonly modules: readonly DiscoveredModule[] };
@@ -185,4 +209,35 @@ export const mergeDiscoveredGroups = (
     }
   }
   return merged;
+};
+
+/**
+ * The ids (`shop/till`) of the merged groups' modules that only the folders declare, and that have no node file: each is
+ * its parent's node, with no warning that it has none. A module written in `modules.groups` asks for a node, and so does
+ * a folder that holds a `node.*` file.
+ */
+export const implicitModuleIds = (
+  merged: Readonly<Record<string, { readonly root: string; readonly modules: readonly DiscoveredModule[] }>>,
+  written: Readonly<Record<string, Written>> | undefined,
+  withoutNodeFile: ReadonlySet<string>
+): string[] => {
+  const ids: string[] = [];
+  const collect = (id: string, folder: string, modules: readonly DiscoveredModule[], asWritten: ReadonlySet<string>): void => {
+    for (const module of modules) {
+      const name = nameOfModule(module);
+      // A written module keeps what it says about its submodules too.
+      if (asWritten.has(name)) {
+        continue;
+      }
+      const path = posix.join(folder, name);
+      if (withoutNodeFile.has(path)) {
+        ids.push(`${id}/${name}`);
+      }
+      collect(`${id}/${name}`, path, typeof module === "string" ? [] : (module.submodules ?? []), new Set());
+    }
+  };
+  for (const [name, group] of Object.entries(merged)) {
+    collect(name, normalizeRoot(group.root), group.modules, new Set((written?.[name]?.modules ?? []).map(nameOfModule)));
+  }
+  return ids.sort();
 };
