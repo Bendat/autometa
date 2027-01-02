@@ -18,7 +18,7 @@ import {
 import { missingFeaturePaths, selectionPaths } from "../utils/project-manifest";
 import { reportCommandError } from "../utils/report-command-error";
 import { effectiveTags } from "../utils/tag-filter";
-import { cliVersion } from "../version";
+import { releaseVersion } from "../version";
 import { lowerDecoratedSource } from "../loaders/decorated-source";
 
 export interface StepsOptions {
@@ -157,14 +157,14 @@ export function registerStepsCommand(program: Command): Command {
           });
           if (flags.json) {
             // eslint-disable-next-line no-console -- the command's output
-            console.log(JSON.stringify(stepsDocument(report, { strict: flags.strict === true, version: cliVersion }), null, 2));
+            console.log(JSON.stringify(stepsDocument(report, { strict: flags.strict === true, version: releaseVersion(process.cwd()) }), null, 2));
           } else {
             process.stdout.write(formatStepsText(report));
           }
           process.exitCode = exitCodeFor(report, flags.strict === true);
         } catch (error) {
           // Under --json, a config, selection or load error is a document too: the head, with the error in `diagnostics`.
-          const stopped = flags.json ? stoppedDocument(STEPS_SCHEMA, cliVersion, error, stoppedRoot(process.cwd(), flags.config)) : undefined;
+          const stopped = flags.json ? stoppedDocument(STEPS_SCHEMA, releaseVersion(process.cwd()), error, stoppedRoot(process.cwd(), flags.config)) : undefined;
           if (stopped !== undefined) {
             // eslint-disable-next-line no-console -- the command's output
             console.log(JSON.stringify(stopped, null, 2));

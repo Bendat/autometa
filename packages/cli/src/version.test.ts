@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { resetEventBus } from "@autometa/events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { createCliProgram } from "./index";
+import { createCliProgram, runCli } from "./index";
 import { startMessagesOutput } from "./utils/messages-output";
 import { cliVersion, installedRelease } from "./version";
 
@@ -70,6 +70,32 @@ describe("the installed release", () => {
     expect(installedRelease(dir)).toBeUndefined();
     expect(meta?.implementation).toEqual({ name: "autometa", version: cliVersion });
     expect(record).toEqual({ version: 1, environment: "default" });
+  });
+
+  it("is followed by each part's installed version under --version --verbose", async () => {
+    install("9.8.7");
+    const release = join(dir, "node_modules", "@autometa", "autometa", "package.json");
+    writeFileSync(
+      release,
+      JSON.stringify({ name: "@autometa/autometa", version: "9.8.7", dependencies: { "@autometa/gherkin": "*", "@autometa/cli": "*", zod: "*" } }),
+      "utf8"
+    );
+    const part = join(dir, "node_modules", "@autometa", "gherkin");
+    mkdirSync(part, { recursive: true });
+    writeFileSync(join(part, "package.json"), JSON.stringify({ name: "@autometa/gherkin", version: "2.0.0" }), "utf8");
+    vi.spyOn(process, "cwd").mockReturnValue(dir);
+    const printed: string[] = [];
+    vi.spyOn(console, "log").mockImplementation((line: string) => void printed.push(line));
+
+    await runCli(["node", "autometa", "--version", "--verbose"]);
+
+    expect(printed.join("\n").split("\n")).toEqual([
+      "9.8.7",
+      "@autometa/autometa 9.8.7",
+      "@autometa/cli not found",
+      "@autometa/gherkin 2.0.0",
+    ]);
+    expect(process.exitCode).toBe(0);
   });
 
   it("is what --version prints", async () => {

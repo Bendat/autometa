@@ -887,6 +887,21 @@ export const returns = shop.module("returns", {});
     expect(warnings(resolveLoadedProject(loaded, { groups: ["shipping"] })).map((diagnostic) => diagnostic.node)).toEqual(["shipping/tracking"]);
   });
 
+  it("is not raised for a module discovered from a folder with no node file, and is when the folder has one", async () => {
+    const dir = project({
+      "autometa.config.ts": GROUPS_CONFIG.replace(/groups: \{\n[\s\S]*?\n {6}\},\n/u, 'discover: "groups",\n'),
+      "suite.ts": SUITE,
+      "groups/shop/node.ts": SHOP_NODE,
+      "groups/shop/cart/cart.feature": SHOP_FEATURE,
+      // A node file that declares nothing for its folder: it is there, so the missing node is still worth saying.
+      "groups/shop/gifts/node.ts": "export {};\n",
+      "groups/shop/gifts/gifts.feature": SHOP_FEATURE.replace("Carts", "Gifts"),
+    });
+    const model = resolveLoadedProject(await load(dir));
+    expect(model.features.map((feature) => feature.node).sort()).toEqual(["shop/cart", "shop/gifts"]);
+    expect(warnings(model).map((diagnostic) => diagnostic.node)).toEqual(["shop/gifts"]);
+  });
+
   it("is not raised for a project loaded without the suite tree, which has no tree nodes to compare", async () => {
     const dir = project({
       "autometa.config.ts": GROUPS_CONFIG,

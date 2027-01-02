@@ -64,6 +64,28 @@ describe("modules.discover (D-174)", () => {
     });
   });
 
+  it("says which discovered modules have no node file, so they are their parent's with no warning", () => {
+    write(dir, {
+      "src/groups/shop/node.ts": "export {};\n",
+      "src/groups/shop/till/till.steps.ts": "export {};\n",
+      "src/groups/shop/refunds/node.ts": "export {};\n",
+      "src/groups/shop/refunds/late/late.feature": FEATURE,
+      "src/groups/shop/returns/returns.feature": FEATURE,
+    });
+
+    const { implicitModules } = configWith({
+      discover: "src/groups",
+      groups: { store: { root: "src/groups/shop", modules: ["returns"] } },
+    }).resolve({ baseDir: dir });
+
+    // `returns` is written in the config, which asks for its node; `refunds` has a node file.
+    expect(implicitModules).toEqual(["store/refunds/late", "store/till"]);
+  });
+
+  it("names no such module without discover", () => {
+    expect(configWith({ groups: { shop: { root: "src/groups/shop", modules: ["till"] } } }).resolve().implicitModules).toBeUndefined();
+  });
+
   it("makes deeper folders submodules, to any depth, and keeps a module whose content is only in a submodule", () => {
     write(dir, {
       "src/groups/shop/billing/refunds/partial/partial.feature": FEATURE,

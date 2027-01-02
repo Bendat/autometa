@@ -17,7 +17,18 @@ pnpm exec autometa --no-such-option; echo $?
 # 2
 ```
 
-`autometa --version` prints the release the project is on: the version of the `@autometa/autometa` installed for the folder you run from. Where only `@autometa/cli` is installed, it prints the CLI's own version.
+`autometa --version` prints the release the project is on: the version of the `@autometa/autometa` installed for the folder you run from. Where only `@autometa/cli` is installed, it prints the CLI's own version. The `autometaVersion` of every `--json` document is the same.
+
+`autometa --version --verbose` prints that version, then each Autometa package it installs with its own version, one to a line. The packages are versioned separately, so quote this list in a bug report:
+
+```bash
+pnpm exec autometa --version --verbose
+# 1.0.1
+# @autometa/autometa 1.0.1
+# @autometa/assertions 1.0.0
+# @autometa/cli 1.1.0
+# ...
+```
 
 ## `autometa run`
 
@@ -1412,7 +1423,7 @@ A command that prints a document prints one on standard output for **every** exi
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `schema` | string | `autometa.<command>/v1`. It changes only when a field is removed or changes meaning. 1.0 has not shipped, so the four documents' fields can still change within `v1` until it does; from 1.0 a field is only removed in a new version. |
-| `autometaVersion` | string | The version of `@autometa/cli` that printed it. |
+| `autometaVersion` | string | The release the project is on, as `autometa --version` prints it: the installed `@autometa/autometa`'s version, or `@autometa/cli`'s where that is not installed. |
 | `ok` | boolean | `exitCode === 0`. |
 | `exitCode` | number | The code the process exits with. |
 | `profile` | string or `null` | The profile in effect. `null` when the project did not load. |
@@ -2103,7 +2114,7 @@ The stage table comes first, then the findings of each stage in the block style 
 
 | Field | Meaning |
 | --- | --- |
-| `schema`, `autometaVersion` | `autometa.verify/v1`, and the CLI version. |
+| `schema`, `autometaVersion` | `autometa.verify/v1`, and the [release](#json-documents). |
 | `ok`, `exitCode` | `ok` is `exitCode === 0`. |
 | `profile`, `tags` | The profile and the tag expression in effect. `profile` is `null` when the project did not load. |
 | `selection` | `{ groups, modules, paths, changed }`: what was typed. `changed` is `null`, or `{ since, files, features, notes }`: the git ref, the changed files under the project root, the features they reach, and why more or fewer were verified. All paths are relative to the project root. |

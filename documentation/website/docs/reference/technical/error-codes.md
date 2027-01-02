@@ -1828,7 +1828,7 @@ Feature: Broken
 
 **Meaning.** A feature's imported files registered no steps environment for the feature's group, so the feature failed. It was written for the rc builder, where each group had to export its own environment, and the rc builder is deleted. **Retired**, with two codes in its place:
 
-- A group or module that `modules.groups` names, but that the suite tree gives no node, is an empty node. A selected feature on it runs on the nearest ancestor that has a node, with that node's steps and hooks, and the plan warns with [AM2532](#am2532). A feature on such a group no longer fails.
+- A group or module that `modules.groups` names, but that the suite tree gives no node, is an empty node. A selected feature on it runs on the nearest ancestor that has a node, with that node's steps and hooks, and the plan warns with [AM2532](#am2532). A feature on such a group no longer fails. A module that only `modules.discover` declares, with no `node.*` file in its folder, is not warned about.
 - A project whose files made no suite tree at all (no `defineSuite()` ran, and nothing in the process can build an environment) stops the feature with [AM2506](#am2506) in Vitest, Jest and Playwright. The standalone runtime (`autometa run --standalone`) runs such a project on an empty tree instead, so each step is reported as undefined ([AM2101](#am2101)).
 
 **Emitted by.** Nothing. `featureEntry` in `@autometa/project/runtime` used to throw it as a `NoStepsEnvironmentError`, and the standalone runtime wrote it into the Messages stream as a `feature-failure` attachment.

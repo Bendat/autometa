@@ -20,7 +20,7 @@ import { loadFailure } from "../runtime/step-load-error";
 import { missingFeaturePaths, selectionPaths } from "../utils/project-manifest";
 import { effectiveTags } from "../utils/tag-filter";
 import { AM2111, projectLines } from "../verify/stages";
-import { cliVersion } from "../version";
+import { releaseVersion } from "../version";
 
 import { checkNodes, inputOf, treeNodesOf, type EnvCheckInput, type NodeCheck } from "./nodes";
 import {
@@ -129,7 +129,7 @@ const stopped = (
 ): EnvCheckResult => ({
   report: documentHead({
     schema: ENV_CHECK_SCHEMA,
-    version: cliVersion,
+    version: releaseVersion(process.cwd()),
     exitCode,
     profile: null,
     tags: null,
@@ -262,7 +262,7 @@ export async function checkEnv(options: EnvCheckOptions = {}): Promise<EnvCheckR
     ...checks.flatMap(diagnosticOf),
   ]);
   const report = envCheckDocument({
-    version: cliVersion,
+    version: releaseVersion(process.cwd()),
     profile: input.environment,
     tags: tags ?? null,
     selection: { groups: options.groups ?? [], modules: options.modules ?? [], paths: model.selection.paths ?? [] } satisfies DocumentSelection,
