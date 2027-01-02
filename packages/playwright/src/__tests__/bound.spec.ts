@@ -1,7 +1,7 @@
 import type { Locator } from "@playwright/test";
 import { describe, expect, it } from "vitest";
 
-import { button, by, checkbox, component, element, input, link, list, on, page, select, text } from "../ui";
+import { button, by, checkbox, component, element, input, link, list, on, page, select, text, type LocatorSpec } from "../ui";
 import { chainOf, fakePage } from "./fake-page";
 
 const MenuItem = component("menu item", { add: button(by.role("button", { name: "Add" })) });
@@ -83,11 +83,22 @@ describe("on(page, declaration)", () => {
 describe("a list", () => {
   const items = () => on(fakePage({ count: 2 }).page, MenuPage).items;
   const named = (name: string) =>
-    `getByRole('listitem').filter({hasText: ${name}}).or(getByRole('listitem').and(getByLabel(${name})))`;
+    `getByRole('listitem').filter({hasText: ${name}}).or(getByRole('listitem').and(getByRole('listitem', {name: ${name}})))`;
 
   it("finds the item whose text or accessible name matches", () => {
     expect(chainOf(items().named("flat white"))).toBe(named("'flat white'"));
     expect(chainOf(items().named("flat white").add)).toBe(`${named("'flat white'")}.getByRole('button', {name: 'Add'})`);
+  });
+
+  const namedIn = (at: LocatorSpec) => chainOf(on(fakePage().page, list(MenuItem, at)).named("Save"));
+
+  it("asks a role's accessible name with the role's own options, kept through filter and nth", () => {
+    const at = by.role("button", { name: "x", exact: true, includeHidden: true }).filter({ hasText: "a" }).nth(0);
+    expect(namedIn(at)).toContain(".and(getByRole('button', {name: 'Save', includeHidden: true}))");
+  });
+
+  it("asks for a label where the items were not found by role", () => {
+    expect(namedIn(by.css("li"))).toBe("locator('li').filter({hasText: 'Save'}).or(locator('li').and(getByLabel('Save')))");
   });
 
   it("finds an item by index", () => {
@@ -106,6 +117,19 @@ describe("a list", () => {
     const paths: string[] = [];
     for await (const item of items()) paths.push(item.add.path);
     expect(paths).toEqual(["menu › items › #0 › add", "menu › items › #1 › add"]);
+  });
+});
+
+describe("inside a child frame", () => {
+  const Row = component("row", { add: button(by.label("Add")) });
+
+  it("builds has, hasNot and a name's match from the frame, not the page", () => {
+    const { inFrame } = fakePage();
+    const priced = by.role("listitem").filter({ has: by.testId("price").filter({ has: by.text("£") }), hasNot: by.text("Sold") });
+    const chain = chainOf(on(inFrame("getByRole('list')"), list(Row, priced)).named("flat white"));
+    expect(chain).toContain("has: frame.getByTestId('price').filter({has: frame.getByText('£')})");
+    expect(chain).toContain("hasNot: frame.getByText('Sold')");
+    expect(chain).toContain(".and(frame.getByRole('listitem', {name: 'flat white'}))");
   });
 });
 

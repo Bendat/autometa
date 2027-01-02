@@ -78,7 +78,7 @@ export type PathParams<P extends string> = P extends `${string}:${infer Name}/${
 /** One narrowing on the way from the root to an element. */
 export type Step =
   | { readonly by: "spec"; readonly spec: LocatorSpec }
-  | { readonly by: "name"; readonly name: string | RegExp }
+  | { readonly by: "name"; readonly name: string | RegExp; readonly items: LocatorSpec }
   | { readonly by: "index"; readonly index: number };
 
 /** What was declared, without where it is used. */
@@ -125,9 +125,11 @@ export function childOf(parent: DeclData, key: string, child: DeclData): DeclDat
 const label = (name: string | RegExp): string => (typeof name === "string" ? `'${name}'` : String(name));
 
 /** One item of a list: the list's matches, narrowed to one, then the item's own `within`. */
-export function itemOf(list: DeclData, step: Step & { readonly by: "name" | "index" }): DeclData {
+export function itemOf(list: DeclData, pick: string | RegExp | number): DeclData {
   const item = list.template.item as DeclData;
-  const picked = step.by === "name" ? label(step.name) : `#${step.index}`;
+  const items = list.template.at as LocatorSpec;
+  const step: Step = typeof pick === "number" ? { by: "index", index: pick } : { by: "name", name: pick, items };
+  const picked = typeof pick === "number" ? `#${pick}` : label(pick);
   return place(item.template, `${list.path} › ${picked}`, [...stepsTo(list), step, ...item.steps]);
 }
 
@@ -147,8 +149,8 @@ export function declaration(data: DeclData): object {
       own["path"] = data.template.page?.url;
       break;
     case "list":
-      own["named"] = (name: string | RegExp) => declaration(itemOf(data, { by: "name", name }));
-      own["at"] = (index: number) => declaration(itemOf(data, { by: "index", index }));
+      own["named"] = (name: string | RegExp) => declaration(itemOf(data, name));
+      own["at"] = (index: number) => declaration(itemOf(data, index));
       break;
     default:
       own["kind"] = data.kind;

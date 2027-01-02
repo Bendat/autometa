@@ -13,7 +13,7 @@ import {
   type Step,
 } from "./declarations";
 import { AM3702, AM3703, UIError } from "./errors";
-import { pageOf, resolveSpec, type Root } from "./locators";
+import { resolveSpec, withName, type Root } from "./locators";
 
 /** What every bound thing has: Playwright's `Locator` (everything Playwright offers) and the path. */
 export interface UIElement<K extends ElementKind | "component" | "page" | "list" = ElementKind> {
@@ -104,14 +104,14 @@ const narrow = (current: Root, step: Step): Locator => {
   // A list's matches: only a `spec` step comes before a `name` or an `index`, so `current` is a Locator.
   const items = current as Locator;
   if (step.by === "index") return items.nth(step.index);
-  // Text inside the item, or the item's own accessible name, which `hasText` does not read.
-  return items.filter({ hasText: step.name }).or(items.and(pageOf(items).getByLabel(step.name)));
+  // Text inside the item, or the item's accessible name, which `hasText` does not read (a `title`, an `aria-label`).
+  return items.filter({ hasText: step.name }).or(withName(step.items, items, step.name));
 };
 
 const locate = (root: Root, data: DeclData): Locator => {
   const found = stepsTo(data).reduce(narrow, root);
   // Nothing narrowed a browser page: the element is its body.
-  return "page" in found ? found : found.locator("body");
+  return "goto" in found ? found.locator("body") : found;
 };
 
 const textOf = async (locator: Locator): Promise<string> => (await locator.innerText()).trim();
@@ -149,10 +149,10 @@ const ELEMENTS: Readonly<Record<ElementKind, Methods>> = {
 };
 
 function listMethods(root: Root, data: DeclData, locator: () => Locator) {
-  const at = (index: number) => bind(root, itemOf(data, { by: "index", index }));
+  const at = (index: number) => bind(root, itemOf(data, index));
   const all = async () => Array.from({ length: await locator().count() }, (_, index) => at(index));
   return {
-    named: (name: string | RegExp) => bind(root, itemOf(data, { by: "name", name })),
+    named: (name: string | RegExp) => bind(root, itemOf(data, name)),
     at,
     count: () => locator().count(),
     all,
@@ -173,7 +173,8 @@ function bind(root: Root, data: DeclData): object {
       : data.kind === "component" || data.kind === "page"
         ? {}
         : ELEMENTS[data.kind](locator)),
-    ...(data.kind === "page" ? { page: pageOf(root) } : {}),
+    // `on` refuses a page inside a Locator, so the root of a page is the browser page.
+    ...(data.kind === "page" ? { page: root as Page } : {}),
   };
   Object.defineProperty(bound, "locator", { enumerable: true, get: locator });
   for (const [key, child] of data.template.children ?? []) {
@@ -192,7 +193,7 @@ function bind(root: Root, data: DeclData): object {
  */
 export function on<D extends AnyDecl>(page: Page, declaration: D): Bound<D>;
 export function on<D extends ChildDecl>(parent: Locator, declaration: D): Bound<D>;
-export function on(root: Root, declaration: AnyDecl): unknown {
+export function on(root: Page | Locator, declaration: AnyDecl): unknown {
   const data = readDecl(declaration);
   if (!data) {
     throw new UIError(AM3702, "on(...) was given something that is not a component, a page, a list or an element.");

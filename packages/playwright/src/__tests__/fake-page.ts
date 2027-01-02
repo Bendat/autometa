@@ -26,11 +26,25 @@ export function fakePage(answers: Readonly<Record<string, unknown>> = {}) {
         return answers[method];
       };
     }
-    if (!isPage) self["page"] = () => page;
+    if (isPage) self["goto"] = () => undefined;
+    else self["page"] = () => page;
     return self;
   };
   const page = node("", true) as unknown as Page;
-  return { page, calls };
+  /** A locator of a child frame, as Playwright makes one: it holds its frame, whose calls are written `frame.`. */
+  const inFrame = (chain: string): Locator => {
+    const frame = node("frame", true);
+    const own = (locator: Record<string, unknown>): Record<string, unknown> => {
+      for (const method of LOCATORS) {
+        const make = locator[method] as (...args: unknown[]) => Record<string, unknown>;
+        locator[method] = (...args: unknown[]) => own(make(...args));
+      }
+      locator["_frame"] = frame;
+      return locator;
+    };
+    return own(node(chain, false)) as unknown as Locator;
+  };
+  return { page, calls, inFrame };
 }
 
 export const chainOf = (bound: { readonly locator: Locator }): string => (bound.locator as unknown as { chain: string }).chain;

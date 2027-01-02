@@ -1,4 +1,4 @@
-import type { Locator, Page } from "@playwright/test";
+import type { Frame, Locator, Page } from "@playwright/test";
 
 /** A role Playwright knows, as `page.getByRole` takes it. */
 export type AriaRole = Parameters<Page["getByRole"]>[0];
@@ -42,21 +42,44 @@ export interface By {
   css(selector: string): LocatorSpec;
 }
 
-/** Where a spec can be resolved: a browser page, or an element of one. */
-export type Root = Page | Locator;
+/** Where a spec can be resolved: a browser page, one of its frames, or an element. */
+export type Root = Page | Frame | Locator;
 
-/** The browser page of a root. Only a `Locator` has `page()`. */
-export const pageOf = (root: Root): Page => ("page" in root ? root.page() : root);
+/**
+ * The page or frame a root is in. Playwright takes a locator into `has`, `hasNot`, `and` and `or` only when it was made
+ * in the same frame, and one made from the outer locator itself would be looked for inside each match, so it has to be
+ * made on the frame. A `Locator` has no public way to its frame: Playwright keeps it in `_frame`. Only a page and a
+ * frame have `goto`. The browser test filters inside a child frame, so a Playwright that moved the field fails it.
+ */
+export const scopeOf = (root: Root): Page | Frame =>
+  "goto" in root ? root : ((root as { readonly _frame?: Frame })._frame ?? root.page());
 
 // `Symbol.for`, so that a spec made by one copy of this package resolves in another (ESM and CommonJS).
 const RESOLVE = Symbol.for("@autometa/playwright/resolve");
 type Resolve = (root: Root) => Locator;
+// What `by.role` was asked, kept through `filter` and `nth`, so that a list can ask each item's accessible name.
+const ROLE = Symbol.for("@autometa/playwright/role");
+type Role = { readonly role: AriaRole; readonly options: ByRoleOptions | undefined };
 
 export const isSpec = (value: unknown): value is LocatorSpec =>
   typeof value === "object" && value !== null && RESOLVE in value;
 
 export const resolveSpec = (spec: LocatorSpec, root: Root): Locator =>
   (spec as unknown as { readonly [RESOLVE]: Resolve })[RESOLVE](root);
+
+/**
+ * The items among `found` (the matches of `spec`) that have a name. Playwright reads an accessible name only together
+ * with a role, so where the items were found by role it is `getByRole(role, { name })`; otherwise only a label can be
+ * asked for.
+ */
+export const withName = (spec: LocatorSpec, found: Locator, name: string | RegExp): Locator => {
+  const role = (spec as unknown as { readonly [ROLE]?: Role })[ROLE];
+  const scope = scopeOf(found);
+  if (!role) return found.and(scope.getByLabel(name));
+  // `exact` was said of the name `by.role` was given, not of this one.
+  const { exact: _, ...options } = role.options ?? {};
+  return found.and(scope.getByRole(role.role, { ...options, name }));
+};
 
 const quote = (value: string): string => `'${value.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
 
@@ -73,39 +96,44 @@ const call = (method: string, args: readonly unknown[]): string =>
 
 const filterOptions = (options: FilterOptions, root: Root): Parameters<Locator["filter"]>[0] => {
   const { has, hasNot, ...rest } = options;
-  // Playwright reads `has` and `hasNot` inside the element it filters, from a locator made on the page.
+  // Playwright looks for `has` and `hasNot` inside each element it filters, with a locator made on the same frame.
   return {
     ...rest,
-    ...(has ? { has: resolveSpec(has, pageOf(root)) } : {}),
-    ...(hasNot ? { hasNot: resolveSpec(hasNot, pageOf(root)) } : {}),
+    ...(has ? { has: resolveSpec(has, scopeOf(root)) } : {}),
+    ...(hasNot ? { hasNot: resolveSpec(hasNot, scopeOf(root)) } : {}),
   };
 };
 
-function spec(describe: string, resolve: Resolve): LocatorSpec {
+function spec(describe: string, resolve: Resolve, role?: Role): LocatorSpec {
   return Object.freeze({
     describe,
     filter: (options: FilterOptions) =>
-      spec(`${describe}.${call("filter", [options])}`, (root) => resolve(root).filter(filterOptions(options, root))),
-    nth: (index: number) => spec(`${describe}.${call("nth", [index])}`, (root) => resolve(root).nth(index)),
+      spec(`${describe}.${call("filter", [options])}`, (root) => resolve(root).filter(filterOptions(options, root)), role),
+    nth: (index: number) => spec(`${describe}.${call("nth", [index])}`, (root) => resolve(root).nth(index), role),
     [RESOLVE]: resolve,
+    [ROLE]: role,
   }) as unknown as LocatorSpec;
 }
 
 /** A `getBy*` call that takes a value and, when given, its options. */
-const getBy = <V, O>(method: string, value: V, options: O | undefined): LocatorSpec =>
-  spec(call(method, [value, options]), (root) => {
-    const find = (root as unknown as Record<string, (...args: readonly unknown[]) => Locator>)[method] as (
-      ...args: readonly unknown[]
-    ) => Locator;
-    return options === undefined ? find.call(root, value) : find.call(root, value, options);
-  });
+const getBy = <V, O>(method: string, value: V, options: O | undefined, role?: Role): LocatorSpec =>
+  spec(
+    call(method, [value, options]),
+    (root) => {
+      const find = (root as unknown as Record<string, (...args: readonly unknown[]) => Locator>)[method] as (
+        ...args: readonly unknown[]
+      ) => Locator;
+      return options === undefined ? find.call(root, value) : find.call(root, value, options);
+    },
+    role
+  );
 
 /**
  * Where an element is, said the way a user sees it. Each is Playwright's `getBy*` call as a value, typed from
  * Playwright's own arguments; `by.css` is the escape hatch.
  */
 export const by: By = Object.freeze({
-  role: (role: AriaRole, options?: ByRoleOptions) => getBy("getByRole", role, options),
+  role: (role: AriaRole, options?: ByRoleOptions) => getBy("getByRole", role, options, { role, options }),
   label: (text: string | RegExp, options?: TextOptions) => getBy("getByLabel", text, options),
   placeholder: (text: string | RegExp, options?: TextOptions) => getBy("getByPlaceholder", text, options),
   text: (text: string | RegExp, options?: TextOptions) => getBy("getByText", text, options),
