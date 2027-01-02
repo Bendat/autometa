@@ -849,7 +849,7 @@ describe("runPreflight: the quarantine file (D-128)", () => {
   });
 });
 
-describe("runPreflight: test.serial and the reserved @perf tags", () => {
+describe("runPreflight: test.serial and the @perf tags", () => {
   const files = (test: string, orders = FEATURE("Given a basket", "When the customer pays")): Record<string, string> => ({
     "autometa.config.ts": config(test),
     "steps/orders.steps.ts": BASKET,
@@ -877,12 +877,26 @@ describe("runPreflight: test.serial and the reserved @perf tags", () => {
     expect(strict.error?.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(["AM1027"]);
   });
 
-  it("warns about a @perf tag and a @perf: tag (AM1028), names the reserved namespace, and stops under --strict", async () => {
-    const tagged = project(files("", `Feature: Orders\n\n  @perf:load\n  Scenario: A customer orders\n    Given a basket\n`));
+  it("treats a scenario tagged @perf or @perf:weight=N as any other: nothing to say (D-204)", async () => {
+    const tagged = project(files("", `@perf\nFeature: Orders\n\n  @perf:weight=2\n  Scenario: A customer orders\n    Given a basket\n`));
+    expect((await run(tagged)).result?.status).toBe("clean");
+    expect((await run(tagged, { strict: true })).error).toBeUndefined();
+  });
+
+  it("prints a weight the load cannot use (AM3604) and runs on; --strict stops", async () => {
+    const tagged = project(files("", `Feature: Orders\n\n  @perf:weight=0\n  Scenario: A customer orders\n    Given a basket\n`));
+    const lax = await run(tagged);
+    expect(lax.error).toBeUndefined();
+    expect(lax.printed).toContain("AM3604");
+    expect((await run(tagged, { strict: true })).error?.exitCode).toBe(4);
+  });
+
+  it("warns about a @perf: tag outside the grammar (AM1028), with what it likely meant, and stops under --strict", async () => {
+    const tagged = project(files("", `Feature: Orders\n\n  @perf:wieght=2\n  Scenario: A customer orders\n    Given a basket\n`));
     const lax = await run(tagged);
     expect(lax.result?.status).toBe("findings");
     expect(lax.printed).toContain("AM1028");
-    expect(lax.printed).toContain("performance mode");
+    expect(lax.printed).toContain("Did you mean @perf:weight=2?");
     const strict = await run(tagged, { strict: true });
     expect(strict.error?.exitCode).toBe(4);
   });

@@ -541,6 +541,135 @@ export default defineConfig({
 
 A profile's `requirements` are merged by name into the default's, and its `onMissing` replaces it. A node refers to a set by name (`requires: "payments"`) in a [suite tree](../../guide/suite-tree.md#environment); a name that is not here is [AM2523](./error-codes.md#am2523). A set that lists a key the node's env does not declare is the warning [AM2526](./error-codes.md#am2526).
 
+## Perf
+
+`perf` declares a load: the same suite run as a load test by `autometa perf`. Only an environment has one, so a load is
+an environment you name with `-e`, and an environment without `perf` cannot load. `default` refuses it, because every
+environment inherits `default`. [Run your suite as a load test](../../how-to/running/run-a-load-test.md) walks through
+one.
+
+```ts title="autometa.config.ts"
+export default defineConfig({
+  default: { roots: { features: ["features"], steps: ["src/suite.ts"] } },
+  environments: {
+    load: {
+      perf: {
+        targets: ["http://127.0.0.1:4000"],
+        model: { kind: "open", stages: [{ duration: "1m", target: 20 }, { duration: "4m", target: 20 }], maxVus: 40 },
+        warmUp: "15s",
+        thresholds: {
+          run: { errorRate: "< 1%", dropped: "= 0" },
+          steps: { "I place an order for {string}": { p95: "< 300ms" } },
+          operations: { createOrder: { p99: { below: "1s", stopOnFail: true } } },
+        },
+      },
+    },
+  },
+});
+```
+
+| Key | Meaning |
+| --- | --- |
+| `perf` | Unset by default: the environment cannot load. Only in an environment. |
+| `perf.targets` | **Required.** The origins the load may send to, as `scheme://host[:port]`, with no path; a leading `*.` on the host matches any subdomain, and goes on a host name, never an IP address. A port is 65535 or less. A request to any other origin is refused before it is sent and stops the run. There is no default, and loopback is not implied. The check covers requests through `fetch` and Autometa's HTTP clients, not an undici call given a dispatcher of its own, nor a `Client` or `Pool` set as the global dispatcher, nor what a hook or step sends through a global dispatcher it has just set itself. During a load the global dispatcher passes on `dispatch`, `close` and `destroy` only (no `MockAgent` helpers: set mocks up outside `autometa perf`), and a `Request`'s own dispatcher is not used. See [Run your suite as a load test](../../how-to/running/run-a-load-test.md). |
+| `perf.model` | The load's shape. Give `model` or `groups`, one of the two. Unset by default. |
+| `perf.model.kind` | **Required.** `"closed"`: virtual users, each starting its next iteration when the last ends. `"open"`: iterations arrive at a rate a second, whatever the target's speed. |
+| `perf.model.vus` | Closed: how many virtual users run at once, each starting its next iteration when the last ends. |
+| `perf.model.iterations` | Closed: iterations per virtual user. One of `iterations` and `duration`. |
+| `perf.model.duration` | Closed: how long the users keep starting iterations. Open: how long arrivals come at `rate`. A [duration](#durations-under-perf). |
+| `perf.model.pacing` | Closed: one iteration every so long per user. An iteration that starts late counts its latency from when it was due. A [duration](#durations-under-perf). Unset by default. |
+| `perf.model.rate` | Open: arrivals a second, for `duration`. Give `rate` and `duration`, or `stages`. |
+| `perf.model.stages` | Open: a ramp of stages, each ending at its `target` rate, linear from the stage before (from 0 for the first). |
+| `perf.model.stages[].duration` | **Required.** How long the stage lasts, a [duration](#durations-under-perf). |
+| `perf.model.stages[].target` | **Required.** The arrival rate a second the stage ends at. |
+| `perf.model.maxVus` | Open, **required**: the most users at once. An arrival with none free waits; once as many wait as there are users, the next is dropped and counted. |
+| `perf.groups` | Several loads at once, instead of `model`, by name: each group runs the scenarios its expression selects with a model of its own; see [Give groups of scenarios a model each](../../how-to/running/scale-a-load-test.md#give-groups-of-scenarios-a-model-each). Unset by default. |
+| `perf.groups.<name>.select` | **Required.** A tag expression over the scenarios the load runs. Each of them must be selected by exactly one group ([AM3610](./error-codes.md#am3610)). |
+| `perf.groups.<name>.model` | **Required.** The group's shape, with the same keys as `perf.model`: `perf.groups.<name>.model.kind`, `perf.groups.<name>.model.vus`, `perf.groups.<name>.model.iterations`, `perf.groups.<name>.model.duration`, `perf.groups.<name>.model.pacing`, `perf.groups.<name>.model.rate`, `perf.groups.<name>.model.stages`, `perf.groups.<name>.model.stages[].duration`, `perf.groups.<name>.model.stages[].target` and `perf.groups.<name>.model.maxVus`. |
+| `perf.groups.<name>.startAt` | When the group starts, from the start of the load. A [duration](#durations-under-perf). Default `0`. |
+| `perf.groups.<name>.warmUp` | How long the group runs its model unmeasured, from its start. Default: `perf.warmUp`. |
+| `perf.warmUp` | How long the load runs unmeasured after the smoke iterations; with `groups`, each group's `warmUp` when it sets none. Default `0`. |
+| `perf.grace` | How long a load waits for the iterations still running when it is stopped, fails or reaches the end of its schedule, and then for its tear-down; see [When a load ends with iterations still running](../../how-to/running/run-a-load-test.md#when-a-load-ends-with-iterations-still-running). A [duration](#durations-under-perf); `0` waits for none. Default `"30s"`. |
+| `perf.workers` | How many processes carry the load, each with its share of the model; see [Carry more users with workers](../../how-to/running/scale-a-load-test.md#carry-more-users-with-workers). A whole number, no more than the load's virtual users. `--workers` overrides it. Default `1`. |
+| `perf.transport` | What a client created without a transport sends with during the load: `"undici"`, the [undici transport](../api/http-client.md#transports), about half the CPU a request, or `"fetch"`, as functional runs send. A client given its own transport keeps it, and the load's header names the transport. Default `"undici"`. |
+| `perf.assertionRecords` | Which iterations record their assertions, so that an [example](./report.md#read-an-example-iteration) can list what each step asserted: `"smoke"`, the untimed iteration of each scenario alone, or `"all"`, every iteration, for debugging. Recording costs CPU an iteration, latencies include it, and the load's header, the summary and the report's Run details say so. `--record-assertions` sets `"all"` for one run. Default `"smoke"`. |
+| `perf.limits` | Ceilings on what the load may ask for; asking for more is a usage error until the ceiling is raised here, so a typo cannot become a flood. |
+| `perf.limits.vus` | The most virtual users. Default 100. |
+| `perf.limits.rate` | The highest arrival rate a second. Default 200. |
+| `perf.limits.duration` | The longest load, warm-up included. Default `"15m"`. A load whose length is known to be longer does not start; a closed model that only counts `iterations` is stopped when it gets there. |
+| `perf.periods` | Named windows on the load's clock, whose figures are kept and judged by themselves and compared in the report; see [Compare periods](../../how-to/running/scale-a-load-test.md#compare-periods). Periods may leave gaps and may not overlap ([AM3611](./error-codes.md#am3611)). Unset by default: the load has none, and none is derived. |
+| `perf.periods.<name>.from` | **Required.** When the period opens, from the start of the load, after the untimed smoke run: a [duration](#durations-under-perf) in whole seconds (`"0s"`, `"90s"`, `"1m30s"`). An iteration belongs to the period the time it was due falls in. |
+| `perf.periods.<name>.to` | **Required.** When the period closes, later than `from` and no later than the load's planned end when it has one. An iteration due at `to` is not in the period. |
+| `perf.periods.<name>.baseline` | `true` for the period the report compares the others with; one period at most. Unset by default: nothing is compared. |
+| `perf.thresholds` | What the load must meet, grouped by what it bounds, then by metric. A failed threshold fails the run. With none declared, `run.errorRate < 1%` applies. Unset by default. |
+| `perf.thresholds.run` | Bounds on the whole run, by metric: `perf.thresholds.run.<metric>`. Unset by default. |
+| `perf.thresholds.scenarios` | Bounds on scenarios, by name, then by metric. Unset by default. |
+| `perf.thresholds.steps` | Bounds on steps, by their definition's expression, then by metric. Unset by default. |
+| `perf.thresholds.operations` | Bounds on HTTP operations, by key, then by metric. Unset by default. |
+| `perf.thresholds.run.<metric>` | A bound on the whole run. |
+| `perf.thresholds.scenarios.<scenario>.<metric>` | A bound on a scenario, by its name as the summary shows it: `"Ordering › Order a drink"`. |
+| `perf.thresholds.steps.<expression>.<metric>` | A bound on a step, by its definition's expression (`"I place an order for {string}"`), so it holds wherever the step is used, whatever its arguments. |
+| `perf.thresholds.operations.<operation>.<metric>` | A bound on an HTTP operation, by its key: the `operationId`, else `METHOD template`, else the step and the method. |
+| `perf.thresholds.periods` | Bounds on one period of `perf.periods`, by its name, judged on that period's figures only. A period that is not declared is refused ([AM3606](./error-codes.md#am3606)). Unset by default. |
+| `perf.thresholds.periods.<name>.run` | As `perf.thresholds.run`, on the period's figures: `perf.thresholds.periods.<name>.run.<metric>`. |
+| `perf.thresholds.periods.<name>.scenarios` | As `perf.thresholds.scenarios`: `perf.thresholds.periods.<name>.scenarios.<scenario>.<metric>`. |
+| `perf.thresholds.periods.<name>.steps` | As `perf.thresholds.steps`: `perf.thresholds.periods.<name>.steps.<expression>.<metric>`. |
+| `perf.thresholds.periods.<name>.operations` | As `perf.thresholds.operations`: `perf.thresholds.periods.<name>.operations.<operation>.<metric>`. |
+
+### Durations under `perf`
+
+Every duration under `perf` is written the same way: `warmUp`, `grace`, a model's `duration` and `pacing`, a stage's `duration`,
+a group's `startAt` and `warmUp`, `limits.duration`, a period's `from` and `to`, `stopOnFail`'s `delay` and `hold`, the
+figure of a time bound, and `--duration` on the command line.
+
+| Written as | Means | Examples |
+| --- | --- | --- |
+| A number | Milliseconds. | `1500` |
+| One number and its unit, `ms`, `s`, `m` or `h` | A whole or a decimal number of that unit. | `"500ms"`, `"30s"`, `"1.5h"` |
+| Hours, minutes and seconds together | Whole numbers, largest first: `h`, then `m`, then `s`, at least two of them. | `"1m30s"`, `"1h15m"`, `"1h2m3s"` |
+
+A string needs its unit (`"500"` is refused; write `500` or `"500ms"`), except in a time bound, which is always a
+string: `"< 300"` is 300 ms. `ms` does not combine with other units. A number for a length (`duration`, `pacing`,
+`warmUp`) is above 0, and so are `stopOnFail`'s `delay` and `hold`; a moment on the load's clock (`startAt`, `from`,
+`to`) may be 0, and so may `grace`. Anything else is refused with [AM1007](./error-codes.md#am1007).
+
+The metrics are `p50`, `p90`, `p95`, `p99`, `p99.9`, `max` and `mean` (latency), and `errorRate` and `errors`; a
+scenario and the run have `rate` too (iterations a second), and the run has `dropped` (arrivals no virtual user was free
+for, and a paced closed model's slots left unrun when its `duration` ended). A metric a target does not have is refused, with the ones it has.
+
+Each metric takes its own unit, and a figure in another is refused: a latency in `ms`, `s`, `m` or `h` (a bare number is
+milliseconds, and any [duration](#durations-under-perf) form is read: `"< 1m30s"`), `errorRate` with `%`, and `errors`, `dropped` and `rate` as plain numbers. An operation's error rate counts
+the calls that ended without a 1xx to 3xx status. A failed threshold makes `autometa perf` exit with `8`; a scenario or a
+step that the load does not have is refused before it starts ([AM3606](./error-codes.md#am3606)), and a bound on an
+operation that no call reached fails.
+
+A bound is a comparison and a figure, `"< 300ms"`, `"< 1%"`, `">= 20"`, `"= 0"`, or an object that stops the load once it
+is crossed:
+
+| Key | Meaning |
+| --- | --- |
+| `perf.thresholds.run.<metric>.below` | **Required** in this form. The figure the metric must stay below: `"1s"`, `"5%"`. The same key is written under every target: `perf.thresholds.scenarios.<scenario>.<metric>.below`, `perf.thresholds.steps.<expression>.<metric>.below`, `perf.thresholds.operations.<operation>.<metric>.below`. |
+| `perf.thresholds.run.<metric>.stopOnFail` | Stop the load when the bound keeps failing. It is checked once a second on the figures so far, the ones the verdict at the end uses, once `delay` has passed, and it stops the load (exit code 8) only when the bound has failed on every check for `hold`: one slow second does not stop it, and a check it passes starts the count again. `true` takes a 30s delay and a 10s hold; `{ delay, hold }` sets them. Default `false`. Also `perf.thresholds.scenarios.<scenario>.<metric>.stopOnFail`, `perf.thresholds.steps.<expression>.<metric>.stopOnFail`, `perf.thresholds.operations.<operation>.<metric>.stopOnFail`. |
+| `perf.thresholds.run.<metric>.stopOnFail.delay` | How long into the load before the bound is checked: a [duration](#durations-under-perf), such as `"30s"` or `"1m30s"`. Default `"30s"`. Also under every target: `perf.thresholds.scenarios.<scenario>.<metric>.stopOnFail.delay`, `perf.thresholds.steps.<expression>.<metric>.stopOnFail.delay`, `perf.thresholds.operations.<operation>.<metric>.stopOnFail.delay`. |
+| `perf.thresholds.run.<metric>.stopOnFail.hold` | How long the bound must fail on every check before the load stops, in the same units. Default `"10s"`. Also `perf.thresholds.scenarios.<scenario>.<metric>.stopOnFail.hold`, `perf.thresholds.steps.<expression>.<metric>.stopOnFail.hold`, `perf.thresholds.operations.<operation>.<metric>.stopOnFail.hold`. |
+
+A bound in a period takes the same forms, under its period: `perf.thresholds.periods.<name>.run.<metric>.below`,
+`perf.thresholds.periods.<name>.run.<metric>.stopOnFail`, `perf.thresholds.periods.<name>.run.<metric>.stopOnFail.delay`
+and `perf.thresholds.periods.<name>.run.<metric>.stopOnFail.hold`, and likewise
+`perf.thresholds.periods.<name>.scenarios.<scenario>.<metric>.below`,
+`perf.thresholds.periods.<name>.scenarios.<scenario>.<metric>.stopOnFail`,
+`perf.thresholds.periods.<name>.scenarios.<scenario>.<metric>.stopOnFail.delay`,
+`perf.thresholds.periods.<name>.scenarios.<scenario>.<metric>.stopOnFail.hold`,
+`perf.thresholds.periods.<name>.steps.<expression>.<metric>.below`,
+`perf.thresholds.periods.<name>.steps.<expression>.<metric>.stopOnFail`,
+`perf.thresholds.periods.<name>.steps.<expression>.<metric>.stopOnFail.delay`,
+`perf.thresholds.periods.<name>.steps.<expression>.<metric>.stopOnFail.hold`,
+`perf.thresholds.periods.<name>.operations.<operation>.<metric>.below`,
+`perf.thresholds.periods.<name>.operations.<operation>.<metric>.stopOnFail`,
+`perf.thresholds.periods.<name>.operations.<operation>.<metric>.stopOnFail.delay` and
+`perf.thresholds.periods.<name>.operations.<operation>.<metric>.stopOnFail.hold`. A period's `stopOnFail` is checked only
+while its period is open, and its `delay` is counted from the period's start.
+
 ## Multiple runner targets
 
 A project usually has one config file, and the [cafe example](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe) runs it on all four hosts. A file per runner keeps root paths and hook wiring specific to the host runner. If you want to drive the same features through multiple runners inside one project, create separate config files (e.g., `autometa.jest.config.ts`, `autometa.playwright.config.ts`) and point each runner or CLI invocation at the file you need: `autometa run -c autometa.jest.config.ts`, or `AUTOMETA_CONFIG=autometa.jest.config.ts pnpm jest`. Relative paths inside each file resolve against that file's folder.

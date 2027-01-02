@@ -8,7 +8,7 @@ import { fork, type ChildProcess } from "node:child_process";
 
 import { DiagnosticError } from "@autometa/errors";
 import { runIdentity, runIdentityEnv } from "@autometa/env";
-import type { LoadTeardownFailure } from "@autometa/messages";
+import type { LoadEndedWorker, LoadTeardownFailure } from "@autometa/messages";
 import type { RunFixtureAddress } from "@autometa/suite-tree";
 
 import { resolveWorkerEntry } from "../runtime/workers/entry-path";
@@ -190,7 +190,7 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
   const waiting = new Map<number, { child: ChildProcess; finished: boolean; inFlight: number; ended: boolean }>();
   // The iterations abandoned: what each worker's own grace counted, and what a worker the grace ended had in flight.
   let abandoned = 0;
-  const endedWorkers: number[] = [];
+  const endedWorkers: LoadEndedWorker[] = [];
   let graceTimer: ReturnType<typeof setTimeout> | undefined;
   // The grace's other bounds: from the schedule's planned end, and from each worker's figures to its tear-down's end.
   const bounds: ReturnType<typeof setTimeout>[] = [];
@@ -206,7 +206,7 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
       // Its figures since its last window are lost, and its spans with them: as for a lost worker.
       cutShort(number);
     }
-    endedWorkers.push(number);
+    endedWorkers.push({ worker: number, during: worker.finished ? "teardown" : "load" });
     // Its event loop may be held by an iteration that never yields: only a kill it cannot handle ends it.
     worker.child.kill("SIGKILL");
   };
@@ -266,6 +266,8 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
 
   const onStop = (): void => stopAll();
   options.signal?.addEventListener("abort", onStop, { once: true });
+  // A stop that came before the pool did is not an event it will hear: each worker is stopped as it starts.
+  if (options.signal?.aborted) stopAll();
   const timers: ReturnType<typeof setInterval>[] = [];
   // What this process threw, in a timer or in answer to a worker, with a caller's callback: the workers are stopped,
   // and the load rejects with it once they have ended, as a throw from a callback fails a load in one process (D-228).
@@ -515,7 +517,7 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
     options.signal?.removeEventListener("abort", onStop);
     for (const child of children) if (child.exitCode === null && child.signalCode === null) child.kill();
   }
-  if (failure) throw new LoadFailure(failure.error, abandoned);
+  if (failure) throw new LoadFailure(failure.error, abandoned, graceMs);
   // A worker that was lost said no totals: what its windows said stands for it.
   const { arrivals } = arrivalsSoFar();
   const paced = [...livePaced.values()].reduce<OpenModelSummary | undefined>(addArrivals, undefined);
@@ -542,6 +544,6 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
     ...(exemplars.length > 0 ? { exemplars } : {}),
     ...(teardownFailures.length > 0 ? { teardownFailures } : {}),
     ...(abandoned > 0 ? { abandoned } : {}),
-    ...(endedWorkers.length > 0 ? { endedWorkers: endedWorkers.sort((a, b) => a - b) } : {}),
+    ...(endedWorkers.length > 0 ? { endedWorkers: endedWorkers.sort((a, b) => a.worker - b.worker) } : {}),
   };
 }

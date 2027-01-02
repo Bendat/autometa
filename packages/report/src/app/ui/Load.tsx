@@ -3,6 +3,7 @@
 // wrong says so in one line and keeps everything else closed.
 import {
   assertionRecordsText,
+  figuresComplete,
   generatorBottleneckText,
   groupText,
   mainProcessLagText,
@@ -212,6 +213,7 @@ function LoadVerdict({
         <>
           <p>{verdict.line}</p>
           {verdict.abandoned && <p class="t-failed">{verdict.abandoned}</p>}
+          {verdict.ended && <p class="t-failed">{verdict.ended}</p>}
           {record.generator?.overloaded && (
             <p class="t-pending">{generatorBottleneckText(record.generator)}</p>
           )}
@@ -1469,7 +1471,7 @@ function TeardownCard({ record }: { record: LoadSummaryRecord }) {
       {failures.map((failure, at) => (
         <div key={at}>
           {/* A worker lost before its share was done took figures with it. */}
-          <p>{teardownText(failure, { figuresComplete: workerStop(record) === undefined })}</p>
+          <p>{teardownText(failure, { figuresComplete: figuresComplete(record) })}</p>
           <pre class="err">{failure.error}</pre>
         </div>
       ))}

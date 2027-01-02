@@ -28,6 +28,35 @@ describe("the load runtime", () => {
     ]);
   });
 
+  it("sets up and tears down only the suites above the scenarios it keeps, with the root's own hooks", async () => {
+    const load = createLoadRuntime();
+    const { suite, test, beforeAll, afterAll } = load.runtime;
+    const ran: string[] = [];
+    beforeAll(() => void ran.push("set up the run"));
+    afterAll(() => void ran.push("tear down the run"));
+    suite("Feature: Ordering", () => {
+      beforeAll(() => void ran.push("open the till"));
+      afterAll(() => void ran.push("close the till"));
+      suite("Rule: Takeaway", () => {
+        beforeAll(() => void ran.push("stack the cups"));
+        test("Order to take away", () => undefined);
+      });
+      suite("Rule: Seated", () => {
+        beforeAll(() => void ran.push("lay the tables"));
+        test("Order at a table", () => undefined);
+      });
+    });
+    suite("Feature: Menu", () => {
+      beforeAll(() => void ran.push("print the menu"));
+      afterAll(() => void ran.push("file the menu"));
+      test("Read the menu", () => undefined);
+    });
+    load.keep(load.scenarios().filter((scenario) => scenario.name === "Order to take away"));
+    await load.setUp();
+    await load.tearDown();
+    expect(ran).toEqual(["set up the run", "open the till", "stack the cups", "close the till", "tear down the run"]);
+  });
+
   it("leaves out what the executor will not run: skipped, todo and pending scenarios, and skipped suites", () => {
     const load = createLoadRuntime();
     const { suite, test } = load.runtime;

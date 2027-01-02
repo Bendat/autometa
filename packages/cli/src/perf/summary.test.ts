@@ -121,6 +121,9 @@ const recordOf = (parts: Partial<LoadSummaryRecord>): LoadSummaryRecord => ({
   wallMs: 360_000,
   iterations: 60_000,
   stopped: false,
+  abandoned: 0,
+  graceMs: 30_000,
+  endedWorkers: [],
   histogram: { ...HISTOGRAM_SCALE, bucketsPerBar: 12 },
   scenarios: [],
   steps: [],
@@ -340,5 +343,32 @@ describe("the load summary's examples (PF31)", () => {
     expect(summaryLines(ran, record)).toContain(sentence);
     const { assertionRecords: _left, ...without } = record;
     expect(summaryLines(ran, without)).not.toContain(sentence);
+  });
+});
+
+describe("what the grace left behind (D-228)", () => {
+  const ran = {
+    kind: "ran" as const,
+    wallMs: 10_000,
+    iterations: 100,
+    seed: 1,
+    stopped: true,
+    groups: [],
+    figures: { scenarios: [], steps: [], operations: [], errors: {}, unattributed: 0 },
+  };
+  const stopped = "The load was stopped before it ran its course: these figures cover what ran.";
+
+  it("says the iterations abandoned and the workers ended after the stop, with the load's grace", () => {
+    const lines = summaryLines(ran, recordOf({ stopped: true, workers: 2, abandoned: 2, graceMs: 5000, endedWorkers: [{ worker: 2, during: "load" }] }));
+    expect(lines.slice(lines.indexOf(stopped), lines.indexOf(stopped) + 3)).toEqual([
+      stopped,
+      "At least 2 iterations were still running when the 5 s grace ran out, and were abandoned.",
+      "Worker 2 was ended after the 5 s grace with iterations still running: its figures since its last report are lost, and its teardown did not run.",
+    ]);
+  });
+
+  it("says nothing of them when the grace left nothing", () => {
+    const lines = summaryLines(ran, recordOf({ stopped: true }));
+    expect(lines.join("\n")).not.toMatch(/grace/u);
   });
 });

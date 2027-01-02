@@ -1572,4 +1572,34 @@ describe("a load that abandoned iterations after its grace (D-228)", () => {
     const whole = await open(cafeLoad({ stopped: true }));
     expect(section(whole, "Load verdict")?.textContent).not.toContain("abandoned");
   });
+
+  it("names the workers the grace ended beneath it, and none when it ended none", async () => {
+    const ended = await open(cafeLoad({ stopped: true, workers: 2, abandoned: 1, endedWorkers: [{ worker: 2, during: "load" }] }));
+    const lines = [...must(section(ended, "Load verdict")).querySelectorAll("p.t-failed")].map((line) => line.textContent);
+    expect(lines).toEqual([
+      "At least 1 iteration was still running when the 30 s grace ran out, and was abandoned.",
+      "Worker 2 was ended after the 30 s grace with iterations still running: its figures since its last report are lost, and its teardown did not run.",
+    ]);
+    expect(section(await open(cafeLoad({ stopped: true })), "Load verdict")?.textContent).not.toContain("was ended");
+  });
+});
+
+describe("a load summary written before it kept its grace and ended workers", () => {
+  /** The record as the load code on main wrote it before `graceMs` and `endedWorkers`: the same, without them. */
+  const older = (record: LoadSummaryRecord): LoadSummaryRecord => {
+    const { graceMs: _grace, endedWorkers: _ended, ...rest } = record;
+    return rest as unknown as LoadSummaryRecord;
+  };
+
+  it("draws the Load panel as for one that waited the 30 s grace and ended no worker", async () => {
+    const now = text(await open(cafeLoad()));
+    expect(text(await open(older(cafeLoad())))).toBe(now);
+  });
+
+  it("says what its grace abandoned, with the 30 s grace the command waited then", async () => {
+    const stopped = { ...cafeLoad(), stopped: true, abandoned: 2 };
+    const drawn = text(await open(older(stopped)));
+    expect(drawn).toContain("2 iterations were still running when the 30 s grace ran out, and were abandoned.");
+    expect(drawn).toBe(text(await open(stopped)));
+  });
 });

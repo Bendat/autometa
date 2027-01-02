@@ -1,5 +1,6 @@
 // A load that is stopped, or whose iteration fails, waits for those running at most the grace (design performance-mode
 // PF11, D-228): one that never ends is abandoned, and counted. On a fake clock; the load runtime only says what ran.
+import { clearSecrets, registerSecrets } from "@autometa/env";
 import { EventDispatcher } from "@autometa/events";
 import { inTeardownOf } from "@autometa/suite-tree/internal";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -99,7 +100,7 @@ describe("a load whose iteration fails", () => {
     const result = await settled({ load, model: { kind: "closed", vus: 2, iterations: 3 } });
     expect("error" in result && result.error).toBeInstanceOf(LoadFailure);
     const failure = (result as { error: LoadFailure }).error;
-    expect(failure).toMatchObject({ message: "the till jammed", abandoned: 0 });
+    expect(failure).toMatchObject({ message: "the till jammed", abandoned: 0, graceMs: 1000 });
     expect((failure.cause as Error).message).toBe("the till jammed");
     expect(started()).toBe(2);
     expect(result.at).toBeGreaterThanOrEqual(300);
@@ -260,6 +261,22 @@ describe("a load whose tear-down never ends", () => {
       warn.mockRestore();
     }
   });
+
+  it("masks what it warns of, as every line a load prints is", async () => {
+    registerSecrets({ CAFE_TILL_CODE: "tillcode-4417" });
+    const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
+    try {
+      const tearDown = () => inTeardownOf({ kind: "fixture", name: "till tillcode-4417" }, never);
+      const load = { ...fakeLoad(["fail"]).load, tearDown } as unknown as LoadRuntime;
+      await settled({ load, model: { kind: "closed", vus: 1, iterations: 1 } });
+      const warned = warn.mock.calls.map((call) => String(call[0])).join("\n");
+      expect(warned).toContain('fixture "till ‹CAFE_TILL_CODE›"');
+      expect(warned).not.toContain("tillcode-4417");
+    } finally {
+      warn.mockRestore();
+      clearSecrets();
+    }
+  });
 });
 
 describe("a load whose own callbacks fail", () => {
@@ -326,5 +343,59 @@ describe("a load whose open driver is abandoned", () => {
     expect(outcome).toMatchObject({ kind: "ran", stopped: true, abandoned: 1, arrivals: { arrived: 5, dropped: 4 } });
     const [dropped] = evaluateThresholds({ run: { dropped: "= 0" } }, outcome);
     expect(dropped).toMatchObject({ passed: false, measured: 4 });
+  });
+});
+
+describe("a load stopped before it starts (D-228)", () => {
+  const never = (): Promise<never> => new Promise<never>(() => undefined);
+
+  it("abandons a set-up that never ends once the grace from the stop is over, and tears down", async () => {
+    const stop = new AbortController();
+    let tornDown = 0;
+    const { load } = fakeLoad([]);
+    const tearDown = async (): Promise<[]> => {
+      tornDown += 1;
+      return [];
+    };
+    const hung = { ...load, setUp: never, tearDown } as unknown as LoadRuntime;
+    setTimeout(() => stop.abort(), 300);
+    const { value, at } = await settled({ load: hung, smoke: true, signal: stop.signal, model: { kind: "closed", vus: 1, durationMs: 5000 } });
+    expect(value).toEqual({ kind: "cut-short", phase: "set-up", graceMs: 1000 });
+    expect(at).toBeGreaterThanOrEqual(1300);
+    expect(at).toBeLessThan(1500);
+    expect(tornDown).toBe(1);
+  });
+
+  it("goes on as a share stopped before it started, in a worker, with nothing measured", async () => {
+    const stop = new AbortController();
+    const { load, started } = fakeLoad([]);
+    const hung = { ...load, setUp: never } as unknown as LoadRuntime;
+    setTimeout(() => stop.abort(), 300);
+    const { value, at } = await settled({ load: hung, signal: stop.signal, model: { kind: "closed", vus: 1, durationMs: 5000 } });
+    expect(value).toMatchObject({ kind: "ran", stopped: true, iterations: 0 });
+    expect(at).toBeLessThan(1500);
+    expect(started()).toBe(0);
+  });
+
+  it("abandons a smoke iteration that never ends once the grace from the stop is over, and runs no more", async () => {
+    const stop = new AbortController();
+    const { load, started } = fakeLoad(["hang", 10]);
+    const two = [...mix, { scenario: scenario("Pay for it"), weight: 1 }];
+    setTimeout(() => stop.abort(), 300);
+    const { value, at } = await settled({ load, mix: two, smoke: true, signal: stop.signal, model: { kind: "closed", vus: 1, durationMs: 5000 } });
+    expect(value).toEqual({ kind: "cut-short", phase: "smoke", scenario: "Order a coffee", graceMs: 1000 });
+    expect(at).toBeGreaterThanOrEqual(1300);
+    expect(at).toBeLessThan(1500);
+    expect(started()).toBe(1);
+  });
+
+  it("waits for a slow set-up that ends within the grace, then starts no load", async () => {
+    const stop = new AbortController();
+    const { load, started } = fakeLoad([]);
+    const slow = { ...load, setUp: () => new Promise((resolve) => setTimeout(resolve, 500)) } as unknown as LoadRuntime;
+    setTimeout(() => stop.abort(), 300);
+    const { value } = await settled({ load: slow, signal: stop.signal, model: { kind: "closed", vus: 1, durationMs: 5000 } });
+    expect(value).toMatchObject({ kind: "ran", stopped: true, iterations: 0 });
+    expect(started()).toBe(0);
   });
 });

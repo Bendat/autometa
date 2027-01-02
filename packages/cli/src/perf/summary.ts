@@ -4,7 +4,7 @@
  * where they go.
  */
 import type { LoadSummaryRecord } from "@autometa/messages";
-import { assertionRecordsText, exampleLine, scenarioExample } from "@autometa/messages/internal";
+import { abandonedText, assertionRecordsText, endedWorkersText, exampleLine, scenarioExample } from "@autometa/messages/internal";
 
 import { formatMs } from "./format-ms";
 import { generatorLines } from "./generator-health";
@@ -40,6 +40,8 @@ export function summaryLines(
   if (outcome.stopped) {
     lines.push("The load was stopped before it ran its course: these figures cover what ran.");
   }
+  // What the grace left behind, whether the load was stopped, failed or ran its course (D-228).
+  for (const line of record ? [abandonedText(record), endedWorkersText(record)] : []) if (line) lines.push(line);
   const { arrivals, paced } = outcome;
   const open = { arrived: (arrivals?.arrived ?? 0) - (paced?.arrived ?? 0), dropped: (arrivals?.dropped ?? 0) - (paced?.dropped ?? 0) };
   if (open.dropped > 0) {

@@ -391,7 +391,7 @@ describe("outside a load", () => {
     const down = (name: string) => fixture(({ cleanup }) => {
       cleanup.add(name, () => log.push(name));
       return name;
-    }, { scope: (name === "session" ? "vu" : "worker") as never });
+    }, { scope: name === "session" ? "vu" : "worker" });
     const root = defineSuite({ fixtures: () => ({ till: down("till"), session: down("session"), oven: down("oven") }) } as never);
     root.Given("Maya orders", ({ app }: any) => void [app.till, app.session, app.oven]);
     await run(root);

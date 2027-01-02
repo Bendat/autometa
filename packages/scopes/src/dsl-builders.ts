@@ -196,6 +196,7 @@ function mergeStepOptions(
   const table = extras?.table ?? base?.table;
   const transpose = extras?.transpose ?? base?.transpose;
   const docString = extras?.docString ?? base?.docString;
+  const perf = extras?.perf ?? base?.perf;
 
   if (
     !tagsResult &&
@@ -204,7 +205,8 @@ function mergeStepOptions(
     !hasData &&
     table === undefined &&
     transpose === undefined &&
-    docString === undefined
+    docString === undefined &&
+    perf === undefined
   ) {
     return undefined;
   }
@@ -217,6 +219,7 @@ function mergeStepOptions(
     ...(table !== undefined ? { table } : {}),
     ...(transpose !== undefined ? { transpose } : {}),
     ...(docString !== undefined ? { docString } : {}),
+    ...(perf !== undefined ? { perf } : {}),
   };
 
   return result;
