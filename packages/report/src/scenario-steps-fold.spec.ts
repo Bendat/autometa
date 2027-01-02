@@ -1,15 +1,17 @@
 // The Steps tab folds repeated HTTP exchanges as the Timeline does: a report is built from a recorded run, opened in a
 // DOM, and read like a reader would.
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { Envelope } from "@cucumber/messages";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { fixturePath } from "./__tests__/helpers.js";
 import { manualScheduler, openReport } from "./__tests__/open.js";
 import { call, must, polls, RUN, SCENARIO, withCalls } from "./__tests__/polls.js";
 import { ASSERTION_MEDIA_TYPE } from "./app/media-types.js";
+import type { BuildReportOptions } from "./build.js";
 
 let dir: string;
 beforeAll(async () => {
@@ -26,9 +28,9 @@ const squash = (text: string | null): string => (text ?? "").replace(/\s+/g, " "
 const LOG = { mediaType: "text/x.cucumber.log+plain", body: "waiting for the order" };
 
 /** The When step's row on the Steps tab. */
-async function steps(envelopes: readonly Envelope[]) {
+async function steps(envelopes: readonly Envelope[], extra: Partial<BuildReportOptions> = {}) {
   const scheduler = manualScheduler();
-  const document = await openReport(dir, RUN, `#/s/${SCENARIO.key}`, envelopes, {}, scheduler);
+  const document = await openReport(dir, RUN, `#/s/${SCENARIO.key}`, envelopes, extra, scheduler);
   const step = must(
     all(document as unknown as Element, ".step").find((row) => row.getAttribute("aria-label")?.includes("I ask the cafe"))
   );
@@ -126,5 +128,67 @@ describe("repeated requests in a step on the Steps tab", () => {
     const calls = [1, 2, 3].map((at) => call(12 + at * 5, 1, { template: undefined, transcript: `/orders/${at}` }));
     const { step } = await steps(withCalls(calls));
     expect(folds(step)).toHaveLength(0);
+  });
+});
+
+/**
+ * A secret-shaped value with its first letter written as a JSON escape. The report masks each line of the stream as it
+ * reads it, which cannot see such a value: only a view that masks what it has parsed can.
+ */
+const escaped = (body: string): string => body.replaceAll("sk_live_", "\\u0073k_live_");
+const SECRET = "sk_live_pathsecret";
+
+function withEscapedSecret(count: number): Envelope[] {
+  const calls = Array.from({ length: count }, (_, at) => call(12 + at * 5, 1, { template: `/orders/${SECRET}` }));
+  return withCalls(calls).map((envelope): Envelope => {
+    const { attachment } = envelope;
+    if (!attachment?.mediaType.includes("http-exchange")) return envelope;
+    const record = JSON.parse(attachment.body) as Record<string, unknown>;
+    const redirects = [{ status: 302, url: `http://cafe.test/${SECRET}`, location: `/moved/${SECRET}` }];
+    return { attachment: { ...attachment, body: escaped(JSON.stringify({ ...record, redirects })) } };
+  });
+}
+
+describe("a secret in a request's path", () => {
+  it("never appears on a single exchange's line or in what it opens to", async () => {
+    const { step } = await steps(withEscapedSecret(1));
+    expect(step.innerHTML).toContain("/orders/•••• redacted");
+    expect(step.innerHTML).not.toContain("pathsecret");
+  });
+
+  it("never appears on a folded line, its button, or its calls", async () => {
+    const { step, tick } = await steps(withEscapedSecret(3));
+    expect(step.innerHTML).toContain("/orders/•••• redacted");
+    expect(step.innerHTML).not.toContain("pathsecret");
+    must(all(step, "button.tl-fold")[0]).click();
+    await tick();
+    expect(exchanges(step)).toHaveLength(3);
+    expect(step.innerHTML).not.toContain("pathsecret");
+  });
+
+  it("never appears on the Timeline", async () => {
+    const { document, tick } = await steps(withEscapedSecret(3));
+    must(
+      ([...document.querySelectorAll('[role="tab"]')] as unknown as HTMLElement[]).find((tab) => tab.textContent === "Timeline")
+    ).click();
+    await tick();
+    const view = must(document.querySelector(".tl"));
+    expect(view.outerHTML).toContain("/orders/•••• redacted");
+    expect(view.outerHTML).not.toContain("pathsecret");
+  });
+
+  it("never appears in what a coverage file says", async () => {
+    const file = join(dir, "secret.coverage.json");
+    const doc = JSON.parse(await readFile(fixturePath("api-coverage.coverage.json"), "utf8")) as {
+      operations: { path: string }[];
+    };
+    must(doc.operations[0]).path = `/orders/${SECRET}`;
+    await writeFile(file, escaped(JSON.stringify(doc)));
+    const scheduler = manualScheduler();
+    const document = await openReport(dir, "api-coverage-run", "#/coverage", undefined, { coverage: [file] }, scheduler);
+    // Booleans: a failed comparison of the whole page would spend minutes on its diff.
+    const page = document.documentElement.outerHTML;
+    expect(page.includes("/orders/•••• redacted")).toBe(true);
+    expect(page.includes(SECRET)).toBe(false);
   });
 });

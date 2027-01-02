@@ -1,5 +1,5 @@
 // What the stream says of an HTTP call, read the same way by every view that shows one.
-import { redactLabel } from "../model/redact.js";
+import { parseRedacted, redactLabel } from "../model/redact.js";
 import type { Attachment } from "../model/types.js";
 import { HTTP_EXCHANGE_MEDIA_TYPE } from "./media-types.js";
 import { textOf, type RedirectHop } from "./text.js";
@@ -23,17 +23,20 @@ export interface HttpRecord {
   revealed?: { headers?: string[]; query?: string[]; fields?: string[] };
 }
 
+/** An attachment's JSON, masked: every view reads an exchange's method and path through this. */
 export const parse = (attachment: Attachment): unknown => {
   try {
-    return JSON.parse(textOf(attachment));
+    return parseRedacted(textOf(attachment));
   } catch {
     return undefined;
   }
 };
 
 /** The path in the exchange's own text, when the stream carries one: its file name is `<METHOD> <url> <status>`. */
-export const pathOfTranscript = (transcript: Attachment | undefined): string | undefined =>
-  transcript?.fileName?.replace(/^\S+\s+/, "").replace(/\s+\d{3}$/, "");
+export const pathOfTranscript = (transcript: Attachment | undefined): string | undefined => {
+  const name = transcript?.fileName;
+  return name === undefined ? undefined : redactLabel(name.replace(/^\S+\s+/, "").replace(/\s+\d{3}$/, ""));
+};
 
 /** Whether an attachment is the text of the HTTP exchange that the record just before it describes. */
 export const isTranscriptOf = (record: Attachment, next: Attachment | undefined): boolean => {
@@ -44,7 +47,7 @@ export const isTranscriptOf = (record: Attachment, next: Attachment | undefined)
   return method !== undefined && next.fileName.startsWith(`${method} `);
 };
 
-/** What a call asked, as it is shown and compared: redacted, and with no path when the stream says none. */
+/** What a call asked, as it is shown and compared: masked, and with no path when the stream says none. */
 export interface Request {
   readonly method: string;
   readonly path: string | undefined;
@@ -58,11 +61,10 @@ export function callOf(
   if (attachment.mediaType !== HTTP_EXCHANGE_MEDIA_TYPE) return undefined;
   const record = parse(attachment) as Partial<HttpRecord> | undefined;
   if (typeof record?.method !== "string" || typeof record.durationMs !== "number") return undefined;
-  const raw = record.template ?? pathOfTranscript(next && isTranscriptOf(attachment, next) ? next : undefined);
   return {
     record: record as HttpRecord,
-    method: redactLabel(record.method),
-    path: raw === undefined ? undefined : redactLabel(raw),
+    method: record.method,
+    path: record.template ?? pathOfTranscript(next && isTranscriptOf(attachment, next) ? next : undefined),
   };
 }
 
