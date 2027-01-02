@@ -55,7 +55,7 @@ import {
   projectFromList,
   type ProjectInput,
 } from "./model/project.js";
-import { redactLine } from "./model/redact.js";
+import { parseRedacted, redactLine } from "./model/redact.js";
 import { isTextMediaType } from "./model/text-type.js";
 import type { ReportConfig, ReportData, Run } from "./model/types.js";
 
@@ -277,7 +277,7 @@ export async function readCoverageDocs(
         );
       }
       try {
-        parsed = JSON.parse(redactLine(content));
+        parsed = parseRedacted(redactLine(content));
       } catch (cause) {
         throw new ReportError(
           AM3404,
@@ -286,7 +286,7 @@ export async function readCoverageDocs(
         );
       }
     } else {
-      parsed = JSON.parse(redactLine(JSON.stringify(input)));
+      parsed = parseRedacted(redactLine(JSON.stringify(input)));
     }
     try {
       docs.push(readCoverage(parsed, file));

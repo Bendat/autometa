@@ -19,6 +19,7 @@ import {
   stepName,
 } from "@autometa/messages/internal";
 
+import { parseRedacted } from "../model/redact.js";
 import { fmtMs } from "./format.js";
 import { chipText, type ChipFact } from "./language.js";
 import { LOAD_SUMMARY_MEDIA_TYPE } from "./media-types.js";
@@ -50,7 +51,7 @@ function readSummary(run: Run): LoadSummaryRecord | undefined {
       continue;
     }
     try {
-      const record = JSON.parse(textOf(attachment)) as LoadSummaryRecord;
+      const record = parseRedacted(textOf(attachment)) as LoadSummaryRecord;
       if (record && record.version === 1 && Array.isArray(record.scenarios)) {
         return record;
       }
