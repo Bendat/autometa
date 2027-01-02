@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { devices } from "@playwright/test";
 import { describe, expect, it } from "vitest";
 
-import { act, by, defineRoles, page, participants, text, type ParticipantsOptions } from "../ui";
+import { act, by, defineRoles, page, participants, text, type ParticipantsOptions, type Roles } from "../ui";
 import { patienceOf } from "../ui/participants";
 import { chainOf } from "./fake-page";
 import { create, fakeBrowser, fakeWorld } from "./fake-browser";
@@ -16,8 +16,13 @@ const OPTIONS: ParticipantsOptions<CafeRole> = { roles: { customer: {}, barista:
 
 /** A scenario: the fixture made for a world, over a browser. */
 function scenario(options: ParticipantsOptions<CafeRole, string> = OPTIONS, browser = fakeBrowser(), roles = defineRoles("customer", "barista")) {
+  return scenarioOf(participants(roles, options as ParticipantsOptions<CafeRole>), browser, roles);
+}
+
+/** A scenario of a fixture declared once, as a node declares it for all its scenarios. */
+function scenarioOf<R extends string>(fixture: ReturnType<typeof participants<R>>, browser = fakeBrowser(), roles?: Roles<R>) {
   const world = fakeWorld(browser);
-  const people = create(participants(roles, options as ParticipantsOptions<CafeRole>), world.world);
+  const people = create(fixture, world.world);
   return { ...world, people, browser, roles };
 }
 
@@ -250,12 +255,12 @@ describe("saved sign-in", () => {
     });
     const browser = signedIn();
     const roles = defineRoles("customer", "barista");
-    const options: ParticipantsOptions<CafeRole> = { roles: { customer: { baseURL: "http://shop.test", signIn }, barista: {} } };
-    const first = scenario(options, browser, roles);
+    const fixture = participants(roles, { roles: { customer: { baseURL: "http://shop.test", signIn }, barista: {} } });
+    const first = scenarioOf(fixture, browser);
     first.people.bind("Johnny", "customer");
     first.people.bind("Ana", "customer");
     await Promise.all([first.people.get("Johnny"), first.people.get("Ana")]);
-    const second = scenario(options, browser, roles);
+    const second = scenarioOf(fixture, browser);
     second.people.bind("Johnny", "customer");
     await second.people.get("Johnny");
     expect(runs).toBe(1);
@@ -290,8 +295,8 @@ describe("saved sign-in", () => {
     });
     const browser = signedIn();
     const roles = defineRoles("customer", "barista");
-    const options: ParticipantsOptions<CafeRole> = { roles: { customer: { signIn }, barista: {} } };
-    const first = scenario(options, browser, roles);
+    const fixture = participants(roles, { roles: { customer: { signIn }, barista: {} } });
+    const first = scenarioOf(fixture, browser);
     first.people.bind("Johnny", "customer");
     await expect(first.people.get("Johnny")).rejects.toThrow(
       'AM3706: The customer role\'s sign-in, "sign in", failed: the Sign in button is missing'
@@ -300,10 +305,52 @@ describe("saved sign-in", () => {
     expect(first.records).toEqual([
       expect.objectContaining({ name: "customer › sign in", status: "failed", error: { type: "Error", message: "the Sign in button is missing" } }),
     ]);
-    const second = scenario(options, browser, roles);
+    const second = scenarioOf(fixture, browser);
     second.people.bind("Johnny", "customer");
     await second.people.get("Johnny");
     expect(runs).toBe(2);
+  });
+
+  it("keeps the sign-ins of two fixtures apart, though their roles, base URL and action names are the same", async () => {
+    let who = "nobody";
+    const browser = fakeBrowser(() => ({ cookies: [{ name: "session", value: who }], origins: [] }));
+    const roles = defineRoles("customer", "barista");
+    const signInAs = (name: string) =>
+      act("sign in", () => {
+        who = name;
+      });
+    const alice = participants(roles, { roles: { customer: { baseURL: "http://shop.test", signIn: signInAs("alice") }, barista: {} } });
+    const bob = participants(roles, { roles: { customer: { baseURL: "http://shop.test", signIn: signInAs("bob") }, barista: {} } });
+    const sessionOf = async (fixture: typeof alice): Promise<unknown> => {
+      const { people, browser: used } = scenarioOf(fixture, browser);
+      people.bind("Johnny", "customer");
+      await people.get("Johnny");
+      return (used.contexts.at(-1)?.options.storageState as { cookies: { value: string }[] }).cookies[0]?.value;
+    };
+    expect(await sessionOf(alice)).toBe("alice");
+    expect(await sessionOf(bob)).toBe("bob");
+    // Each fixture still keeps its own for its later scenarios.
+    who = "nobody";
+    expect(await sessionOf(alice)).toBe("alice");
+    expect(await sessionOf(bob)).toBe("bob");
+  });
+
+  it("shows a sign-in file's path with forward slashes, and looks for it as given", async () => {
+    const { people } = scenario({ roles: { customer: {}, barista: { signIn: ".auth\\no-such-barista.json" } } });
+    people.bind("Sara", "barista");
+    await expect(people.get("Sara")).rejects.toThrow('AM3706: The barista role\'s sign-in file ".auth/no-such-barista.json" does not exist');
+  });
+
+  it("shows the paths in a failed sign-in's error with forward slashes", async () => {
+    const signIn = act("sign in", () => {
+      throw new Error("ENOENT: no such file, open 'C:\\cafe\\.auth\\sara.json'");
+    });
+    const { people, records } = scenario({ roles: { customer: {}, barista: { signIn } } }, fakeBrowser());
+    people.bind("Sara", "barista");
+    await expect(people.get("Sara")).rejects.toThrow(
+      'AM3706: The barista role\'s sign-in, "sign in", failed: ENOENT: no such file, open \'C:/cafe/.auth/sara.json\''
+    );
+    expect(records[0]?.error?.message).toBe("ENOENT: no such file, open 'C:/cafe/.auth/sara.json'");
   });
 
   it("takes a storageState file a setup project wrote", async () => {

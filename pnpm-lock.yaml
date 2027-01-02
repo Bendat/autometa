@@ -1778,6 +1778,9 @@ importers:
       '@autometa/errors':
         specifier: workspace:*
         version: link:../errors
+      '@autometa/project':
+        specifier: workspace:*
+        version: link:../project
     devDependencies:
       '@autometa/env':
         specifier: workspace:*

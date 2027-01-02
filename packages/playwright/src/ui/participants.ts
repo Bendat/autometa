@@ -6,6 +6,7 @@ import { resolve as resolvePath } from "node:path";
 import { devices, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from "@playwright/test";
 
 import type { Duration } from "@autometa/assertions";
+import { toPosix } from "@autometa/project/pure";
 import { packageFixture, type FactoryWorld, type FixtureDef, type Spec } from "@autometa/suite-tree";
 
 import { readAction, type Action } from "./action";
@@ -15,7 +16,7 @@ import { AM3704, AM3705, AM3706, AM3707, UIError } from "./errors";
 import { redact, runningTest, videoSetting } from "./host";
 import type { Roles } from "./roles";
 import { joinRecord, type RecordWriter } from "./records";
-import { savedSignIn, type SavedState } from "./sign-in";
+import { savedSignIn, signInFixture, type SavedState, type SignInFixture } from "./sign-in";
 
 // ------------------------------------------------------------------------------------------------ the types
 
@@ -233,7 +234,9 @@ class ScenarioParticipants<R extends string> implements Participants<R> {
     private readonly roles: Roles<R>,
     private readonly options: ParticipantsOptions<R, string>,
     private readonly world: FixtureWorld,
-    private readonly records: RecordWriter
+    private readonly records: RecordWriter,
+    /** The fixture's own identity, which its saved sign-ins are kept and written under. */
+    private readonly signIns: SignInFixture
   ) {
     for (const [persona, role] of Object.entries<R>((options.personas ?? {}) as Record<string, R>)) {
       this.bindings.set(persona, { role });
@@ -346,7 +349,7 @@ class ScenarioParticipants<R extends string> implements Participants<R> {
       if (!existsSync(resolvePath(signIn))) {
         throw new UIError(
           AM3706,
-          `The ${role} role's sign-in file "${signIn}" does not exist. Write it with a Playwright setup project, or give the role a sign-in action.`
+          `The ${role} role's sign-in file "${toPosix(signIn)}" does not exist. Write it with a Playwright setup project, or give the role a sign-in action.`
         );
       }
       return signIn;
@@ -356,7 +359,7 @@ class ScenarioParticipants<R extends string> implements Participants<R> {
       return undefined;
     }
     return savedSignIn({
-      roles: this.roles,
+      fixture: this.signIns,
       role,
       action,
       browser,
@@ -450,13 +453,15 @@ export function participants<const R extends string, const Pn extends string = n
   if (typeof options !== "function") {
     checkOptions(roles, options as ParticipantsOptions<R, string>);
   }
+  // Each declared fixture keeps its own saved sign-ins, across its scenarios: another fixture's may be other people.
+  const signIns = signInFixture();
   const factory = (world: FactoryWorld<Sp, "scenario">): Participants<R> => {
     const resolved = (typeof options === "function" ? options(world) : options) as ParticipantsOptions<R, string>;
     if (typeof options === "function") {
       checkOptions(roles, resolved);
     }
     const fixtureWorld = world as unknown as FixtureWorld;
-    return new ScenarioParticipants(roles, resolved, fixtureWorld, recordsFor(fixtureWorld));
+    return new ScenarioParticipants(roles, resolved, fixtureWorld, recordsFor(fixtureWorld), signIns);
   };
   // The suite tree finds the fixtures a factory reads by the names in its text: the options function is where they are named.
   if (typeof options === "function") {

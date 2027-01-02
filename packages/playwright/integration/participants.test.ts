@@ -82,8 +82,15 @@ describe.skipIf(!hasBrowser)("participants in a browser", () => {
     server?.close();
   });
 
+  type Declared = ReturnType<typeof participants<CafeRole>>;
+
   /** A scenario's world, with Playwright's own context and page, as the fixture reads it. */
   async function scenario(roles: Roles<CafeRole>, options: ParticipantsOptions<CafeRole, string>) {
+    return scenarioOf(participants(roles, options as ParticipantsOptions<CafeRole>));
+  }
+
+  /** A scenario of a fixture declared once, as a node declares it for all its scenarios. */
+  async function scenarioOf(declared: Declared) {
     const own: BrowserContext = await browser.newContext({ baseURL: origin });
     const ownPage: Page = await own.newPage();
     const cleanups: (() => unknown)[] = [];
@@ -96,9 +103,7 @@ describe.skipIf(!hasBrowser)("participants in a browser", () => {
         if (attach.mediaType === "application/vnd.autometa.activity+json") records.push(JSON.parse(data));
       },
     };
-    const fixture = participants(roles, options as ParticipantsOptions<CafeRole>) as unknown as {
-      factory: (world: object) => Participants<CafeRole>;
-    };
+    const fixture = declared as unknown as { factory: (world: object) => Participants<CafeRole> };
     const people = fixture.factory(world);
     let ended = false;
     const end = async () => {
@@ -133,15 +138,15 @@ describe.skipIf(!hasBrowser)("participants in a browser", () => {
   it("signs a role in once per worker, and starts every later participant of the role signed in", async () => {
     logins.length = 0;
     const roles = defineRoles("customer", "barista");
-    const options: ParticipantsOptions<CafeRole> = {
+    const declared = participants(roles, {
       roles: { customer: { baseURL: origin, signIn: signInAs("johnny@cafe.test") }, barista: { baseURL: origin } },
-    };
-    const first = await scenario(roles, options);
+    });
+    const first = await scenarioOf(declared);
     first.people.bind("Johnny", "customer");
     first.people.bind("Ana", "customer");
     await Promise.all([first.people.get("Johnny"), first.people.get("Ana")]);
     await first.end();
-    const second = await scenario(roles, options);
+    const second = await scenarioOf(declared);
     second.people.bind("Johnny", "customer");
     const johnny = await second.people.get("Johnny");
     await johnny.page.goto(MenuPage.path);

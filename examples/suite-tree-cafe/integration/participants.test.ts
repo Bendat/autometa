@@ -68,8 +68,12 @@ describe.skipIf(!hasBrowser)("participants on Playwright", () => {
     expect(stepsOf("The customer's sign-in is kept for the worker").some((line) => line.includes("sign in"))).toBe(false);
   });
 
-  it("saves each role's sign-in under the project's output folder", () => {
-    expect(readdirSync(join(output, "sign-in")).sort()).toEqual(["barista.worker-0.json", "customer.worker-0.json"]);
+  it("saves each role's sign-in under the project's output folder, in a folder of the fixture's own", () => {
+    expect(readdirSync(join(output, "sign-in"))).toEqual(["participants-1"]);
+    const files = readdirSync(join(output, "sign-in", "participants-1")).sort();
+    expect(files).toHaveLength(2);
+    expect(files[0]).toMatch(/^barista-[0-9a-f]{8}\.worker-0\.json$/u);
+    expect(files[1]).toMatch(/^customer-[0-9a-f]{8}\.worker-0\.json$/u);
   });
 
   it("attaches a video of each participant", () => {

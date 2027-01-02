@@ -203,7 +203,8 @@ An action: a name for the report, and what the participant does. A role's `signI
 
 - A `browser` activity record when a participant joins and when a role signs in ([browser activities](../technical/messages.md#browser-activities)), with secrets masked.
 - Where the project's `use.video` records (`on`, a `retain-` mode, or `on-first-retry` on a retry), each participant's context records video, attached to the test as `video: <name>` when the scenario ends.
-- With a Playwright test running, each role's saved state is also written under the project's output folder, as `sign-in/<role>.worker-<n>.json`.
+- With a Playwright test running, each role's saved state is also written under the project's output folder, as `sign-in/participants-<k>/<role>-<hash>.worker-<n>.json`: `participants-<k>` is the fixture (the `k`th `participants(...)` declared in the worker), `<hash>` is eight hex digits of the role's name, and the file is written whole, then renamed into place.
+- Each `participants(...)` fixture keeps its own saved sign-ins: two fixtures never share one, even with the same roles, base URL and action names.
 
 ## Errors
 

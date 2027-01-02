@@ -3,6 +3,8 @@
 // `summary`, which the v1 schema leaves open; `verb` says which record it is.
 import { randomUUID } from "node:crypto";
 
+import { toPosix } from "@autometa/project/pure";
+
 /** The fields of an activity record of version 1 this package writes. */
 export interface BrowserActivity {
   readonly version: 1;
@@ -25,7 +27,8 @@ export interface RecordWriter {
 const MESSAGE_LIMIT = 2000;
 
 const errorOf = (error: unknown): NonNullable<BrowserActivity["error"]> => {
-  const message = error instanceof Error ? error.message : String(error);
+  // The Messages stream shows paths with forward slashes.
+  const message = toPosix(error instanceof Error ? error.message : String(error));
   const type = error instanceof Error ? error.name : undefined;
   return { ...(type !== undefined ? { type } : {}), message: message.length > MESSAGE_LIMIT ? `${message.slice(0, MESSAGE_LIMIT)}…` : message };
 };

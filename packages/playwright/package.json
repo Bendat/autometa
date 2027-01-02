@@ -68,7 +68,8 @@
   },
   "dependencies": {
     "@autometa/assertions": "workspace:*",
-    "@autometa/errors": "workspace:*"
+    "@autometa/errors": "workspace:*",
+    "@autometa/project": "workspace:*"
   },
   "devDependencies": {
     "@autometa/env": "workspace:*",

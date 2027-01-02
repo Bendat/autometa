@@ -38,6 +38,9 @@
       "path": "../errors/tsconfig.types.json"
     },
     {
+      "path": "../project/tsconfig.types.json"
+    },
+    {
       "path": "../env/tsconfig.types.json"
     },
     {
