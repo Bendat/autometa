@@ -14,6 +14,13 @@ export const hookPlaceOf = (kind: string): "before" | "after" | undefined => {
   return undefined;
 };
 
+/** A hook's keyword: its kind's when the run recorded it, else `Before` or `After`, else none (its name is its label). */
+export const keywordOf = (hook: { hook?: string | undefined; type?: "before" | "after" | undefined }): string | undefined => {
+  if (hook.hook !== undefined) return hookKeywordOf(hook.hook);
+  if (hook.type === undefined) return undefined;
+  return hook.type === "before" ? "Before" : "After";
+};
+
 /** A Cucumber hook's type, as the kind it is (`BEFORE_TEST_STEP` is `beforeStep`). A run's hooks say no more than that. */
 export const CUCUMBER_HOOK_KINDS: Readonly<Record<string, string>> = {
   BEFORE_TEST_CASE: "beforeScenario",
