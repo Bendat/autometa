@@ -3,6 +3,7 @@
  * hooks, one untimed iteration of each scenario as a smoke gate, the measured load, then the `afterAll` hooks.
  * Nothing here reads config or the command line: the caller hands it the registered scenarios and the model.
  */
+import { redact } from "@autometa/env";
 import { perfDurationMs, type PerfConfig } from "@autometa/config";
 import type { EventDispatcher } from "@autometa/events";
 import { installConsoleCapture, isConsoleCaptured, releaseConsoleCapture } from "@autometa/executor/internal";
@@ -701,7 +702,8 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
   } catch (error) {
     // The load's own error is the one thrown: what failed in tearing down after it is still said.
     for (const failure of mergeTeardownFailures(await tearDown(options.drive !== undefined))) {
-      process.emitWarning(`${teardownText(failure, { figuresComplete: false })}\n${failure.error}`);
+      // Masked as every line of a load is: a fixture's or hook's name, or what it threw, may hold a secret.
+      process.emitWarning(redact(`${teardownText(failure, { figuresComplete: false })}\n${failure.error}`));
     }
     throw error;
   }

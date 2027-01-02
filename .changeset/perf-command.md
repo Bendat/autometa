@@ -15,8 +15,8 @@ the environment's `perf.targets` lists, and judges it by its thresholds.
   and `BeforeRule` hooks do not run.
 - The target guard and the default transport are in place before the support and step files load, in the command and
   in each worker: a client created as a module loads takes the load's transport.
-- Every line the command writes to the terminal is masked as its records are, and a request through `fetch` that the
-  grace abandoned is cancelled once the load is over.
+- Every line the command writes to the terminal is masked as its records are, the error it stops on and its warnings
+  included, and a request through `fetch` that the grace abandoned is cancelled once the load is over.
 - It prints each scenario's, step's and HTTP operation's latency and errors, and judges `perf.thresholds` on the run,
   a scenario, a step or an operation, and on `perf.periods`, windows of the load compared with a baseline. A failed
   threshold exits 8; `stopOnFail` stops a load that keeps failing. With none declared, the run's error rate must stay

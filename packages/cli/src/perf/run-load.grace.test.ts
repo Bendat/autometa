@@ -1,5 +1,6 @@
 // A load that is stopped, or whose iteration fails, waits for those running at most the grace (design performance-mode
 // PF11, D-228): one that never ends is abandoned, and counted. On a fake clock; the load runtime only says what ran.
+import { clearSecrets, registerSecrets } from "@autometa/env";
 import { EventDispatcher } from "@autometa/events";
 import { inTeardownOf } from "@autometa/suite-tree/internal";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -258,6 +259,22 @@ describe("a load whose tear-down never ends", () => {
       expect(String(warn.mock.calls[0]?.[0])).toContain("Teardown timed out after the 1 s grace");
     } finally {
       warn.mockRestore();
+    }
+  });
+
+  it("masks what it warns of, as every line a load prints is", async () => {
+    registerSecrets({ CAFE_TILL_CODE: "tillcode-4417" });
+    const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
+    try {
+      const tearDown = () => inTeardownOf({ kind: "fixture", name: "till tillcode-4417" }, never);
+      const load = { ...fakeLoad(["fail"]).load, tearDown } as unknown as LoadRuntime;
+      await settled({ load, model: { kind: "closed", vus: 1, iterations: 1 } });
+      const warned = warn.mock.calls.map((call) => String(call[0])).join("\n");
+      expect(warned).toContain('fixture "till ‹CAFE_TILL_CODE›"');
+      expect(warned).not.toContain("tillcode-4417");
+    } finally {
+      warn.mockRestore();
+      clearSecrets();
     }
   });
 });

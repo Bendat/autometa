@@ -40,7 +40,7 @@ export const env = defineEnv({
 });
 ```
 
-A failure now shows `x-api-key: ‹CAFE_API_KEY›`. A variable that is not named like a secret (`CAFE_RELAY_ADDRESS`) is listed under [`reporting.redact`](../../reference/technical/configuration.md#reportingredact). A load masks the same values: in its records, and in every line `autometa perf` writes to the terminal, a scenario's name or a step's text from an example table included, on a dry run too.
+A failure now shows `x-api-key: ‹CAFE_API_KEY›`. A variable that is not named like a secret (`CAFE_RELAY_ADDRESS`) is listed under [`reporting.redact`](../../reference/technical/configuration.md#reportingredact). A load masks the same values: in its records, and in every line `autometa perf` writes to the terminal, a scenario's name or a step's text from an example table included, on a dry run too. The error a load stops on is masked as well, whether the command threw it or a worker sent it.
 
 ## 2. Mask a value that no env holds
 

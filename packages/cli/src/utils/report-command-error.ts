@@ -15,6 +15,11 @@ export interface ReportCommandErrorOptions {
    * `See` line still follow it. Return `undefined` to print the error as every command does.
    */
   readonly render?: (error: DiagnosticError) => string | undefined;
+  /**
+   * Masks each line before it is printed: a command whose errors may hold a secret (`perf`, whose scenario names and
+   * step text can) passes `redact`, so no error it stops on bypasses it. Default: the lines as they are.
+   */
+  readonly redact?: (text: string) => string;
 }
 
 /**
@@ -41,11 +46,13 @@ const isLoadingStop = (error: DiagnosticError): error is ProjectError =>
  * (`stoppedDocument`, D-112), and calls this only for an error that document does not cover.
  */
 export const reportCommandError = (error: unknown, options: ReportCommandErrorOptions = {}): void => {
+  const mask = options.redact ?? ((text: string) => text);
+  // eslint-disable-next-line no-console -- CLI error reporting: the one place it prints
+  const print = (text: string): void => console.error(mask(text));
   if (error instanceof LoadFailure) {
     reportCommandError(error.cause, options);
     const abandoned = abandonedText({ abandoned: error.abandoned, graceMs: error.graceMs, endedWorkers: [] });
-    // eslint-disable-next-line no-console -- CLI error reporting
-    if (abandoned !== undefined) console.error(abandoned);
+    if (abandoned !== undefined) print(abandoned);
     return;
   }
   if (isDiagnosticError(error)) {
@@ -56,15 +63,12 @@ export const reportCommandError = (error: unknown, options: ReportCommandErrorOp
     }
     // The error and the stack of its cause are one message; the `See` line follows it on its own.
     const see = lines.pop();
-    // eslint-disable-next-line no-console -- CLI error reporting
-    console.error(lines.join("\n"));
-    // eslint-disable-next-line no-console -- CLI error reporting
-    console.error(see);
+    print(lines.join("\n"));
+    if (see !== undefined) print(see);
     const code = error.exitCode;
     process.exitCode = typeof code === "number" && Number.isInteger(code) ? code : UNKNOWN_ERROR_EXIT_CODE;
     return;
   }
-  // eslint-disable-next-line no-console -- CLI error reporting
-  console.error(error instanceof Error ? (error.stack ?? error.message) : String(error));
+  print(error instanceof Error ? (error.stack ?? error.message) : String(error));
   process.exitCode = UNKNOWN_ERROR_EXIT_CODE;
 };

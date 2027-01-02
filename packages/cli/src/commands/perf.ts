@@ -810,13 +810,15 @@ export function registerPerfCommand(program: Command): Command {
           });
           process.exitCode = exitCode;
         } catch (error) {
+          // What the command stops on is masked as every line it writes is: a scenario's name or a step's text in an
+          // error (AM3604, AM3606), or a worker's error sent over to it, may hold a secret.
           if (error instanceof UsageError) {
             // eslint-disable-next-line no-console -- CLI error reporting
-            console.error(`error: ${error.message}`);
+            console.error(redact(`error: ${error.message}`));
             process.exitCode = 2;
             return;
           }
-          reportCommandError(error);
+          reportCommandError(error, { redact });
         }
       }
     );
