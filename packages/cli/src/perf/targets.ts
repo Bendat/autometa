@@ -154,13 +154,20 @@ function dispatcherGuard(check: (options: Dispatcher.DispatchOptions) => void) {
 const withDispatcher = (init: RequestInit | undefined, dispatcher: Dispatcher): RequestInit =>
   ({ ...init, dispatcher }) as unknown as RequestInit;
 
-/** `init`, cancelled by `ending` too, as well as by the caller's own signal or the `Request`'s. */
-const endingWith = (input: Parameters<typeof fetch>[0], init: RequestInit | undefined, ending: AbortSignal): RequestInit => {
-  const own = [init?.signal, input instanceof Request ? input.signal : undefined].filter(isSignal);
-  return { ...init, signal: own.length > 0 ? AbortSignal.any([ending, ...own]) : ending };
+/**
+ * The signal a `fetch` call goes by, by fetch's own rule: one given to the call replaces the `Request`'s, and `null`
+ * there removes it; with none given, the `Request`'s. Only that one is combined with the load's end.
+ */
+const callerSignal = (input: Parameters<typeof fetch>[0], init: RequestInit | undefined): AbortSignal | null => {
+  if (init?.signal !== undefined) return init.signal;
+  return input instanceof Request ? input.signal : null;
 };
 
-const isSignal = (signal: AbortSignal | null | undefined): signal is AbortSignal => signal !== undefined && signal !== null;
+/** `init`, cancelled by `ending` too, as well as by the signal the call would otherwise go by. */
+const endingWith = (input: Parameters<typeof fetch>[0], init: RequestInit | undefined, ending: AbortSignal): RequestInit => {
+  const own = callerSignal(input, init);
+  return { ...init, signal: own === null ? ending : AbortSignal.any([ending, own]) };
+};
 
 /** The URL an address names, or nothing when it names no absolute one: such a request cannot be checked. */
 const urlOf = (address: unknown): URL | undefined => {
