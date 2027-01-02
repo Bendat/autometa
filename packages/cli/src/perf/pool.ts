@@ -12,7 +12,7 @@ import type { LoadTeardownFailure } from "@autometa/messages";
 import type { RunFixtureAddress } from "@autometa/suite-tree";
 
 import { resolveWorkerEntry } from "../runtime/workers/entry-path";
-import { reviveError, type FixtureReply } from "../runtime/workers/protocol";
+import { reviveError, serializeError, type FixtureReply } from "../runtime/workers/protocol";
 import type { OpenModelSummary } from "./driver";
 import { GeneratorHealth, type GeneratorSummary } from "./generator-health";
 import { FiguresAccumulator } from "./merge";
@@ -179,8 +179,11 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
   const livePaced = new Map<number, OpenModelSummary>();
   const teardownFailures: LoadTeardownFailure[] = [];
   const children: ChildProcess[] = [];
+  // The workers that have gone: nothing more is sent to them, though a failed spawn can leave a channel open.
+  const gone = new Set<ChildProcess>();
+  const reachable = (child: ChildProcess): boolean => child.connected && !gone.has(child);
   const send = (message: LoadMainMessage): void => {
-    for (const child of children) if (child.connected) child.send(message);
+    for (const child of children) if (reachable(child)) child.send(message);
   };
   const graceMs = options.graceMs ?? STOP_GRACE_MS;
   // Each worker as the grace sees it: whether its figures are in, and what it last had in flight.
@@ -211,10 +214,13 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
   const endWaiting = (): void => {
     for (const [number, worker] of waiting) if (!worker.finished && !worker.ended && alive(worker.child)) endWorker(number, worker);
   };
+  // Once set, a worker started after it is stopped as it is started, and none is told to start.
+  let stopping = false;
   /** Tells every worker to stop; from the first stop, the grace runs. */
   const stopAll = (): void => {
+    stopping = true;
     send({ type: "stop" });
-    graceTimer ??= setTimeout(endWaiting, graceMs + WORKER_REPORT_MS);
+    graceTimer ??= setTimeout(() => guarded(endWaiting)(), graceMs + WORKER_REPORT_MS);
   };
   let lost = false;
   /** The groups each worker's share carries some of. */
@@ -259,20 +265,28 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
   const onStop = (): void => stopAll();
   options.signal?.addEventListener("abort", onStop, { once: true });
   const timers: ReturnType<typeof setInterval>[] = [];
-  // What a callback of this process threw: the workers are stopped, and the load rejects with it once they have ended,
-  // as a throw from a callback fails a load in one process (D-228).
+  // What this process threw, in a timer or in answer to a worker, with a caller's callback: the workers are stopped,
+  // and the load rejects with it once they have ended, as a throw from a callback fails a load in one process (D-228).
   let failure: { readonly error: unknown } | undefined;
-  /** Runs `beat` every `everyMs` until the load is over: what it throws fails the load, rather than the process. */
-  const every = (everyMs: number, beat: () => void): ReturnType<typeof setInterval> => {
-    const timer = setInterval(() => {
-      if (failure) return;
+  /** `run`, with what it throws failing the load rather than the process: every timer and listener runs inside one. */
+  const guarded =
+    <A extends unknown[]>(run: (...args: A) => void) =>
+    (...args: A): void => {
       try {
-        beat();
+        run(...args);
       } catch (error) {
-        failure = { error };
+        failure ??= { error };
         stopAll();
       }
-    }, everyMs);
+    };
+  /** Runs `beat` every `everyMs` until the load is over, guarded; none runs once the load has failed. */
+  const every = (everyMs: number, beat: () => void): ReturnType<typeof setInterval> => {
+    const timer = setInterval(
+      guarded(() => {
+        if (!failure) beat();
+      }),
+      everyMs
+    );
     timers.push(timer);
     return timer;
   };
@@ -294,14 +308,27 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
     health = undefined;
   };
   const figuresIn = new Set<number>();
+  // When the last worker's figures were in: the measured load's end, which a group cut short runs to. The pool ends
+  // later, once every tear-down is over.
+  let measuredEndAt: number | undefined;
   const settle = (number: number): void => {
     figuresIn.add(number);
-    if (figuresIn.size === workers) stopMeasuringSelf();
+    if (figuresIn.size === workers && measuredEndAt === undefined) {
+      measuredEndAt = elapsed();
+      stopMeasuringSelf();
+    }
   };
   try {
     await new Promise<void>((resolve) => {
       let ready = 0;
-      let ended = 0;
+      // The workers that have gone, each counted once, on the first sign of it.
+      const over = new Set<number>();
+      const settleWorker = (number: number): void => {
+        settle(number);
+        if (over.has(number)) return;
+        over.add(number);
+        if (over.size === workers) resolve();
+      };
       const lose = (number: number, error: Error): void => {
         cutShort(number);
         if (!lost) {
@@ -314,25 +341,37 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
         const number = k + 1;
         const share = shareFor(options, k);
         carried.set(number, share.loadGroups ? share.loadGroups.map((group) => group.name) : share.model ? [DEFAULT_GROUP] : []);
-        const child = start(number);
+        let child: ChildProcess;
+        try {
+          child = start(number);
+        } catch (error) {
+          // It never started: lost, and gone already.
+          guarded(() => lose(number, error instanceof Error ? error : new Error(String(error))))();
+          settleWorker(number);
+          continue;
+        }
         children.push(child);
         const state = { child, finished: false, inFlight: 0, ended: false };
         waiting.set(number, state);
         // `finished`: its figures are in, or it has said why it has none. `tornDown`: it has nothing left to say.
         let finished = false;
         let tornDown = false;
-        child.on("message", (raw: unknown) => {
+        /** Answers the worker, unless it has gone: its end is handled when it is seen. */
+        const answer = (message: LoadMainMessage): void => {
+          if (reachable(child)) child.send(message, () => undefined);
+        };
+        child.on("message", guarded((raw: unknown) => {
           const message = raw as LoadWorkerMessage;
           switch (message.type) {
             case "ready":
               ready += 1;
-              if (ready === workers && !options.signal?.aborted) {
+              if (ready === workers && !stopping && !options.signal?.aborted) {
                 began = now();
                 send({ type: "start" });
                 measureSelf();
                 // Nothing stops the load: from its planned end, its workers have the grace, as after a stop.
                 const end = plannedEndOf(groups, options.init.limitMs);
-                if (end !== undefined) bounds.push(setTimeout(endWaiting, end + graceMs + WORKER_REPORT_MS));
+                if (end !== undefined) bounds.push(setTimeout(() => guarded(endWaiting)(), end + graceMs + WORKER_REPORT_MS));
                 const { onTick: tick, watch } = options;
                 // A check on the same beat as the live line reads the same figures: writing them out reads every histogram.
                 const alongside = tick && watch?.everyMs === TICK_MS ? watch : undefined;
@@ -349,11 +388,11 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
               }
               break;
             case "fixture-read":
-              void options.readRunFixture(message.fixture).then((reply) => {
-                const answer: LoadMainMessage = { type: "fixture", id: message.id, ...reply };
-                // A worker that has gone is no longer waiting: its end is handled when it is seen.
-                if (child.connected) child.send(answer, () => undefined);
-              });
+              void options.readRunFixture(message.fixture).then(
+                (reply) => answer({ type: "fixture", id: message.id, ...reply }),
+                // A read that rejects fails the worker's read, as a fixture that fails to build does: it is not left waiting.
+                (error: unknown) => answer({ type: "fixture", id: message.id, error: serializeError(error) })
+              );
               break;
             case "window":
               totals.add(message.figures);
@@ -379,11 +418,14 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
               // is over but whose process is still held open, by a request it cannot close, is ended as well; it is not
               // listed, as its tear-down ran.
               bounds.push(
-                setTimeout(() => {
-                  if (state.ended || !alive(child)) return;
-                  if (tornDown) child.kill("SIGKILL");
-                  else endWorker(number, state);
-                }, graceMs + WORKER_REPORT_MS)
+                setTimeout(
+                  guarded(() => {
+                    if (state.ended || !alive(child)) return;
+                    if (tornDown) child.kill("SIGKILL");
+                    else endWorker(number, state);
+                  }),
+                  graceMs + WORKER_REPORT_MS
+                )
               );
               break;
             case "torn-down":
@@ -412,30 +454,52 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
               lose(number, reviveError(message.error));
               break;
           }
-        });
-        child.on("exit", (code) => {
+        }));
+        /**
+         * The first sign the worker has gone: its exit, its close (a spawn that failed has no exit), or an error that
+         * says it never ran. Counted once; `cause` is why, when it never ran.
+         */
+        const departed = (code: number | null, cause?: Error): void => {
+          if (over.has(number)) return;
+          gone.add(child);
           // Ended by the grace: what it had in flight is counted, and its tear-down, which never ran, is not a failure.
-          if (!tornDown && !state.ended) {
+          guarded(() => {
+            if (tornDown || state.ended) return;
             const when = finished ? "while it tore down, after its figures were counted" : "before its share was done";
-            const error = new DiagnosticError(AM3608, `Worker ${number} of the load ended ${when} (exit code ${String(code)}).`, {
-              exitCode: 1,
-            });
+            const error =
+              cause ??
+              new DiagnosticError(AM3608, `Worker ${number} of the load ended ${when} (exit code ${String(code)}).`, { exitCode: 1 });
             if (finished) {
               teardownFailures.push(workerTeardownFailure(number, error.message));
             } else {
               lose(number, error);
             }
-          }
-          settle(number);
-          ended += 1;
-          if (ended === workers) resolve();
-        });
-        // Once its figures are in, its exit says what there is to say.
-        child.on("error", (error) => {
-          if (!finished) lose(number, error);
-        });
+          })();
+          settleWorker(number);
+        };
+        child.on("exit", (code: number | null) => departed(code));
+        child.on("close", (code: number | null) => departed(code));
+        child.on(
+          "error",
+          guarded((error: Error) => {
+            // A spawn that failed has an exit code and no process: it has gone.
+            if (!alive(child)) departed(child.exitCode, error);
+            // Once its figures are in, its exit says what there is to say.
+            else if (!finished) lose(number, error);
+          })
+        );
+        // A channel that closed before its figures were in: it can say no more, so the load stops, and the grace ends it
+        // if it does not end of itself.
+        child.on(
+          "disconnect",
+          guarded(() => {
+            if (!finished && !state.ended) stopAll();
+          })
+        );
         const init: LoadWorkerInit = { ...options.init, ...share, number, seed: options.seed + k, graceMs };
         child.send({ type: "load", version: PERF_PROTOCOL_VERSION, init } satisfies LoadMainMessage);
+        // A stop before it was started (a worker before it lost, a stopped load) is its too.
+        if (stopping && reachable(child)) child.send({ type: "stop" });
       }
     });
   } finally {
@@ -453,7 +517,9 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
   const generator = generatorOf(done.flatMap((each) => (each.generator ? [each.generator] : [])), own);
   const reported = done.flatMap((each) => each.groups ?? []);
   const endedAt = elapsed();
-  const spans = groups.map((group) => spanOf(group, reported, cutGroups.has(group.name) ? endedAt : undefined));
+  // A group cut short runs to the measured load's end, not through the tear-downs after it.
+  const cutAt = measuredEndAt ?? endedAt;
+  const spans = groups.map((group) => spanOf(group, reported, cutGroups.has(group.name) ? cutAt : undefined));
   const measured = spans.filter((span) => span.endMs > span.startMs);
   const exemplars = done.flatMap((each) => each.exemplars ?? []);
   const wallMs =
