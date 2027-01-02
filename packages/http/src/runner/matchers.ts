@@ -19,7 +19,6 @@ import {
   type HttpResponseLike,
 } from "../assertions/http-checks";
 import type { ExpectedStatuses, HTTPResponse, Narrowed } from "../http-response";
-import type { HttpReplyOf } from "../ledger/replies";
 import { lastHttpResponse, type HttpExchangeFilter } from "../ledger/ledger";
 import type { StatusClass } from "../responses";
 import type { ExpectedStatus } from "../status-expectation";
@@ -87,6 +86,6 @@ export type HttpMatchers = typeof httpMatchers;
  * read a narrowed body, assert on a response you hold: `ensure(res).toHaveStatus(202).value.data`.
  */
 export const httpFacet = defineFacet(({ ensure }) => ({
-  last: <const F extends HttpExchangeFilter>(filter: F, options?: EnsureOptions) =>
-    ensure(lastHttpResponse(filter), options) as unknown as FacetChain<HttpReplyOf<F>, HttpMatchers>,
+  last: (filter: HttpExchangeFilter, options?: EnsureOptions) =>
+    ensure(lastHttpResponse(filter), options) as FacetChain<HTTPResponse<unknown>, HttpMatchers>,
 }));

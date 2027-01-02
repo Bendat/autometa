@@ -1178,33 +1178,6 @@ AM4107: no HTTP exchange in this scenario matches { method DELETE, path /v1/jobs
 
 The same lookup without the matchers is `lastHttpResponse(filter)`, which returns the `HTTPResponse` (or throws `AM4107`). It reads the ledger, so the client must have the ledger plugin: `httpClient()` installs it, and a client of your own needs `ledgerPlugin()`.
 
-**Typing the reply.** The compiler does not know what an operation answers: a spec is read when the suite runs, so by itself the reply is `HTTPResponse<unknown>`. Declare the operations you want typed, by status, with the types [`autometa generate openapi`](../../how-to/http-and-apis/openapi.md#generate-typed-code) writes:
-
-```ts title="src/replies.d.ts"
-import type { GetOrderResponse200, GetOrderResponse404 } from "./generated/openapi/cafe";
-
-declare module "@autometa/autometa" {
-  interface HttpOperationReplies {
-    getOrder: { 200: GetOrderResponse200; 404: GetOrderResponse404 };
-  }
-}
-```
-
-A filter that names `operationId: "getOrder"` then answers a reply typed by its status, from `ensure.http.last(...)` and from `lastHttpResponse(...)`:
-
-```ts
-Then("the order is the one I placed", ({ ensure }) => {
-  const reply = ensure.http.last({ operationId: "getOrder" }).value;
-  const order = ensure(reply).toHaveStatus(200).value.data; // GetOrderResponse200
-  ensure(order.status).toBe("placed");
-});
-```
-
-- A status you did not declare has an `unknown` body, and so does every reply of an operation you did not declare, or of a filter with no `operationId`.
-- The declaration is your claim about the operation: nothing checks the body against it. Use [`.returns(...)`](#typing-and-validating-a-response-returns) or a mapping's `returns` to validate a body.
-- It is keyed by `operationId` alone, so two specs that use one id share one entry.
-- Without `@autometa/autometa`, augment `"@autometa/http"`.
-
 **Where the matchers come from.** `httpClient()` brings the four HTTP matchers (`toHaveStatus`, `toHaveHeader`, `toBeCacheable`, `toHaveCorrelationId`) and the `http` facet (`ensure.http.last(...)`) to the node that declares it and to every node below, as [a package fixture that brings assertions](./suite-tree-api.md#a-package-fixture-that-brings-assertions): a node with the client writes nothing. A tree with no client opts in to the matchers by declaring them, and has no `ensure.http`, since there is no ledger:
 
 ```ts

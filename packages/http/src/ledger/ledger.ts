@@ -10,7 +10,6 @@ import { attachToCurrent, currentLedgerContext, type LedgerContext } from "./con
 import { maskingFor, revealedBy } from "../masking";
 import { httpExchangeAttachment, type HttpExchangeRecord, type HttpExchangeRedirect } from "./record";
 import { matchOperation, requestPathname } from "../operation";
-import type { HttpReplyOf } from "./replies";
 import { describeShape, type FieldShape } from "./shape";
 
 const scenarios = sharedState<WeakMap<object, LedgerSlot[]>>("@autometa/http/ledger-scenarios", 1, "@autometa/http");
@@ -110,7 +109,7 @@ export interface HttpExchangeFilter {
  * const res = lastHttpResponse({ method: "POST", path: "/v1/jobs" });
  * ```
  */
-export function lastHttpResponse<const F extends HttpExchangeFilter>(filter: F): HttpReplyOf<F> {
+export function lastHttpResponse(filter: HttpExchangeFilter): HTTPResponse<unknown> {
   const keys = (["method", "path", "operationId"] as const).filter((key) => filter[key] !== undefined);
   if (keys.length === 0) {
     throw new HTTPBuilderError(
@@ -131,8 +130,7 @@ export function lastHttpResponse<const F extends HttpExchangeFilter>(filter: F):
       `the last exchange matching ${describeFilter(filter)} (${describeSlot(last)}) has no response: ${reason}.`
     );
   }
-  // What the project declares of the operation is its own claim: the reply is the one that arrived.
-  return last.response as HttpReplyOf<F>;
+  return last.response;
 }
 
 function filledSlots(): LedgerSlot[] {
