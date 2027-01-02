@@ -127,14 +127,18 @@ const catchingUncaught = async (body: () => Promise<void>): Promise<ReturnType<t
   return uncaught;
 };
 
-const BOUND_MS = GRACE_MS + WORKER_REPORT_MS + 1500;
+// A tear-down that outlasts the measured load by far; a group due between the two never started.
+const TEARDOWN_MS = 1000;
+const LATER_MS = 500;
+
+const BOUND_MS = GRACE_MS + WORKER_REPORT_MS + TEARDOWN_MS + 1500;
 
 describe("a group cut short by a worker that reported no span", () => {
   it("runs until the measured load ended, not through the others' tear-down", async () => {
     const { start } = standIns([
       // Lost at 10 ms.
       { onStart: (child) => setTimeout(() => ends(child, 3), 10) },
-      // Its figures in at 20 ms, then 200 ms of tear-down.
+      // Its figures in at 20 ms, then a second of tear-down.
       {
         onStart: (child) =>
           setTimeout(() => {
@@ -145,7 +149,7 @@ describe("a group cut short by a worker that reported no span", () => {
             setTimeout(() => {
               say(child, { type: "torn-down", failures: [] });
               ends(child, 0);
-            }, 200);
+            }, TEARDOWN_MS);
           }, 20),
       },
     ]);
@@ -153,8 +157,9 @@ describe("a group cut short by a worker that reported no span", () => {
     const [span] = pooled.groups ?? [];
     expect(span?.startMs).toBe(0);
     expect(span?.endMs).toBeGreaterThanOrEqual(20);
-    expect(span?.endMs).toBeLessThan(100);
-    expect(pooled.wallMs).toBeLessThan(100);
+    // Well short of the tear-down's end, whatever the machine's timers slip.
+    expect(span?.endMs).toBeLessThan(TEARDOWN_MS / 2);
+    expect(pooled.wallMs).toBeLessThan(TEARDOWN_MS / 2);
   });
 
   it("gives a group whose time had not come by then no span, though the pool ran on past it", async () => {
@@ -172,21 +177,21 @@ describe("a group cut short by a worker that reported no span", () => {
                 series: [],
                 groups: [
                   { name: "now", scenarios: [], startMs: 0, endMs: 20 },
-                  { name: "later", scenarios: [], startMs: 100, endMs: 100 },
+                  { name: "later", scenarios: [], startMs: LATER_MS, endMs: LATER_MS },
                 ],
               },
             });
             setTimeout(() => {
               say(child, { type: "torn-down", failures: [] });
               ends(child, 0);
-            }, 200);
+            }, TEARDOWN_MS);
           }, 20),
       },
     ]);
     const { model: _, ...rest } = poolOf(start);
-    const pooled = await within(BOUND_MS, runPooledLoad({ ...rest, groups: [group("now", 0), group("later", 100)] }));
+    const pooled = await within(BOUND_MS, runPooledLoad({ ...rest, groups: [group("now", 0), group("later", LATER_MS)] }));
     const later = pooled.groups?.find((span) => span.name === "later");
-    expect(later).toMatchObject({ startMs: 100, endMs: 100 });
+    expect(later).toMatchObject({ startMs: LATER_MS, endMs: LATER_MS });
   });
 });
 
