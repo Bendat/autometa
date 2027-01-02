@@ -61,7 +61,9 @@ root.When("I read the menu", async ({ http, ensure }) => {
 `,
 });
 
-describe("Ctrl-C at autometa perf", () => {
+// On Windows a child's kill("SIGINT") ends it at once, with no handler run: Node cannot send a child the console's
+// Ctrl-C, so nothing here could tell the two halves apart.
+describe.skipIf(process.platform === "win32")("Ctrl-C at autometa perf", () => {
   let server: Server;
   let cafe = "";
   let hits = 0;
