@@ -16,12 +16,11 @@ import { hopTarget, redirectCount, textOf, withoutTrailingNewlines, type Redirec
 
 import {
   HTTP_EXCHANGE_MEDIA_TYPE,
-  ASSERTION_MEDIA_TYPE,
 } from "../media-types.js";
 import { isSecret } from "../../model/redact.js";
 import type { Attachment } from "../../model/types.js";
 import { theme } from "../state.js";
-import type { AssertionRow } from "../assertions.js";
+import { assertionOf, type AssertionRow } from "../assertions.js";
 import { AssertionCount, AssertionLine } from "./Assertions.js";
 import { Icon } from "./icons.js";
 import { ExchangeNotes } from "./Panels.js";
@@ -428,17 +427,6 @@ function LogRow({ entries, open }: { entries: readonly Attachment[]; open: boole
     </details>
   );
 }
-
-/** The record of an assertion, when the attachment is one a row can be made of. */
-const assertionOf = (attachment: Attachment | undefined): AssertionRow | undefined => {
-  if (attachment?.mediaType !== ASSERTION_MEDIA_TYPE) {
-    return undefined;
-  }
-  const record = parse(attachment) as Partial<AssertionRow> | undefined;
-  return typeof record?.matcher === "string" && typeof record.passed === "boolean"
-    ? (record as AssertionRow)
-    : undefined;
-};
 
 /**
  * A step's or hook's evidence: a row for each assertion, directly under their count, then one quiet line for each other
