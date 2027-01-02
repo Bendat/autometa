@@ -186,6 +186,25 @@ export function recordFailure(
 const cut = new WeakSet<Error>();
 
 /**
+ * For a failure that arrives after the caller has gone (an asynchronous matcher): the caller's line is read now, while it
+ * is on the stack, and put on the failure when it comes, as a synchronous failure has it.
+ */
+export function cutLater(entry: (...args: never[]) => unknown): (error: unknown) => void {
+  if (process.env["AUTOMETA_STACK"] === "full") {
+    return () => undefined;
+  }
+  const caller: { stack?: string } = {};
+  Error.captureStackTrace(caller, calledThrough ?? entry);
+  return (error) => {
+    if (isAssertionFailure(error) && !cut.has(error)) {
+      cut.add(error);
+      const frames = (caller.stack ?? "").split("\n").filter((line) => /^\s+at /.test(line));
+      error.stack = [`${error.name}: ${error.message}`, ...frames].join("\n");
+    }
+  };
+}
+
+/**
  * `AUTOMETA_STACK=full` is for debugging Autometa itself, so nothing of the matcher is cut. The frames of recording still
  * fill the stack before the caller's line is reached, so they give way to the caller's frames, read from `boundary`.
  */

@@ -1293,3 +1293,62 @@ describe("a matcher's own noun for its subject", () => {
     expect(() => defineMatcher({ subject: " ", check: () => ({ pass: true }) })).toThrow(SuiteTreeError);
   });
 });
+
+describe("an asynchronous matcher of the node, awaited", () => {
+  const ran: string[] = [];
+  const declaration = { assertions: { matchers: { toBeSoon } } };
+  beforeEach(() => {
+    ran.length = 0;
+  });
+
+  it("fails at the await: the next line does not run", async () => {
+    const error = await failure(() =>
+      inStep(async ({ ensure }) => {
+        await ensure(30).toBeSoon();
+        ran.push("next line");
+      }, declaration)
+    );
+    expect(error).toBeInstanceOf(EnsureError);
+    expect(ran).toEqual([]);
+  });
+
+  it("lets the step go on when it passes, with a plain chain to follow", async () => {
+    await inStep(async ({ ensure }) => {
+      (await ensure(3).toBeSoon()).toBe(3);
+      await ensure(30).not.toBeSoon();
+    }, declaration);
+  });
+
+  it("waits for a thenable that is not a Promise", async () => {
+    const toBeLater = defineMatcher({
+      check: (actual: number) => ({
+        then: (done: (verdict: { pass: boolean }) => unknown, failed: (error: unknown) => unknown) =>
+          Promise.resolve({ pass: actual < 10 }).then(done, failed),
+      }) as PromiseLike<{ pass: boolean }>,
+    });
+    await inStep(async ({ ensure }) => void (await ensure(3).toBeLater()), { assertions: { matchers: { toBeLater } } });
+    const error = await failure(() => inStep(({ ensure }) => void ensure(30).toBeLater(), { assertions: { matchers: { toBeLater } } }));
+    expect(error).toBeInstanceOf(EnsureError);
+  });
+
+  it("is listed once in a soft node, and the step goes on", async () => {
+    const error = await failure(() =>
+      inStep(
+        async ({ ensure }) => {
+          await ensure(30).toBeSoon();
+          ran.push("next line");
+          ensure(1).toBe(2);
+        },
+        { ...declaration, assertions: { ...declaration.assertions, mode: "soft" } }
+      )
+    );
+    expect(error).toBeInstanceOf(EnsureAggregateError);
+    expect(error.failures).toHaveLength(2);
+    expect(ran).toEqual(["next line"]);
+  });
+
+  it("exposes `check`, so a matcher can compose another", () => {
+    expect(typeof (toBeEven as unknown as { check: unknown }).check).toBe("function");
+    expect(toBeEven.check(2).pass).toBe(true);
+  });
+});

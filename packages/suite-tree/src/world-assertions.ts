@@ -99,6 +99,9 @@ const absentFrom = (facet: string, builtIn: (typeof FACET_BUILT_INS)[number], sc
   return Object.freeze(Object.defineProperties({}, Object.fromEntries(ABSENT_MEMBERS[builtIn].map((key) => [key, { enumerable: true, ...member }]))));
 };
 
+const isThenable = (value: unknown): value is PromiseLike<unknown> =>
+  (typeof value === "object" || typeof value === "function") && value !== null && typeof (value as { then?: unknown }).then === "function";
+
 const JEST_ASYMMETRIC = Symbol.for("jest.asymmetricMatcher");
 
 /** A matcher's `check` as the verdict it gave. A matcher that returns something else did not pass. */
@@ -171,7 +174,7 @@ export const buildAssertions = (
    * failing by throwing. The package puts it on every chain it makes, so it is hard, soft, collected, negated, awaited and
    * repeated exactly as a built-in one is. An asynchronous check gives the package a promise, and the package waits for it
    * where the chain's failures are collected (an `ensure.all` block, which then returns a promise) or hands it to `track`
-   * (the step waits for it before it ends).
+   * (the step waits for it before it ends). The chain the call returns can be awaited, which waits for the verdict there.
    */
   const adapted: Record<string, CustomMatcher> = {};
   for (const name of names) {
@@ -183,7 +186,8 @@ export const buildAssertions = (
         }
       };
       const outcome = matcher.check(subject, ...args);
-      return outcome instanceof Promise ? outcome.then(judge) : judge(outcome);
+      // Any thenable, as the type says: its verdict is not known yet.
+      return isThenable(outcome) ? Promise.resolve(outcome).then(judge) : judge(outcome);
     };
   }
   const subjects = Object.fromEntries(
@@ -264,9 +268,9 @@ export const buildAssertions = (
         $$typeof: JEST_ASYMMETRIC,
         asymmetricMatch: (actual: unknown): boolean => {
           const outcome = matcher.check(actual, ...args);
-          if (outcome instanceof Promise) {
+          if (isThenable(outcome)) {
             // The matcher started its work already: observe a rejection, so the diagnostic below is the only failure.
-            outcome.catch(() => undefined);
+            Promise.resolve(outcome).catch(() => undefined);
             throw invalid(
               `is.${name}(...) is used inside toEqual, which is synchronous, but the matcher "${name}" is asynchronous. Use ensure(value).${name}(...) instead.`
             );

@@ -10,6 +10,7 @@ import { createTreeEnvironment, getRegistry, readNode, type HookRegistration, ty
 import { runInStepScope } from "@autometa/executor";
 import { describe, expect, it } from "vitest";
 
+import type { Stock } from "./domain-matchers/in-stock";
 import { root } from "./domain-matchers/suite";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -79,5 +80,22 @@ describe("the docs' domain matchers", () => {
       })
     ).rejects.toThrow("expected a failure");
     expect(assertionChecks.toEqual(1, 1).pass).toBe(true);
+  });
+
+  it("await an asynchronous matcher, and one composed from it, at their lines", async () => {
+    const stock: Stock = { countOf: async (drink) => (drink === "Latte" ? 3 : 0) };
+    const ran: string[] = [];
+
+    const error = await failureOf(async (ensure) => {
+      await ensure("Latte").toBeInStock(stock);
+      await ensure({ drink: "Latte" }).toBeMakeable(stock);
+      ran.push("passed");
+      await ensure({ drink: "Mocha" }).toBeMakeable(stock);
+      ran.push("not reached");
+    });
+
+    expect(ran).toEqual(["passed"]);
+    expect(error.matcher).toBe("toBeMakeable");
+    expect(PAGE).toContain(`\`\`\`text\n${error.message}\n\`\`\``);
   });
 });

@@ -1,0 +1,256 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { afterEach, describe, expect, it } from "vitest";
+
+import { runInStepScope } from "../../../executor/src/step-scope";
+import { EnsureAggregateError, EnsureError, extendEnsure, type CustomMatcher } from "../index";
+
+/** An asynchronous matcher's call gives a chain that can be awaited: the await waits for the verdict. */
+
+const later = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const events: string[] = [];
+
+const toBeSoon: CustomMatcher = async (subject: number, { isNot }) => {
+  await later(5);
+  events.push(`judged ${subject}`);
+  if (subject < 10 === isNot) {
+    throw new EnsureError({ matcher: "toBeSoon", message: `${subject} is ${isNot ? "" : "not "}soon`, actual: subject });
+  }
+};
+
+/** Fails before it awaits anything: its promise is already rejected when the call returns. */
+const toFailAtOnce: CustomMatcher = async () => {
+  throw new EnsureError({ matcher: "toFailAtOnce", message: "failed at once" });
+};
+
+const toCrash: CustomMatcher = async () => {
+  await later(1);
+  throw new RangeError("the matcher broke");
+};
+
+const toBeEven: CustomMatcher = (subject: number) => {
+  if (subject % 2 !== 0) {
+    throw new EnsureError({ matcher: "toBeEven", message: `${subject} is not even` });
+  }
+};
+
+/** A host like the suite tree's: it keeps what it is handed and waits for all of it when the step ends. */
+const hosted = () => {
+  const tracked: Promise<unknown>[] = [];
+  const ensure = extendEnsure({ matchers: { toBeSoon, toFailAtOnce, toCrash, toBeEven }, track: (verdict) => tracked.push(verdict) });
+  const step = (body: (ensureAny: any) => unknown) =>
+    runInStepScope(async () => {
+      await body(ensure);
+      const outcomes = await Promise.allSettled(tracked.splice(0));
+      const rejected = outcomes.find((outcome): outcome is PromiseRejectedResult => outcome.status === "rejected");
+      if (rejected) {
+        throw rejected.reason;
+      }
+    });
+  /** What the host was told, once the code has run. */
+  const reported = async () => (await Promise.allSettled(tracked)).filter((outcome) => outcome.status === "rejected");
+  return { ensure: ensure as any, step, reported };
+};
+
+const failureOf = async (run: () => unknown): Promise<any> => {
+  try {
+    await run();
+  } catch (error) {
+    return error;
+  }
+  throw new Error("expected a failure");
+};
+
+const firstLine = (failure: { readonly message: string }) => failure.message.split("\n")[0];
+
+const unhandled: unknown[] = [];
+const onUnhandled = (reason: unknown) => unhandled.push(reason);
+process.on("unhandledRejection", onUnhandled);
+afterEach(async () => {
+  await later(10);
+  expect(unhandled).toEqual([]);
+  unhandled.length = 0;
+  events.length = 0;
+});
+
+describe("awaiting an asynchronous matcher", () => {
+  it("waits for the verdict before the next line runs", async () => {
+    const { step } = hosted();
+    await step(async (ensure) => {
+      await ensure(3).toBeSoon();
+      events.push("next line");
+    });
+    expect(events).toEqual(["judged 3", "next line"]);
+  });
+
+  it("rejects at that line, with the failure, and the next line does not run", async () => {
+    const { step } = hosted();
+    const error = await failureOf(() =>
+      step(async (ensure) => {
+        await ensure(30).toBeSoon();
+        events.push("next line");
+      })
+    );
+    expect(error).toBeInstanceOf(EnsureError);
+    expect(firstLine(error)).toBe("30 is not soon");
+    expect(events).toEqual(["judged 30"]);
+    expect(error.stack).toContain("awaited.test.ts");
+  });
+
+  it("is reported once: the host is not told of a failure the caller took", async () => {
+    for (const call of ["toBeSoon", "toFailAtOnce"]) {
+      const { ensure, step, reported } = hosted();
+      let caught: unknown;
+      await step(async () => {
+        try {
+          await ensure(30)[call]();
+        } catch (error) {
+          caught = error;
+        }
+      });
+      expect(caught).toBeInstanceOf(EnsureError);
+      expect(await reported()).toEqual([]);
+    }
+  });
+
+  it("is reported once when it is awaited later than it was called", async () => {
+    const { step } = hosted();
+    let caught = 0;
+    await step(async (ensure) => {
+      const pending = ensure(30).toFailAtOnce();
+      await later(5);
+      await pending.catch(() => (caught += 1));
+    });
+    expect(caught).toBe(1);
+  });
+
+  it("gives a plain chain, which can be chained on", async () => {
+    const { step } = hosted();
+    await step(async (ensure) => {
+      const chain = await ensure(4).toBeSoon();
+      expect(chain.then).toBeUndefined();
+      expect(chain.value).toBe(4);
+      (await ensure(4).toBeSoon()).toBeEven().toBe(4);
+    });
+    const error = await failureOf(() => step(async (ensure) => (await ensure(3).toBeSoon()).toBeEven()));
+    expect(firstLine(error)).toBe("3 is not even");
+  });
+
+  it("waits for every verdict when one asynchronous matcher is chained on another", async () => {
+    const { step } = hosted();
+    const error = await failureOf(() => step(async (ensure) => await ensure(30).toBeSoon().toBeSoon()));
+    expect(firstLine(error)).toBe("30 is not soon");
+    await step(async (ensure) => await ensure(3).toBeSoon().toBeSoon());
+    expect(events.filter((event) => event === "judged 3")).toHaveLength(2);
+  });
+
+  it("works through `.not`, `Promise.all` and a returned chain", async () => {
+    const { step } = hosted();
+    await step(async (ensure) => {
+      await ensure(30).not.toBeSoon();
+      await Promise.all([ensure(1).toBeSoon(), ensure(2).toBeSoon()]);
+    });
+    const error = await failureOf(() => step((ensure) => ensure(30).toBeSoon()));
+    expect(firstLine(error)).toBe("30 is not soon");
+  });
+
+  it("rejects with what a matcher crashed with, once", async () => {
+    const { step, reported } = hosted();
+    let caught: unknown;
+    await step(async (ensure) => {
+      caught = await failureOf(() => ensure(1).toCrash());
+    });
+    expect(caught).toBeInstanceOf(RangeError);
+    expect(await reported()).toEqual([]);
+  });
+
+  it("leaves a synchronous matcher's chain as it was: not thenable", () => {
+    const { ensure } = hosted();
+    const chain = ensure(4);
+    expect(chain.toBeEven()).toBe(chain);
+    expect(chain.then).toBeUndefined();
+  });
+});
+
+describe("an asynchronous matcher nobody awaits", () => {
+  it("still fails the step when it ends, once", async () => {
+    const { step } = hosted();
+    const error = await failureOf(() =>
+      step((ensure) => {
+        ensure(30).toBeSoon();
+        events.push("next line");
+      })
+    );
+    expect(firstLine(error)).toBe("30 is not soon");
+    expect(events).toEqual(["next line", "judged 30"]);
+  });
+});
+
+describe("awaiting where failures are collected", () => {
+  it("in ensure.all: waits, lets the block go on, and lists the failure once", async () => {
+    const { ensure, reported } = hosted();
+    const error = await failureOf(() =>
+      ensure.all(async () => {
+        await ensure(30).toBeSoon();
+        events.push("next line");
+        await ensure.soft(40).toBeSoon();
+        ensure(3).toBeEven();
+      })
+    );
+    expect(error).toBeInstanceOf(EnsureAggregateError);
+    expect(error.failures.map(firstLine)).toEqual([
+      "30 is not soon",
+      "40 is not soon",
+      "3 is not even",
+    ]);
+    expect(events).toEqual(["judged 30", "next line", "judged 40"]);
+    expect(await reported()).toEqual([]);
+  });
+
+  it("in ensure.all: a hard chain ends at its failed check", async () => {
+    const { ensure } = hosted();
+    const error = await failureOf(() =>
+      ensure.all(async () => {
+        const chain = await ensure(31).toBeSoon();
+        chain.toBeEven();
+        events.push(String(chain.value));
+      })
+    );
+    expect(error.failures).toHaveLength(1);
+    expect(events).toEqual(["judged 31"]);
+  });
+
+  it("a synchronous block that returns the chain is listed once, and is still tracked (AM5001)", async () => {
+    const { ensure } = hosted();
+    const error = await failureOf(() => ensure.all(() => ensure(30).toBeSoon()));
+    expect(error.failures).toHaveLength(1);
+
+    const forgotten = await failureOf(() =>
+      runInStepScope(async () => {
+        void ensure.all(() => ensure(3).toBeSoon());
+      })
+    );
+    expect(forgotten.message).toContain("AM5001");
+  });
+
+  it("with ensure.soft in a step: the awaited failure is collected, not thrown, and listed once", async () => {
+    const { step } = hosted();
+    const error = await failureOf(() =>
+      step(async (ensure) => {
+        const chain = await ensure.soft(30).toBeSoon();
+        chain.toBeEven().toBe(31);
+        events.push("next line");
+      })
+    );
+    expect(error).toBeInstanceOf(EnsureAggregateError);
+    expect(error.failures).toHaveLength(2);
+    expect(events).toEqual(["judged 30", "next line"]);
+  });
+
+  it("with ensure.soft outside a step there is nothing to collect in: the await rejects", async () => {
+    const { ensure, reported } = hosted();
+    const error = await failureOf(async () => await ensure.soft(30).toBeSoon());
+    expect(error).toBeInstanceOf(EnsureError);
+    expect(await reported()).toEqual([]);
+  });
+});

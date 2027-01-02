@@ -1,4 +1,5 @@
 import { EnsureError } from "../assertion-error";
+import { awaitedChain, makeAwaitable } from "../async/awaited";
 import { resolvedChainAtFailure } from "../async/resolves";
 import { trackAsync } from "../async/tracking";
 import { enteredFrom } from "../record/assertion";
@@ -33,7 +34,38 @@ export function collectingChain(hard: object, options: CollectingChainOptions): 
   // What a failed check leaves behind. A hard chain that is collected ends there, and says why when `.value` is read.
   const dead = (failure?: unknown): object => deadChain(options.exposeValue && failure instanceof EnsureError ? failure : undefined);
 
+  // The chain of an asynchronous matcher, awaited: a failure that is already listed does not throw.
+  const awaiting = (result: PromiseLike<unknown>, self: object, collected: boolean): object => {
+    const view = new Proxy(
+      {},
+      { get: (target, property) => Reflect.get(property in target ? target : self, property) }
+    );
+    makeAwaitable(
+      view,
+      () =>
+        Promise.resolve(result).then(
+          () => self,
+          (error: unknown) => {
+            const next = options.exposeValue ? dead(error) : self;
+            if (!collected) {
+              return recordOrThrow(error, options.sink, next);
+            }
+            if (error instanceof EnsureError) {
+              return next;
+            }
+            throw error;
+          }
+        ),
+      { collected: false }
+    );
+    return view;
+  };
+
   const settle = (result: unknown, self: object): unknown => {
+    const pending = awaitedChain(result);
+    if (pending) {
+      return awaiting(result as PromiseLike<unknown>, self, pending.collected);
+    }
     if (result === hard) {
       return self;
     }

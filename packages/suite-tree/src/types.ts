@@ -24,6 +24,7 @@ import type {
   is as baseIs,
 } from '@autometa/assertions';
 import type { DurationString } from '@autometa/scopes';
+import type { MatcherVerdict } from './define';
 
 /**
  * A timeout as text: `'500ms'`, `'30s'`, `'2m'` or `'1h'`. The grammar of config's `test.timeout` and of
@@ -127,14 +128,24 @@ export interface Narrowing { readonly subject: unknown; readonly args: readonly 
 export type Narrow<N extends Narrowing, T, A> = (N & { readonly subject: T; readonly args: A })['to'];
 /**
  * A matcher's definition. `N` is what it proves (see {@link Narrowing}); a definition written with one or two type arguments
- * proves nothing and does not narrow. A list that holds matchers of every kind is `MatcherDef<any, any, any>` ({@link AnyMatcherDef}).
+ * proves nothing and does not narrow. A list that holds matchers of every kind is `MatcherDef<any, any, any, any>`
+ * ({@link AnyMatcherDef}).
+ *
+ * `Async` records whether `check` is asynchronous, as `defineMatcher` infers it: `true` when it returns a promise (the
+ * chain's method then returns a promise of the chain), `false` when it returns the verdict, and `boolean` (the default,
+ * for a written type, and a check that may do either) when the type does not say: the chain's method returns the chain.
  */
-export interface MatcherDef<S = any, A extends readonly unknown[] = readonly any[], N extends Narrowing = never> {
+export interface MatcherDef<S = any, A extends readonly unknown[] = readonly any[], N extends Narrowing = never, Async extends boolean = boolean> {
   readonly kind: 'matcher';
-  readonly '~matcher': { readonly subject: S; readonly args: A; readonly narrows: N };
+  readonly '~matcher': { readonly subject: S; readonly args: A; readonly narrows: N; readonly async: Async };
+  /** The function the matcher was defined with, so another matcher's `check` can call it. */
+  check(actual: S, ...args: A): VerdictOf<Async>;
 }
-/** Any matcher, narrowing or not: what a node's or pack's matcher list holds. */
-export type AnyMatcherDef = MatcherDef<any, any, any>;
+/** What `check` returns, by whether it is asynchronous. */
+export type VerdictOf<Async extends boolean> = boolean extends Async ? MatcherVerdict | PromiseLike<MatcherVerdict>
+  : Async extends true ? PromiseLike<MatcherVerdict> : MatcherVerdict;
+/** Any matcher, narrowing or not, asynchronous or not: what a node's or pack's matcher list holds. */
+export type AnyMatcherDef = MatcherDef<any, any, any, any>;
 export type MatcherDecl = Record<string, AnyMatcherDef>;
 export type AssertionName<Key, Inherited, What extends string> = Key extends keyof Inherited ? `${What} ${Key & string} is inherited: pick another name` : never;
 export type NoDups<P, C, What extends string> = { [K in keyof C]: K extends keyof P ? AssertionName<K, P, What> : C[K] };
@@ -178,8 +189,8 @@ export type FacetMethods<CA, S extends Spec> = {
  * altogether is the need's (`MissingKeys`).
  */
 type MismatchedMatchers<Wanted, Has> = string extends keyof Wanted ? never : string extends keyof Has ? never : {
-  [K in keyof Wanted & keyof Has & string]: Wanted[K] extends MatcherDef<infer Subject, infer Args, infer Narrows>
-    ? Has[K] extends MatcherDef<infer NodeSubject, infer NodeArgs, infer NodeNarrows>
+  [K in keyof Wanted & keyof Has & string]: Wanted[K] extends MatcherDef<infer Subject, infer Args, infer Narrows, any>
+    ? Has[K] extends MatcherDef<infer NodeSubject, infer NodeArgs, infer NodeNarrows, any>
       // Read-only, since a defined matcher's arguments are a read-only tuple and a written type's may not be.
       ? [Subject] extends [NodeSubject] ? [Readonly<Args>] extends [Readonly<NodeArgs>]
         ? ProvesEnough<Narrows, NodeNarrows, Subject, Args> extends true ? never : K : K : K
@@ -644,10 +655,13 @@ export interface StepResultInfo extends StepInfo {
  * The node's matchers as methods of a chain: each takes the matcher's arguments and returns the chain, so a check can be
  * followed by another. A matcher is on the chain only where the whole subject fits (assertions AS2): a union is checked
  * as one, not member by member. A node typed `any` (the constraint of `AnyNode`) has no particular matchers.
+ *
+ * An asynchronous matcher's method returns a promise of the chain: awaiting it waits for the verdict and rejects there
+ * when it fails. It never narrows.
  */
 type NodeMatchers<T, M, Negated extends boolean, Soft extends boolean> = string extends keyof M ? {} : {
-  readonly [K in keyof M as M[K] extends MatcherDef<infer Sub, any, any> ? ([T] extends [Sub] ? K : never) : never]: M[K] extends MatcherDef<any, infer A, infer N>
-    ? ([N] extends [never] ? (...args: A) => Chain<T, M, Negated, Soft>
+  readonly [K in keyof M as M[K] extends MatcherDef<infer Sub, any, any, any> ? ([T] extends [Sub] ? K : never) : never]: M[K] extends MatcherDef<any, infer A, infer N, infer Async>
+    ? ([N] extends [never] ? (...args: A) => [Async] extends [true] ? Promise<Chain<T, M, Negated, Soft>> : Chain<T, M, Negated, Soft>
       : <const A2 extends A>(...args: A2) => Chain<Proved<N, T, A2, Negated, Soft>, M, Negated, Soft>) : never;
 };
 /** What the chain's subject is after a narrowing matcher passed: narrowed on a positive `ensure(...)` chain, also where its failure is collected (a soft node, `ensure.all`): there a failed check ends the chain and `.value` throws the failure. As it was under `.not`, on an `ensure.soft` chain, which runs every check and so proves nothing, and on a facet's chain (`FacetChain`, D-103), which is negated or not by how the facet is read. */
@@ -710,7 +724,7 @@ export type Ensure<M, Fa> = (<T>(subject: T, options?: EnsureOptions) => Chain<T
 } & Fa;
 /** The world's `is`: the matcher values of `@autometa/assertions`, and the node's own, each typed by the subject it accepts. */
 export type Is<M> = typeof baseIs & (string extends keyof M ? {} : {
-  readonly [K in keyof M]: M[K] extends MatcherDef<infer Sub, infer A, any> ? (...args: A) => Matcher<Sub> : never;
+  readonly [K in keyof M]: M[K] extends MatcherDef<infer Sub, infer A, any, any> ? (...args: A) => Matcher<Sub> : never;
 });
 
 /** The state as a step reads and writes it: property syntax (D-24). */

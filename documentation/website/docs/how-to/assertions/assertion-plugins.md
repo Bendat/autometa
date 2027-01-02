@@ -131,7 +131,25 @@ A matcher whose `check` is asynchronous (`toBeSoon` above) is waited for: see [A
 
 ### Asynchronous matchers
 
-A `check` may return a promise. The call returns at once, like any matcher, and the verdict belongs to where the chain's failures go:
+A `check` may return a promise: a database lookup, a call to a service, an AI judge. **Await it.**
+
+```ts
+const toBeStored = defineMatcher({
+  check: async (orderId: string) => ({ pass: (await orders.find(orderId)) !== undefined }),
+});
+
+Then("the order is stored", async ({ state, ensure }) => {
+  await ensure(state.orderId).toBeStored();   // waits here, and fails at this line
+  ensure(state.orderId).toStartWith("o-");    // runs only when the order was found
+});
+```
+
+- The matcher's method returns a promise of the chain, which is how the types know to `await` it. Chain on the awaited value: `(await ensure(id).toBeStored()).toStartWith("o-")`. A synchronous matcher returns the chain, as ever.
+- The types know from `check`'s return type. A `check` typed as `MatcherVerdict | Promise<MatcherVerdict>`, and a definition annotated `MatcherDef<S>`, say neither, so the method is typed as returning the chain. It can still be awaited.
+- Inside `ensure.all`, `ensure.soft(...)` and a soft node, the `await` waits but does not throw: the failure is listed with the others, once. As with a synchronous matcher, a hard chain (`ensure(x)` in a block or a soft node) ends at its failed check.
+- A narrowing matcher cannot be asynchronous.
+
+A call that is not awaited returns at once, and the verdict belongs to where the chain's failures go, so it is not lost:
 
 - **Inside `ensure.all`**, the block waits for it and lists a late failure with the others. A block with an `async` callback does this as it always did. A block with a synchronous callback that started an asynchronous matcher returns a promise, so `await` it (a step that does not fails with [AM5001](../../reference/technical/error-codes.md#am5001)):
 

@@ -67,7 +67,7 @@ import type { DeepPartialExpected, Matcher } from "./is";
 import { collectingChain } from "./soft/collecting-chain";
 import { all, currentAllCollector, HARD_SINK, hardSink, softSink, type Collector, type FailureSink } from "./soft/scope";
 import { isRecording } from "./record/recorder";
-import { callSite, recorded, recordedAsync, recordedEach, recordedGuard, unwatched, type MatcherCall } from "./record/assertion";
+import { callSite, cutLater, recorded, recordedAsync, recordedEach, recordedGuard, unwatched, type MatcherCall } from "./record/assertion";
 import {
   createEventuallyChain,
   type EventuallyHost,
@@ -76,6 +76,7 @@ import {
 import { createResolvesView } from "./async/resolves";
 import { MatcherDefinitionError } from "./matcher-error";
 import { trackAsync } from "./async/tracking";
+import { awaitedChain, makeAwaitable, unlessTaken } from "./async/awaited";
 import { assertToBeFalsy, assertToBeTruthy } from "./matchers/truthiness";
 
 /** Options for `ensure(value, options)` and for the chains `map`, `pluck` and `prop` make. */
@@ -1484,7 +1485,8 @@ function block<R>(callback: () => R | Promise<R>): R | Promise<R> {
   let callbackIsAsync = false;
   const result = all(() => {
     const returned = callback();
-    callbackIsAsync = isThenable(returned);
+    // A chain that can be awaited is what a matcher gave, not the callback's own asynchronous work.
+    callbackIsAsync = isThenable(returned) && awaitedChain(returned) === undefined;
     return returned;
   });
   if (!callbackIsAsync && isThenable(result)) {
@@ -1619,6 +1621,11 @@ export const ensure: Ensure = createEnsure(undefined);
  * `ensure.all` block the chain was made in, which waits for it before it reports (and so returns a promise), or, outside a
  * block, to the host's `track`. Under `resolves` and `eventually` the verdict is awaited like the matcher's own call.
  *
+ * The call of an asynchronous matcher returns a chain that can be awaited. Awaiting it waits for the verdict and gives the
+ * chain back; a failure rejects there, and the promise the host was handed then resolves, so it is reported once. Where
+ * failures are collected (`ensure.all`, `ensure.soft`) the await does not throw: the failure is listed with the others,
+ * and a hard chain ends at it.
+ *
  * Types are not extended: a host that wants typed chains adds the matchers to the chain types itself.
  *
  * @example
@@ -1718,7 +1725,8 @@ class EnsureChainImpl<T, Negated extends boolean>
 
   private runCustom(name: string, matcher: CustomMatcher, args: readonly unknown[]): this {
     const label = this.labelFor(name);
-    const outcome = recorded(this.call(name, args, true), (this as unknown as Record<string, () => unknown>)[name] as () => unknown, () =>
+    const entry = (this as unknown as Record<string, () => unknown>)[name] as () => unknown;
+    const outcome = recorded(this.call(name, args, true), entry, () =>
       matcher(
         this.state.value,
         { isNot: this.state.negated, ...(label !== undefined ? { label } : {}) },
@@ -1728,7 +1736,11 @@ class EnsureChainImpl<T, Negated extends boolean>
     if (!isThenable(outcome)) {
       return this;
     }
-    const verdict = Promise.resolve(outcome);
+    const place = cutLater(entry);
+    const verdict = Promise.resolve(outcome).then(undefined, (error: unknown) => {
+      place(error);
+      throw error;
+    });
     // Observed now, so a failure that nobody has reached yet is not an unhandled rejection; whoever waits still sees it.
     verdict.catch(() => undefined);
     if (this.state.syncOnly !== undefined) {
@@ -1739,19 +1751,48 @@ class EnsureChainImpl<T, Negated extends boolean>
     }
     if (this.state.view?.open) {
       this.state.view.verdicts.push(verdict);
-    } else if (this.state.collector?.isOpen) {
+      return this;
+    }
+    if (this.state.collector?.isOpen) {
       // The block waits for it. The promise it hands back is for a host that cannot wait itself; its crash is the block's.
-      this.state.collector.track(verdict).catch(() => undefined);
-    } else if (this.state.ext?.track) {
+      const recordedIn = this.state.collector.track(verdict);
+      recordedIn.catch(() => undefined);
+      return this.awaitable(recordedIn.then(() => verdict), true);
+    }
+    if (this.state.ext?.track) {
       // A soft chain keeps its sink: the failure is recorded there when it arrives, and the host waits until it has.
-      this.state.ext.track(this.state.sink?.track ? this.state.sink.track(verdict) : verdict);
+      const recordedIn = this.state.sink?.track?.(verdict);
+      let taken = false;
+      this.state.ext.track(unlessTaken(recordedIn ?? verdict, () => taken));
+      return this.awaitable(recordedIn ? recordedIn.then(() => verdict) : verdict, recordedIn !== undefined, () => {
+        taken = true;
+      });
     } else {
       throw new TypeError(
         `The matcher "${name}" is asynchronous, so its verdict arrives after the call. Use it inside ensure.all(async () => ...) ` +
           "(which waits for it), or give extendEnsure a `track` function."
       );
     }
-    return this;
+  }
+
+  /**
+   * This chain again, as one that can be awaited for `outcome`: the await gives the chain without the `then`. A chain
+   * that came from an earlier asynchronous matcher (a check typed as one that may do either) waits for that verdict
+   * first.
+   */
+  private awaitable(outcome: Promise<unknown>, collected: boolean, take: () => void = () => undefined): this {
+    const chain = new EnsureChainImpl<T, Negated>(this.state);
+    outcome.catch(() => undefined);
+    makeAwaitable(
+      chain,
+      () => {
+        take();
+        // In the order of the chain: an earlier matcher's failure is the one reported, as when each is synchronous.
+        return Promise.resolve(this).then((plain) => outcome.then(() => plain));
+      },
+      { collected }
+    );
+    return chain as unknown as this;
   }
 
   /**
