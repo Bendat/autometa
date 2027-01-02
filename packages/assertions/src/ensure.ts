@@ -2240,6 +2240,20 @@ class EnsureChainImpl<T, Negated extends boolean>
     return this.state.negated ? this : this.rewrap(thrown);
   }
 
+  /**
+   * The subject of `resolves` and `rejects`. Verdicts still out are waited for first, so a promise is listened to as soon
+   * as either is reached: a rejection that arrives in the meantime is kept for them, not left unhandled.
+   */
+  private heardSubject(): unknown {
+    const { value, pending } = this.state;
+    if (pending === undefined || !isThenable(value)) {
+      return value;
+    }
+    const heard = Promise.resolve(value);
+    heard.catch(() => undefined);
+    return heard;
+  }
+
   /** `resolves` and `rejects` come after the chain's asynchronous matchers: theirs is checked first. */
   private async beforeAsync(): Promise<void> {
     if (this.state.pending) {
@@ -2253,6 +2267,7 @@ class EnsureChainImpl<T, Negated extends boolean>
   public get rejects(): EnsureRejectsInternal<T, Negated> {
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     const chain = this;
+    const subject = chain.heardSubject();
     return {
       // A named function, so it can say which function the user called, without `this`.
       toThrow: function toThrow(matcher?: ThrowMatcher): Promise<unknown> {
@@ -2263,7 +2278,7 @@ class EnsureChainImpl<T, Negated extends boolean>
           () =>
             recordedAsync(call, source, async () => {
               await chain.beforeAsync();
-              const reason = await assertRejectsToThrow(chain.createContext(), matcher);
+              const reason = await assertRejectsToThrow({ ...chain.createContext(), value: subject as T }, matcher);
               // Not pending any more: the promise gives this chain, and must not wait for, or fail with, its verdicts again.
               const settled = chain.settled();
               return chain.state.negated ? settled : settled.rewrap(reason);
@@ -2276,7 +2291,7 @@ class EnsureChainImpl<T, Negated extends boolean>
 
   public get resolves(): ResolvesOf<T, Negated, false> {
     return createResolvesView({
-      subject: this.state.value,
+      subject: this.heardSubject(),
       negated: this.state.negated,
       chainOf: (value, negated) => this.viewChain(value, negated),
       isMatcher: (name) => isMatcherName(name, this.state.ext),

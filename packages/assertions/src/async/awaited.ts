@@ -3,6 +3,9 @@
  * and telling the host nothing of a failure the caller took by awaiting it.
  */
 
+import { EnsureError } from "../assertion-error";
+import { EnsureAggregateError, pendingFailuresOf } from "../soft/failures";
+
 const pendingChains = new WeakSet<object>();
 
 /** Notes that `chain`, or a collecting view of one, is thenable because of an asynchronous matcher. */
@@ -24,28 +27,54 @@ export interface PendingVerdict {
   take(): void;
 }
 
+/** One verdict that did not pass. */
+interface Failed {
+  readonly error: unknown;
+  readonly recorded: boolean;
+}
+
 /** How the verdicts of a chain ended. */
 export interface Settled {
-  /** The first that failed, in the chain's order. */
-  readonly failure?: { readonly error: unknown; readonly recorded: boolean };
+  /** What awaiting the chain is to be told of. Never `recorded` when it is not an assertion failure. */
+  readonly failure?: Failed;
 }
 
 /**
- * Takes every verdict and waits for all of them, in the order of the chain. A verdict that ended in something that is
- * not an assertion failure, but was to be collected, is rejected with, as its block would.
+ * Takes every verdict and waits for all of them, in the order of the chain. A verdict was taken from the host, so what it
+ * ended in has to come out here: something that is not an assertion failure wins over every assertion failure, and an
+ * assertion failure that is not listed anywhere comes before one that is.
  */
 export async function settle(pending: readonly PendingVerdict[]): Promise<Settled> {
   // Taken before anything is waited for: the host asks about a verdict as soon as the step ends.
   pending.forEach((verdict) => verdict.take());
-  let failure: Settled["failure"];
+  const failed: Failed[] = [];
+  let crash: { readonly error: unknown } | undefined;
   for (const verdict of pending) {
     try {
       await verdict.outcome;
     } catch (error) {
-      failure ??= { error, recorded: verdict.recorded };
+      if (error instanceof EnsureError || error instanceof EnsureAggregateError) {
+        failed.push({ error, recorded: verdict.recorded });
+      } else {
+        crash ??= { error };
+      }
     }
   }
+  const unlisted = failed.filter((failure) => !failure.recorded);
+  if (crash) {
+    return { failure: { error: withUnlisted(crash.error, unlisted), recorded: false } };
+  }
+  const failure = unlisted[0] ?? failed[0];
   return failure ? { failure } : {};
+}
+
+/** What a matcher broke with, listed with the assertion failures nothing else holds, as `ensure.all` lists them. */
+function withUnlisted(crash: unknown, unlisted: readonly Failed[]): unknown {
+  if (unlisted.length === 0) {
+    return crash;
+  }
+  const failures = unlisted.flatMap(({ error }) => pendingFailuresOf(error)).map((failure, index) => ({ ...failure, index }));
+  return new EnsureAggregateError(failures, { cause: crash });
 }
 
 /**

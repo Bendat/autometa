@@ -359,3 +359,132 @@ describe("awaiting where failures are collected", () => {
     expect(await reported()).toEqual([]);
   });
 });
+
+const passesLater: CustomMatcher = () => later(5);
+const failsLater: CustomMatcher = async () => {
+  await later(1);
+  throw new EnsureError({ matcher: "failsLater", message: "failed later" });
+};
+const crashesLater: CustomMatcher = async () => {
+  await later(1);
+  throw new RangeError("the matcher broke");
+};
+
+/** Like `hosted`, with matchers for any subject. */
+const hostedFor = () => {
+  const tracked: Promise<unknown>[] = [];
+  const ensure = extendEnsure({
+    matchers: { passesLater, failsLater, crashesLater },
+    track: (verdict) => tracked.push(verdict),
+  }) as any;
+  const step = (body: () => unknown) =>
+    runInStepScope(async () => {
+      await body();
+      const outcomes = await Promise.allSettled(tracked.splice(0));
+      const rejected = outcomes.find((outcome): outcome is PromiseRejectedResult => outcome.status === "rejected");
+      if (rejected) {
+        throw rejected.reason;
+      }
+    });
+  return { ensure, step };
+};
+
+describe("a promise subject behind an asynchronous matcher", () => {
+  it("is listened to as soon as `rejects` is reached", async () => {
+    const { ensure, step } = hostedFor();
+    await step(async () => {
+      await ensure(Promise.reject(new Error("expected"))).passesLater().rejects.toThrow("expected");
+      await ensure.soft(Promise.reject(new Error("expected"))).passesLater().rejects.toThrow("expected");
+      await ensure(Promise.reject(new Error("expected"))).passesLater().not.rejects.toThrow("another");
+    });
+  });
+
+  it("is listened to as soon as `resolves` is reached", async () => {
+    const { ensure, step } = hostedFor();
+    for (const make of [ensure, ensure.soft]) {
+      const error = await failureOf(() =>
+        step(() => make(Promise.reject(new Error("refused"))).passesLater().resolves.toBe(1))
+      );
+      expect(error.message).toContain("refused");
+    }
+  });
+
+  it("is not left unheard when the matcher before it fails", async () => {
+    const { ensure, step } = hostedFor();
+    for (const view of ["rejects", "resolves"]) {
+      const error = await failureOf(() =>
+        step(() => {
+          const chain = ensure(Promise.reject(new Error("refused"))).failsLater();
+          return view === "rejects" ? chain.rejects.toThrow() : chain.resolves.toBe(1);
+        })
+      );
+      expect(firstLine(error)).toBe("failed later");
+    }
+  });
+});
+
+/** Every message in a failure: its own, those it lists and its cause. */
+const everything = (error: any): string =>
+  [error?.message, ...(error?.failures ?? []).map((failure: any) => failure.message), error?.cause?.message].join("\n");
+
+describe("a matcher that breaks among other verdicts", () => {
+  it("rejects the await of a soft chain that ended, and the collected failure stays", async () => {
+    const { ensure, step } = hostedFor();
+    let caught: unknown;
+    const error = await failureOf(() =>
+      step(async () => {
+        try {
+          await ensure.soft(null).crashesLater().prop("x");
+        } catch (thrown) {
+          caught = thrown;
+          throw thrown;
+        }
+      })
+    );
+    expect(caught).toBeInstanceOf(RangeError);
+    expect(error.cause).toBeInstanceOf(RangeError);
+    // The navigation failure was collected before the await; the step lists what it threw after it.
+    expect(error.failures.map((failure: any) => failure.kind)).toEqual(["assertion", "error"]);
+  });
+
+  it("is not hidden by an assertion failure before it", async () => {
+    for (const soft of [false, true]) {
+      const { ensure, step } = hostedFor();
+      let caught: unknown;
+      await failureOf(() =>
+        step(async () => {
+          try {
+            await (soft ? ensure.soft : ensure)(1).failsLater().crashesLater();
+          } catch (thrown) {
+            caught = thrown;
+            throw thrown;
+          }
+        })
+      );
+      expect(everything(caught)).toContain("the matcher broke");
+      if (!soft) {
+        // Nothing else holds the hard chain's assertion failure, so it is listed with the crash.
+        expect(everything(caught)).toContain("failed later");
+      }
+    }
+  });
+
+  it("rejects `rejects` and `resolves` too", async () => {
+    for (const view of ["rejects", "resolves"]) {
+      const { ensure, step } = hostedFor();
+      let caught: unknown;
+      await failureOf(() =>
+        step(async () => {
+          const chain = ensure.soft(Promise.resolve(1)).crashesLater();
+          try {
+            await (view === "rejects" ? chain.rejects.toThrow() : chain.resolves.toBe(1));
+          } catch (thrown) {
+            caught = thrown;
+          }
+          ensure.soft(1).toBe(2);
+        })
+      );
+      expect(caught).toBeInstanceOf(RangeError);
+    }
+  });
+});
