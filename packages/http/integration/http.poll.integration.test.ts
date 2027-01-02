@@ -414,11 +414,18 @@ describe("HTTP.poll: composing with retry and per-request timeouts", () => {
 
   it("bounds a hung request with .timeout(ms) so retry can re-send it and polling continues", async () => {
     const api = await startScriptedJob("/exports/exp-1", [job("running"), hang, job("completed")]);
+    // Each send is stamped on the client, before it leaves, so the count and the gaps do not depend on
+    // when the server's event loop reads the request. The timeout is long enough that a loaded runner does
+    // not abort the retry before the server has it: this test needs the retry to be answered.
+    const sent: number[] = [];
 
     const done = await HTTP.create()
       .url(api.url)
       .route("exports", "exp-1")
-      .timeout(150)
+      .onSend("stamp each send", () => {
+        sent.push(performance.now());
+      })
+      .timeout(1000)
       .retry({ attempts: 1, delay: 0 })
       .returns<ExportJob>().poll({
         until: (response) => response.data.status === "completed",
@@ -427,23 +434,28 @@ describe("HTTP.poll: composing with retry and per-request timeouts", () => {
       });
 
     expect(done.data.status).toBe("completed");
-    expect(api.requests).toHaveLength(3);
+    expect(sent).toHaveLength(3);
     // The retry was sent only after the hung request timed out: the gap from
-    // the first request covers the poll interval plus the 150ms timeout.
-    const [first, , retried] = api.requestsTo("/exports/exp-1").map((r) => r.at) as [
-      number,
-      number,
-      number,
-    ];
-    expect(retried - first).toBeGreaterThanOrEqual(20 + 150 - EARLY);
+    // the hung send to its retry covers the 1000ms timeout.
+    const [, hung, retried] = sent as [number, number, number];
+    expect(retried - hung).toBeGreaterThanOrEqual(1000 - EARLY);
   });
 
   it("propagates a request error that outlives the retry policy", async () => {
     const api = await startScriptedJob("/exports/exp-1", [job("running"), hang]);
+    // The client settles each call once, with how many requests that call sent and its error. The server
+    // may not see the retry before its 100ms timeout fires on a busy runner, so the count is taken here.
+    const settled: Array<{ attempts: number; failed: boolean }> = [];
 
     const error = await HTTP.create()
       .url(api.url)
       .route("exports", "exp-1")
+      .plugin({
+        name: "record settled calls",
+        onSettled: ({ exchange, error: failure }) => {
+          settled.push({ attempts: exchange.attempt, failed: failure !== undefined });
+        },
+      })
       .timeout(100)
       .retry({ attempts: 1, delay: 0 })
       .returns<ExportJob>().poll({
@@ -455,7 +467,10 @@ describe("HTTP.poll: composing with retry and per-request timeouts", () => {
 
     // Not a poll timeout: the request itself failed and that error surfaces.
     expect(error).toBeInstanceOf(HTTPTransportError);
-    expect(api.requests).toHaveLength(3);
+    // The failing call sent exactly two requests: the hung poll and its one retry, then the policy was spent.
+    expect(settled.at(-1)).toEqual({ attempts: 2, failed: true });
+    // Only the answered first poll is sure to reach the server: a busy runner can time out the hung one first.
+    expect(api.requests.length).toBeGreaterThanOrEqual(1);
   });
 });
 
