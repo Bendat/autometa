@@ -913,7 +913,8 @@ describe("a built-in check after an asynchronous matcher", () => {
       const { rows, error } = await step(async () => {
         const ensureAny = checked();
         const chain = (soft ? ensureAny.soft : ensureAny)(1).passesLater().toBe(1);
-        expect(chain.value).toBe(1);
+        // A soft chain hides its value.
+        expect(chain.value).toBe(soft ? undefined : 1);
         chain.toBe(1).not.toBe(2);
         await chain;
       });
