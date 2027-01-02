@@ -4,13 +4,14 @@
  * and what either throws says which parameter type it was.
  */
 import { isScenarioPendingError } from "@autometa/executor";
+import { StepDataCancelledError } from "@autometa/gherkin";
 
 import type { ParameterType } from "./types";
 
 /** What was thrown, with the parameter type's name in front of its message. An `Error` stays the same object. */
 const named = (name: string, error: unknown): unknown => {
-  // A conversion that skips the scenario has not failed.
-  if (isScenarioPendingError(error)) {
+  // A conversion that skips the scenario, or that was stopped because its step ended, has not failed.
+  if (isScenarioPendingError(error) || error instanceof StepDataCancelledError) {
     return error;
   }
   const prefix = `parameter type {${name}}: `;
@@ -53,11 +54,21 @@ const attempt = (name: string, convert: () => unknown): unknown => {
 export const transformParameter = (type: ParameterType, groups: readonly unknown[]): unknown =>
   attempt(type.name, () => type.transformer(...(groups as string[])));
 
-/** What `resolve` makes of the transformer's value, which it waits for first. A type without `resolve` keeps the value. */
-export const resolveParameter = (type: ParameterType, value: unknown, world: unknown): unknown =>
+/**
+ * What `resolve` makes of the transformer's value, which it waits for first. A type without `resolve` keeps the value.
+ * `ended` is read right before `resolve` would be called, so a step that ended while it waited calls none: a late call
+ * would run during the teardown, or the next attempt.
+ */
+export const resolveParameter = (type: ParameterType, value: unknown, world: unknown, ended: () => boolean): unknown =>
   attempt(type.name, () => {
     if (type.resolve === undefined) {
       return value;
     }
-    return isThenable(value) ? Promise.resolve(value).then((settled) => type.resolve?.(settled, world)) : type.resolve(value, world);
+    const resolve = (settled: unknown): unknown => {
+      if (ended()) {
+        throw new StepDataCancelledError();
+      }
+      return type.resolve?.(settled, world);
+    };
+    return isThenable(value) ? Promise.resolve(value).then(resolve) : resolve(value);
   });

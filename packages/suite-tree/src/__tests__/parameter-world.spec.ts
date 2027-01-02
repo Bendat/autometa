@@ -236,3 +236,110 @@ describe("a parameter type without resolve", () => {
     expect(seen).toBe(2);
   });
 });
+
+const later = (milliseconds: number) => new Promise<void>((done) => setTimeout(done, milliseconds));
+
+describe("a conversion that settles after its step ended", () => {
+  /** A type whose resolve must not be called: it records each call. */
+  const spy = (calls: string[]) =>
+    defineParameterType({
+      name: "late",
+      regexp: /late/,
+      transformer: (text) => text,
+      resolve: (text) => {
+        calls.push(text);
+        return text;
+      },
+    });
+
+  it("calls no later resolve when a transformer settles after the step timeout", async () => {
+    const calls: string[] = [];
+    const slow = defineParameterType({ name: "slow", regexp: /slow/, transformer: async (text) => (await later(60), text) });
+    const root = defineSuite({ parameterTypes: [slow, spy(calls)] });
+    let ran = false;
+    root.Given("{slow} then {late}", { timeout: 20 }, () => {
+      ran = true;
+    });
+
+    const failures = await runFeature(root, feature("Given slow then late"));
+    await later(100);
+
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toMatch(/timed out/iu);
+    expect(calls).toEqual([]);
+    expect(ran).toBe(false);
+  });
+
+  it("calls no resolve for the transformer's own type when it settles after the step timeout", async () => {
+    const calls: string[] = [];
+    const slow = defineParameterType({
+      name: "slow",
+      regexp: /slow/,
+      transformer: async (text) => (await later(60), text),
+      resolve: (text) => {
+        calls.push(text);
+        return text;
+      },
+    });
+    const root = defineSuite({ parameterTypes: [slow] });
+    root.Given("{slow}", { timeout: 20 }, () => undefined);
+
+    const failures = await runFeature(root, feature("Given slow"));
+    await later(100);
+
+    expect(failures[0]).toMatch(/timed out/iu);
+    expect(calls).toEqual([]);
+  });
+
+  it("calls no later resolve when an earlier resolve settles after the step timeout, also while the next scenario runs", async () => {
+    const calls: string[] = [];
+    let first = true;
+    const slow = defineParameterType({
+      name: "slow",
+      regexp: /slow/,
+      transformer: (text) => text,
+      resolve: async (text) => {
+        if (first) {
+          first = false;
+          await later(60);
+        }
+        return text;
+      },
+    });
+    const root = defineSuite({ parameterTypes: [slow, spy(calls)] });
+    root.Given("{slow} then {late}", { timeout: 20 }, () => undefined);
+    root.Then("a while passes", async () => {
+      await later(100);
+    });
+
+    const failures = await runFeature(
+      root,
+      "Feature: F\n  Scenario: First\n    Given slow then late\n  Scenario: Second\n    Then a while passes\n"
+    );
+
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toMatch(/First: .*timed out/isu);
+    expect(calls).toEqual([]);
+  });
+
+  it("calls no resolve for a table cell whose transformer settles after the step timeout", async () => {
+    const calls: string[] = [];
+    const slow = defineParameterType({
+      name: "slow",
+      regexp: /\w+/,
+      transformer: async (text) => (await later(60), text),
+      resolve: (text) => {
+        calls.push(text);
+        return text;
+      },
+    });
+    const root = defineSuite({ parameterTypes: [slow] });
+    root.Given("these orders", { timeout: 20, table: root.tableOf({ name: "slow" }) }, () => undefined);
+
+    const failures = await runFeature(root, `${feature("Given these orders")}      | name  |\n      | latte |\n`);
+    await later(100);
+
+    expect(failures[0]).toMatch(/timed out/iu);
+    expect(calls).toEqual([]);
+  });
+});

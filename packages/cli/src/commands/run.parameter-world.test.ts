@@ -101,3 +101,86 @@ describe("a parameter type's resolve on a standalone run", () => {
     ]);
   }, 60_000);
 });
+
+const RETRIED: Record<string, string> = {
+  "autometa.config.ts": `import { defineConfig } from "@autometa/config";
+
+export default defineConfig({
+  default: { runner: "vitest", roots: { features: ["src/features"], steps: ["src/suite.ts"] }, test: { retries: 1, timeout: 10_000 } },
+});
+`,
+  "src/suite.ts": `import { appendFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { defineParameterType, defineSuite } from "@autometa/autometa";
+
+const note = (text: string) => appendFileSync(join(process.cwd(), "calls.log"), text + "\\n");
+const later = (milliseconds: number) => new Promise<void>((done) => setTimeout(done, milliseconds));
+let attempts = 0;
+
+const slow = defineParameterType({
+  name: "slow",
+  regexp: /slow/,
+  transformer: async (text) => {
+    const attempt = ++attempts;
+    // The first attempt's conversion outlasts its step, and settles while the second attempt runs.
+    await later(attempt === 1 ? 150 : 1);
+    return attempt;
+  },
+});
+const late = defineParameterType({
+  name: "late",
+  regexp: /late/,
+  transformer: (text) => text,
+  resolve: (text) => {
+    note("resolve during attempt " + attempts);
+    return text;
+  },
+});
+
+export const root = defineSuite({ parameterTypes: [slow, late] });
+root.Given("{slow} then {late}", { timeout: 100 }, (attempt) => {
+  note("handled attempt " + attempt);
+});
+root.Then("a while passes", async () => {
+  await later(200);
+});
+`,
+  "src/features/late.feature": `Feature: Late
+  Scenario: Retried
+    Given slow then late
+    Then a while passes
+`,
+};
+
+describe("a conversion that outlasts its step, on a retried scenario", () => {
+  const retryRoot = join(packageDir, ".conformance", "run-parameter-world-retry");
+  const savedCache = process.env["AUTOMETA_CACHE_DIR"];
+
+  beforeAll(() => {
+    rmSync(retryRoot, { recursive: true, force: true });
+    for (const [rel, content] of Object.entries(RETRIED)) {
+      const target = join(retryRoot, ...rel.split("/"));
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, content, "utf8");
+    }
+    process.env["AUTOMETA_CACHE_DIR"] = join(retryRoot, ".cache");
+    vi.spyOn(process, "cwd").mockReturnValue(retryRoot);
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+  });
+  afterAll(() => {
+    vi.restoreAllMocks();
+    rmSync(retryRoot, { recursive: true, force: true });
+    if (savedCache === undefined) {
+      delete process.env["AUTOMETA_CACHE_DIR"];
+    } else {
+      process.env["AUTOMETA_CACHE_DIR"] = savedCache;
+    }
+  });
+
+  it("calls no resolve for the first attempt while the second runs", async () => {
+    const summary = await runFeatures({ cwd: retryRoot, mode: "standalone" });
+    expect([summary.passed, summary.failed]).toEqual([1, 0]);
+    expect(readFileSync(join(retryRoot, "calls.log"), "utf8").trim().split("\n")).toEqual(["resolve during attempt 2", "handled attempt 2"]);
+  }, 60_000);
+});

@@ -40,7 +40,7 @@ export interface ParseTableContext {
   readonly fields?: Readonly<Record<string, string>>;
   readonly config?: TableConfig;
   readonly parameterTypes?: readonly NodeParameterTypeLike[];
-  /** The step's world, for a parameter type's `resolve`. */
+  /** The step's world, for a parameter type's `resolve`. Its `signal` says whether the step ended. */
   readonly world?: unknown;
 }
 
@@ -250,7 +250,7 @@ function convertCell(
         try {
           const groups = match.slice(1);
           const transformed = param.transformer(...(groups.length > 0 ? groups : [cell]));
-          const resolved = resolveCell(param, transformed, ctx.world);
+          const resolved = resolveCell(param, transformed, ctx);
           if (!isThenable(resolved)) {
             return resolved;
           }
@@ -283,12 +283,22 @@ function convertCell(
 const isThenable = (value: unknown): value is PromiseLike<unknown> =>
   (typeof value === "object" || typeof value === "function") && value !== null && typeof (value as { then?: unknown }).then === "function";
 
-/** A column type's `resolve`, given what its transformer returned (once it has) and the step's world. */
-function resolveCell(param: NodeParameterTypeLike, value: unknown, world: unknown): unknown {
+/**
+ * A column type's `resolve`, given what its transformer returned (once it has) and the step's world. A step that has ended
+ * by then calls none.
+ */
+function resolveCell(param: NodeParameterTypeLike, value: unknown, ctx: ParseTableContext): unknown {
   if (param.resolve === undefined) {
     return value;
   }
-  return isThenable(value) ? Promise.resolve(value).then((settled) => param.resolve?.(settled, world)) : param.resolve(value, world);
+  const signal = (ctx.world as { readonly signal?: { readonly aborted?: boolean } } | undefined)?.signal;
+  const call = (settled: unknown): unknown => {
+    if (signal?.aborted === true) {
+      throw new Error("the step ended before this cell was resolved");
+    }
+    return param.resolve?.(settled, ctx.world);
+  };
+  return isThenable(value) ? Promise.resolve(value).then(call) : call(value);
 }
 
 /** Builds a value from its cells at once, or once every asynchronous cell has settled. */
