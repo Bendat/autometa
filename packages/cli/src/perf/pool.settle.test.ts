@@ -297,3 +297,33 @@ describe("what the pool's callers throw", () => {
     expect(unhandled).not.toHaveBeenCalled();
   });
 });
+
+describe("the figures so far, once every worker's figures are in", () => {
+  it("stop growing: a check during a long tear-down reads the measured rate, not one the tear-down dilutes", async () => {
+    const checks: { iterations: number; wallMs: number }[] = [];
+    const figuresAt = (child: StandIn, iterations: number): void =>
+      say(child, {
+        type: "done",
+        done: { figures: nothing, iterations, series: [], groups: [{ name: "default", scenarios: [], startMs: 0, endMs: 500 }] },
+      });
+    // 100 iterations each in the first half second, said in a window, then 1.5 s of tear-down.
+    const tearsDownSlowly = (child: StandIn): void => {
+      setTimeout(() => say(child, { type: "window", figures: nothing, iterations: 100, series: [], inFlight: 0 }), 200);
+      setTimeout(() => {
+        figuresAt(child, 0);
+        setTimeout(() => {
+          say(child, { type: "torn-down", failures: [] });
+          ends(child, 0);
+        }, 1500);
+      }, 500);
+    };
+    const { start } = standIns([{ onStart: tearsDownSlowly }, { onStart: tearsDownSlowly }]);
+    const watch = { everyMs: 50, check: (soFar: { iterations: number; wallMs: number }) => void checks.push({ ...soFar }) };
+    await within(BOUND_MS + 2000, runPooledLoad(poolOf(start, { watch })));
+    const last = checks.at(-1);
+    expect(last?.iterations).toBe(200);
+    // About half a second measured: not the two seconds the pool ran for.
+    expect(last?.wallMs).toBeLessThan(1000);
+    expect((last?.iterations ?? 0) / ((last?.wallMs ?? Infinity) / 1000)).toBeGreaterThan(200);
+  });
+});
