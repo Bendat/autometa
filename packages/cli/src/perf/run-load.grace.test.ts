@@ -1,6 +1,7 @@
 // A load that is stopped, or whose iteration fails, waits for those running at most the grace (design performance-mode
 // PF11, D-228): one that never ends is abandoned, and counted. On a fake clock; the load runtime only says what ran.
 import { EventDispatcher } from "@autometa/events";
+import { inTeardownOf } from "@autometa/suite-tree/internal";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { GeneratorHealth } from "./generator-health";
@@ -150,6 +151,114 @@ describe("a load that is stopped", () => {
     expect(value).toMatchObject({ kind: "ran", stopped: true });
     expect(value.abandoned).toBeUndefined();
     expect(result.at).toBeLessThan(400);
+  });
+});
+
+describe("a load whose schedule ends", () => {
+  it("waits for those running at most the grace from its planned end, and counts one that never ends abandoned", async () => {
+    // One user for half a second: an iteration of 100 ms, then one that never ends.
+    const { load } = fakeLoad([100, "hang"]);
+    const result = await settled({ load, model: { kind: "closed", vus: 1, durationMs: 500 } });
+    expect("value" in result && result.value).toMatchObject({ kind: "ran", stopped: false, abandoned: 1 });
+    // The schedule was over at 500 ms; the grace of 1 s is from then.
+    expect(result.at).toBeGreaterThanOrEqual(1500);
+    expect(result.at).toBeLessThan(1600);
+  });
+
+  it("does the same on an open model, from the end of its last stage", async () => {
+    const { load } = fakeLoad(["hang"]);
+    const result = await settled({ load, model: { kind: "open", stages: [{ durationMs: 1000, from: 1, to: 1 }], maxVus: 2 } });
+    expect("value" in result && result.value).toMatchObject({ kind: "ran", stopped: false, abandoned: 1 });
+    expect(result.at).toBeGreaterThanOrEqual(2000);
+    expect(result.at).toBeLessThan(2100);
+  });
+
+  it("takes a model of a count's end from the ceiling on its length", async () => {
+    const { load } = fakeLoad(["hang"]);
+    const result = await settled({ load, model: { kind: "closed", vus: 1, iterations: 5 }, limitMs: 500 });
+    expect("value" in result && result.value).toMatchObject({ kind: "ran", abandoned: 1 });
+    expect(result.at).toBeGreaterThanOrEqual(1500);
+    expect(result.at).toBeLessThan(1600);
+  });
+
+  it("abandons nothing, and waits no grace, when every iteration ends with the schedule", async () => {
+    const { load } = fakeLoad([100, 100, 100, 100, 100]);
+    const result = await settled({ load, model: { kind: "closed", vus: 1, durationMs: 500 } });
+    const value = (result as { value: { abandoned?: number } }).value;
+    expect(value.abandoned).toBeUndefined();
+    expect(result.at).toBeLessThan(700);
+  });
+});
+
+describe("a load whose grace ran out", () => {
+  /** A load whose iterations take 100 ms, and when each started, from the load's start. */
+  const slowLoad = (): { load: LoadRuntime; startedAt: number[] } => {
+    const startedAt: number[] = [];
+    const began = Date.now();
+    const { load } = fakeLoad(Array.from({ length: 50 }, () => 100));
+    const iterate = load.iterate.bind(load);
+    return {
+      load: { ...load, iterate: (...args: Parameters<LoadRuntime["iterate"]>) => (startedAt.push(Date.now() - began), iterate(...args)) } as LoadRuntime,
+      startedAt,
+    };
+  };
+
+  it.each([
+    ["closed", { kind: "closed", vus: 1, durationMs: 10 }],
+    ["open", { kind: "open", stages: [{ durationMs: 10, from: 100, to: 100 }], maxVus: 2 }],
+  ] as const)("starts nothing once it has returned, though a warm-up iteration outlived the grace: %s", async (_kind, model) => {
+    // The warm-up's iteration takes 100 ms; the schedule ends at 20 ms and its grace of 10 ms at 30.
+    const { load, startedAt } = slowLoad();
+    const result = await settled({ load, model, warmUpMs: 10, graceMs: 10 });
+    expect("value" in result && result.value).toMatchObject({ kind: "ran", abandoned: 1 });
+    expect(result.at).toBeLessThan(100);
+    expect(startedAt.length).toBeGreaterThan(0);
+    expect(startedAt.filter((at) => at > result.at)).toEqual([]);
+  });
+});
+
+describe("a load whose tear-down never ends", () => {
+  const hung = (tearDown: () => Promise<never>): LoadRuntime => ({ ...fakeLoad([]).load, tearDown }) as unknown as LoadRuntime;
+  const never = (): Promise<never> => new Promise<never>(() => undefined);
+
+  it("goes on once the grace is over, with a timeout that names the fixture it was still running", async () => {
+    const load = hung(() => inTeardownOf({ kind: "fixture", name: "db" }, never));
+    const result = await settled({ load, model: { kind: "closed", vus: 1, durationMs: 500 } });
+    const value = (result as { value: RanLoad }).value;
+    expect(value.teardownFailures).toEqual([
+      {
+        kind: "timeout",
+        graceMs: 1000,
+        during: { kind: "fixture", name: "db" },
+        error: 'the tear-down was still running fixture "db" when the 1 s grace ran out',
+        count: 1,
+      },
+    ]);
+    // The schedule ended at 500 ms, with nothing running; the tear-down had the grace of 1 s from then.
+    expect(result.at).toBeGreaterThanOrEqual(1500);
+    expect(result.at).toBeLessThan(1600);
+  });
+
+  it("says no fixture or hook when the tear-down was inside neither", async () => {
+    const result = await settled({ load: hung(never), model: { kind: "closed", vus: 1, durationMs: 500 } });
+    expect((result as { value: RanLoad }).value.teardownFailures).toEqual([
+      { kind: "timeout", graceMs: 1000, error: "the tear-down was still running when the 1 s grace ran out", count: 1 },
+    ]);
+  });
+
+  it("still rejects with the load's failure when its tear-down then never ends", async () => {
+    const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
+    try {
+      const load = { ...fakeLoad(["fail"]).load, tearDown: never } as unknown as LoadRuntime;
+      const result = await settled({ load, model: { kind: "closed", vus: 1, iterations: 1 } });
+      expect((result as { error: unknown }).error).toBeInstanceOf(LoadFailure);
+      // Failed at 50 ms, nothing left running: the tear-down's grace is from then.
+      expect(result.at).toBeGreaterThanOrEqual(1050);
+      expect(result.at).toBeLessThan(1150);
+      expect(String(warn.mock.calls[0]?.[0])).toContain("Teardown timed out after the 1 s grace");
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 

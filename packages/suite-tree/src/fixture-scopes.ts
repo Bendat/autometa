@@ -25,6 +25,7 @@ import {
 import { wideEnough } from "./fixtures";
 import { firstNonData, freezeData } from "./run-data";
 import { originsOn, withTeardownOrigins, type TeardownOrigin } from "./teardown-failure";
+import { inTeardownOf } from "./teardown-progress";
 import { wordsIn } from "./words";
 import type { FixtureRecord, FixtureView, LaterFixture } from "./registry";
 import type { RuntimeScope } from "./types";
@@ -286,7 +287,9 @@ async function unwindAll(teardowns: Teardown[], originOf?: OriginOf, drained?: (
   const errors: Error[] = [];
   for (let entry = teardowns.pop(); entry; entry = teardowns.pop()) {
     try {
-      await entry.fn();
+      // A fixture's cleanups are its own: a watched tear-down says which fixture it is in (D-228).
+      const { fn, fixture } = entry;
+      await (fixture !== undefined ? inTeardownOf({ kind: "fixture", name: fixture }, fn) : fn());
     } catch (error) {
       const thrown = error instanceof Error ? error.message : String(error);
       const failure = new Error(`cleanup "${entry.label}" failed: ${thrown}`);
