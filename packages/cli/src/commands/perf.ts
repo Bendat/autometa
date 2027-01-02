@@ -138,25 +138,45 @@ const noScenario = (): DiagnosticError =>
     { exitCode: 2 }
   );
 
-/** The process's Ctrl-C as a signal, for as long as the load runs. */
-const sigint = (): { signal: AbortSignal; dispose: () => void } => {
+/** What interrupts the command: a signal, heard once `listen` is called, until `dispose`. */
+interface Interrupt {
+  readonly signal: AbortSignal;
+  readonly listen: () => void;
+  readonly dispose: () => void;
+}
+
+/**
+ * The process's Ctrl-C as a signal, heard from `listen`: once the features are registered. Until then Node's own
+ * SIGINT ends the process, out of a synchronous loop in a config or step file too, and nothing has been sent.
+ */
+const sigint = (): Interrupt => {
   const controller = new AbortController();
   const onSignal = () => controller.abort();
-  process.once("SIGINT", onSignal);
-  return { signal: controller.signal, dispose: () => process.off("SIGINT", onSignal) };
+  let listening = false;
+  return {
+    signal: controller.signal,
+    listen: () => {
+      if (listening) return;
+      listening = true;
+      process.once("SIGINT", onSignal);
+    },
+    dispose: () => process.off("SIGINT", onSignal),
+  };
 };
 
 export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCommandResult> {
-  // Heard from the very start, before the config loads: an interrupt that came already, or that comes while the config
-  // or the features load, stops the command before any load starts. An abort is an event, not replayed to a listener
-  // added after it, so one already made is read as it is.
-  const interrupt = options.interrupt === undefined ? sigint() : { signal: options.interrupt, dispose: () => undefined };
+  // Two halves. `options.interrupt` is heard from the very start, before the config loads: one that came already, or
+  // that comes while the config or the features load, stops the command before any load starts. An abort is an event,
+  // not replayed to a listener added after it, so one already made is read as it is. Ctrl-C is heard only once the
+  // features are registered: before that Node's own SIGINT ends the process, as nothing has been sent.
+  const interrupt: Interrupt =
+    options.interrupt === undefined ? sigint() : { signal: options.interrupt, listen: () => undefined, dispose: () => undefined };
   const stop = new AbortController();
   const onInterrupt = (): void => stop.abort();
   if (interrupt.signal.aborted) onInterrupt();
   else interrupt.signal.addEventListener("abort", onInterrupt, { once: true });
   try {
-    return await runPerfWithin(options, interrupt.signal, stop);
+    return await runPerfWithin(options, interrupt, stop);
   } finally {
     interrupt.signal.removeEventListener("abort", onInterrupt);
     interrupt.dispose();
@@ -179,7 +199,8 @@ const interruptedBeforeTheLoad = (write: (line: string) => void): PerfCommandRes
 };
 
 /** The command, with `stop` aborted by the interrupt as soon as it comes. */
-async function runPerfWithin(options: PerfCommandOptions, interrupt: AbortSignal, stop: AbortController): Promise<PerfCommandResult> {
+async function runPerfWithin(options: PerfCommandOptions, heard: Interrupt, stop: AbortController): Promise<PerfCommandResult> {
+  const interrupt = heard.signal;
   registerEnvironmentSecrets();
   // eslint-disable-next-line no-console -- the command's output
   const out = options.write ?? ((line: string) => console.log(line));
@@ -284,6 +305,8 @@ async function runPerfWithin(options: PerfCommandOptions, interrupt: AbortSignal
         ignoreQuarantine: true,
     }
   );
+  // Registered: from here Ctrl-C stops the load through its grace, rather than ending the process.
+  heard.listen();
   try {
     // A request a support or step file sent as it loaded: refused before it was sent, and the command with it.
     const refusedAsLoaded = refusalSoFar();
