@@ -45,6 +45,22 @@ export function loadSummaryOf(run: Run): LoadSummaryRecord | undefined {
   return read.get(run);
 }
 
+/** The grace a load waited before the record kept it: the command's default then, as now (D-228). */
+const GRACE_BEFORE_IT_WAS_KEPT_MS = 30_000;
+
+/**
+ * A version-1 record written before it kept `graceMs` and `endedWorkers`, as the fields would have said: the 30 s grace,
+ * and no worker ended after it. One that has them is as it was written.
+ */
+function withKeptGrace(record: LoadSummaryRecord): LoadSummaryRecord {
+  const older = record as Omit<LoadSummaryRecord, "graceMs" | "endedWorkers"> & Partial<Pick<LoadSummaryRecord, "graceMs" | "endedWorkers">>;
+  return {
+    ...older,
+    graceMs: older.graceMs ?? GRACE_BEFORE_IT_WAS_KEPT_MS,
+    endedWorkers: older.endedWorkers ?? [],
+  };
+}
+
 function readSummary(run: Run): LoadSummaryRecord | undefined {
   for (const id of run.runAttachments) {
     const attachment = run.attachments[id];
@@ -54,7 +70,7 @@ function readSummary(run: Run): LoadSummaryRecord | undefined {
     try {
       const record = JSON.parse(textOf(attachment)) as LoadSummaryRecord;
       if (record && record.version === 1 && Array.isArray(record.scenarios)) {
-        return record;
+        return withKeptGrace(record);
       }
     } catch {
       // A summary that does not parse is not shown: the run's attachments still list it.
