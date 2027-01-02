@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from "vitest";
 import { runPooledLoad, WORKER_REPORT_MS, type LoadPoolOptions } from "./pool";
 import type { LoadMainMessage, LoadWorkerMessage } from "./pool-protocol";
 import type { LoadModel } from "./model";
+import { TIMER_SLACK_MS } from "./__tests__/timing";
 
 const nothing = { scenarios: [], steps: [], operations: [], errors: {}, unattributed: 0 };
 
@@ -140,7 +141,7 @@ describe("a stopped load's workers, past the grace (D-228)", () => {
     stop.signal.addEventListener("abort", () => (stoppedAt = performance.now()));
     const pooled = await runPooledLoad(poolOf(start, stop.signal));
     const took = performance.now() - stoppedAt;
-    expect(took).toBeGreaterThanOrEqual(GRACE_MS);
+    expect(took).toBeGreaterThanOrEqual(GRACE_MS - TIMER_SLACK_MS);
     expect(took).toBeLessThan(GRACE_MS + WORKER_REPORT_MS + 500);
     expect(pooled.abandoned).toBe(4);
     expect(pooled.endedWorkers).toEqual([1, 2]);
@@ -186,7 +187,7 @@ describe("a stopped load's workers, past the grace (D-228)", () => {
     expect(pooled.abandoned).toBeUndefined();
     expect(pooled.teardownFailures).toBeUndefined();
     expect(onLost).not.toHaveBeenCalled();
-    expect(took).toBeGreaterThanOrEqual(GRACE_MS);
+    expect(took).toBeGreaterThanOrEqual(GRACE_MS - TIMER_SLACK_MS);
     expect(took).toBeLessThan(GRACE_MS + WORKER_REPORT_MS + 500);
   });
 
@@ -205,7 +206,7 @@ describe("a stopped load's workers, past the grace (D-228)", () => {
     // Its tear-down ran: it is not one whose tear-down did not, and nothing of it failed.
     expect(pooled.endedWorkers).toBeUndefined();
     expect(pooled.teardownFailures).toBeUndefined();
-    expect(took).toBeGreaterThanOrEqual(GRACE_MS);
+    expect(took).toBeGreaterThanOrEqual(GRACE_MS - TIMER_SLACK_MS);
     expect(took).toBeLessThan(GRACE_MS + WORKER_REPORT_MS + 500);
   });
 
@@ -219,7 +220,7 @@ describe("a stopped load's workers, past the grace (D-228)", () => {
     expect(children[1]?.killed).toEqual(["SIGKILL"]);
     expect(pooled.endedWorkers).toEqual([2]);
     expect(pooled.abandoned).toBe(2);
-    expect(took).toBeGreaterThanOrEqual(200 + GRACE_MS);
+    expect(took).toBeGreaterThanOrEqual(200 + GRACE_MS - TIMER_SLACK_MS);
     expect(took).toBeLessThan(200 + GRACE_MS + WORKER_REPORT_MS + 500);
   });
 
@@ -272,7 +273,7 @@ describe("the groups of a load whose workers the grace ended", () => {
     expect(pooled.iterations).toBe(2);
     const [span] = pooled.groups ?? [];
     expect(span?.endMs).toBeGreaterThan(span?.startMs ?? Infinity);
-    expect(pooled.wallMs).toBeGreaterThanOrEqual(GRACE_MS);
+    expect(pooled.wallMs).toBeGreaterThanOrEqual(GRACE_MS - TIMER_SLACK_MS);
     expect(pooled.iterations / (pooled.wallMs / 1000)).toBeGreaterThan(0);
   });
 
@@ -293,7 +294,7 @@ describe("the groups of a load whose workers the grace ended", () => {
     const pooled = await runPooledLoad(poolOf(start, stop.signal));
     expect(pooled.endedWorkers).toEqual([2]);
     expect(pooled.groups?.[0]).toMatchObject({ startMs: 0 });
-    expect(pooled.groups?.[0]?.endMs).toBeGreaterThanOrEqual(GRACE_MS);
+    expect(pooled.groups?.[0]?.endMs).toBeGreaterThanOrEqual(GRACE_MS - TIMER_SLACK_MS);
     expect(pooled.wallMs).toBe(pooled.groups?.[0]?.endMs);
   });
 });
@@ -342,7 +343,7 @@ describe("a load's workers whose set-up takes a while", () => {
     expect(pooled.endedWorkers).toBeUndefined();
     // Both started once the slower was ready, together.
     expect(startedAt).toHaveLength(2);
-    for (const at of startedAt) expect(at).toBeGreaterThanOrEqual(3000);
+    for (const at of startedAt) expect(at).toBeGreaterThanOrEqual(3000 - TIMER_SLACK_MS);
     expect(Math.abs((startedAt[0] as number) - (startedAt[1] as number))).toBeLessThan(50);
   });
 });

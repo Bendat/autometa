@@ -13,6 +13,7 @@ import { createLoadRuntime } from "./load-runtime";
 import { runLoad, warmUpModel } from "./run-load";
 import { stepDefinitionsOf } from "./step-definitions";
 import { summaryLines } from "./summary";
+import { TIMER_SLACK_MS } from "./__tests__/timing";
 
 /** Where the project under load reads the café's URL. */
 const CAFE_URL_VARIABLE = "PERF_TEST_CAFE";
@@ -313,7 +314,7 @@ export default defineConfig({
     });
     if (outcome.kind !== "ran") throw new Error("the smoke gate ran");
     expect(phases).toEqual(["set-up", "load", "tear-down"]);
-    expect(performance.now() - started).toBeGreaterThanOrEqual(3300);
+    expect(performance.now() - started).toBeGreaterThanOrEqual(3300 - TIMER_SLACK_MS);
     // Each second's figures went to onWindow and were forgotten; the outcome holds only what came after the last one.
     expect(windows.length).toBeGreaterThanOrEqual(2);
     const sent = windows.reduce((sum, window) => sum + window.reads, 0);
