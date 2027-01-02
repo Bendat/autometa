@@ -240,6 +240,8 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
   // The load is measured from the first group's measured schedule, as in one process.
   const measuredFrom = groups.length > 0 ? Math.min(...groups.map(dueFrom)) : 0;
   const elapsed = () => (began === 0 ? 0 : now() - began);
+  // The figures so far are of the measured load: once every worker's are in, its time stops, as its counts have.
+  const measuredSoFar = () => measuredEndAt ?? elapsed();
   const arrivalsSoFar = (): { arrivals?: OpenModelSummary } => {
     const sum = [...liveArrivals.values()].reduce<OpenModelSummary | undefined>(addArrivals, undefined);
     return sum ? { arrivals: sum } : {};
@@ -247,17 +249,17 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
   const soFar = (): RanLoad => ({
     kind: "ran",
     figures: totals.figures(),
-    wallMs: Math.max(0, elapsed() - measuredFrom),
+    wallMs: Math.max(0, measuredSoFar() - measuredFrom),
     iterations,
     seed: options.seed,
     stopped: false,
-    clockMs: elapsed(),
+    clockMs: measuredSoFar(),
     groups: groups.map((group) => ({
       name: group.name,
       scenarios: group.mix.map(({ scenario }) => scenario),
       startMs: dueFrom(group),
       // Until its schedule is over: a finished group's rate is not of the time the others go on for.
-      endMs: Math.min(Math.max(dueFrom(group), elapsed()), dueFrom(group) + (lengthOf(group.model) ?? Infinity)),
+      endMs: Math.min(Math.max(dueFrom(group), measuredSoFar()), dueFrom(group) + (lengthOf(group.model) ?? Infinity)),
     })),
     ...arrivalsSoFar(),
   });
@@ -315,6 +317,9 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
     figuresIn.add(number);
     if (figuresIn.size === workers && measuredEndAt === undefined) {
       measuredEndAt = elapsed();
+      // Nothing more is measured: the live line, the checks and this process's own health stop here, not after the
+      // tear-downs.
+      for (const timer of timers) clearInterval(timer);
       stopMeasuringSelf();
     }
   };
