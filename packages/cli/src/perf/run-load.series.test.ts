@@ -79,6 +79,24 @@ describe("a load's series, as it is counted (PF57)", () => {
     expect((points[1]?.p95["scenario:feed"] as number) / 40).toBeCloseTo(1, 1);
   });
 
+  it("tells onWindow how many iterations are in flight at its end, for a worker the grace ends (D-228)", async () => {
+    // Two users whose iterations each take 1.5 s: both are in flight at the first window's end.
+    const slow = {
+      ...load,
+      iterate: async (run: LoadScenario, start: { vu: number; timed: boolean }) => {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        return { iteration: { ...start, scenario: run.fullName }, outcome: "passed" };
+      },
+    } as unknown as LoadRuntime;
+    const inFlight: number[] = [];
+    await run({
+      load: slow,
+      groups: [{ ...steady, model: { kind: "closed", vus: 2, durationMs: 3000 } }],
+      onWindow: (window) => void inFlight.push(window.inFlight),
+    });
+    expect(inFlight[0]).toBe(2);
+  });
+
   it("hands a worker's seconds to onWindow, each once, and leaves the rest in the outcome", async () => {
     const sent: SeriesSecond[] = [];
     const outcome = await run({ series: { plan }, onWindow: (window) => sent.push(...window.series) });

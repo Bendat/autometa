@@ -400,6 +400,15 @@ export type LoadTeardownFailure = (
     })
   /** A worker process that ended, or failed, while it tore down: its figures are counted, and the others carried on. */
   | { readonly kind: "worker"; readonly worker: number }
+  /**
+   * A tear-down still running when the load's grace ran out (D-228), in how many processes: `during`, the fixture or
+   * hook it was inside then, when that is known. The load went on to write its summary.
+   */
+  | {
+      readonly kind: "timeout";
+      readonly graceMs: number;
+      readonly during?: { readonly kind: "fixture" | "hook"; readonly name: string };
+    }
 ) & { readonly error: string; readonly count: number };
 
 /**

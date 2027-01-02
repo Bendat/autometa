@@ -20,6 +20,7 @@ import {
   scenarioIdOf,
   serviceTimeText,
   teardownText,
+  teardownTimeoutError,
   type PeriodFigures,
 } from "../index.js";
 
@@ -443,6 +444,23 @@ describe("a teardown that failed", () => {
     expect(teardownText({ ...till, count: 1 })).toContain("(worker) · 1 worker ·");
     expect(teardownText({ ...till, scope: "feature", count: 1 })).toContain("(feature) · 1 worker ·");
     expect(teardownText({ ...session, count: 1200 })).toContain("1,200 users");
+  });
+
+  it("says a tear-down timed out after the grace, and what it was still running when that is known (D-228)", () => {
+    const db = { kind: "fixture", name: "db" } as const;
+    expect(teardownTimeoutError(30_000, db)).toBe('the tear-down was still running fixture "db" when the 30 s grace ran out');
+    expect(teardownTimeoutError(5000, { kind: "hook", name: "close the till" })).toBe(
+      'the tear-down was still running hook "close the till" when the 5 s grace ran out'
+    );
+    expect(teardownTimeoutError(90_000)).toBe("the tear-down was still running when the 1m 30s grace ran out");
+    const timedOut = { kind: "timeout", graceMs: 30_000, during: db, error: teardownTimeoutError(30_000, db) } as const;
+    expect(teardownText({ ...timedOut, count: 2 })).toBe(
+      'Teardown timed out after the 30 s grace · fixture "db" · 2 workers · the figures are complete'
+    );
+    const { during: _, ...unknown } = timedOut;
+    expect(teardownText({ ...unknown, graceMs: 5000, count: 1 }, { figuresComplete: false })).toBe(
+      "Teardown timed out after the 5 s grace · 1 worker"
+    );
   });
 
   it("names no workers or users for what the whole run does once", () => {

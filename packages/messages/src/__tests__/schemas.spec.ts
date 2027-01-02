@@ -192,6 +192,8 @@ describe("record schemas", () => {
           { kind: "fixture", name: "oven", scope: "run", error: "too hot", count: 2, smokePass: true },
           { kind: "fixture", name: "board", scope: "feature", error: "wet paint", count: 0, smokePass: true },
           { kind: "worker", worker: 2, error: "ended while it tore down", count: 1 },
+          { kind: "timeout", graceMs: 30_000, during: { kind: "fixture", name: "db" }, error: "still running", count: 2 },
+          { kind: "timeout", graceMs: 5000, error: "still running", count: 1 },
         ],
       },
       loadSummaryAttachment({ ...LOAD_SUMMARY, teardownFailures: [{ kind: "hook", name: "AfterAll", hook: "afterAll", error: "gone", count: 1 }] }),
@@ -356,6 +358,10 @@ describe("record schemas", () => {
       { kind: "hook", name: "AfterAll", error: "gone", count: 1, smokePass: false },
       { kind: "worker", error: "gone", count: 1 },
       { kind: "worker", worker: 2, error: "gone", count: 0 },
+      { kind: "timeout", error: "still running", count: 1 },
+      { kind: "timeout", graceMs: 30_000, error: "still running", count: 0 },
+      { kind: "timeout", graceMs: 30_000, during: { kind: "step", name: "db" }, error: "still running", count: 1 },
+      { kind: "timeout", graceMs: 30_000, during: { kind: "fixture" }, error: "still running", count: 1 },
     ];
     for (const failure of failures) {
       expect(validateRecord(schema, { ...LOAD_SUMMARY, teardownFailures: [failure] }), JSON.stringify(failure)).not.toEqual([]);

@@ -22,7 +22,7 @@ import {
   stepDefs,
   showFilteredTree,
 } from "../state.js";
-import { hookKeywordOf } from "../../model/hooks.js";
+import { keywordOf } from "../../model/hooks.js";
 import { summarizeNode } from "../../model/summary.js";
 import { stepMessage } from "../failure-text.js";
 import { Attachments, assertionRows } from "./Attachments.js";
@@ -43,6 +43,8 @@ import {
   scenarioContext,
   Tabbed,
 } from "./Panels.js";
+import { timelineOf } from "../timeline.js";
+import { Timeline } from "./Timeline.js";
 
 const copyText = (text: string): void =>
   void navigator.clipboard?.writeText(text);
@@ -233,13 +235,6 @@ function StepRow({
     />
   );
 }
-
-/** A hook's keyword: its kind's when the run recorded it, else `Before` or `After`, else none (its name is its label). */
-const keywordOf = (hook: HookRes): string | undefined => {
-  if (hook.hook !== undefined) return hookKeywordOf(hook.hook);
-  if (hook.type === undefined) return undefined;
-  return hook.type === "before" ? "Before" : "After";
-};
 
 function HookRow({ hook, attachments }: { hook: HookRes; attachments: Record<string, Attachment> }) {
   const wrong = hook.status !== "passed";
@@ -647,6 +642,7 @@ export function ScenarioView({ keyId }: { keyId: string }) {
   const template = (kind: string): string | undefined =>
     kind === "issue" ? config.value.issueUrl : config.value.tmsUrl;
   const status = scenario.done ? scenario.status : "unknown";
+  const timeline = timelineOf(scenario, current.attachments);
   return (
     <article aria-labelledby="sc-title" class="scn">
       <p class="crumbs">
@@ -732,6 +728,9 @@ export function ScenarioView({ keyId }: { keyId: string }) {
               </>
             ),
           },
+          ...(timeline
+            ? [{ id: "timeline", title: "Timeline", body: () => <Timeline key={scenario.key} view={timeline} /> }]
+            : []),
           {
             id: "details",
             title: "Details",
