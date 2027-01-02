@@ -64,6 +64,8 @@ export function collectingChain(hard: object, options: CollectingChainOptions): 
         },
       }
     );
+    // Registered like every thenable chain: `ensure.all` tells it from a callback's own promise by this.
+    markPending(view);
     return view;
   };
 

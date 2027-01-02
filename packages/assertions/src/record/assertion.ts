@@ -252,7 +252,8 @@ export function unwatched<R>(entry: (...args: never[]) => unknown, matcher: () =
 
 /**
  * Runs a matcher and records how it ended. The assertions it makes itself are its own business and are not recorded.
- * `run` may return a promise (an asynchronous matcher of the project's): the record is written when that settles.
+ * A matcher of the project's may return a promise (it is asynchronous): the record is written when that settles. A
+ * built-in one gives a chain, and its verdict is already known, even when that chain can be awaited.
  */
 export function recorded<R>(call: MatcherCall, entry: (...args: never[]) => unknown, matcher: () => R): R {
   const boundary = calledThrough ?? entry;
@@ -268,7 +269,7 @@ export function recorded<R>(call: MatcherCall, entry: (...args: never[]) => unkn
     throw error;
   }
   // The call site is read only for a row that will be written, while the caller is still on the stack.
-  if (typeof (result as { then?: unknown } | null | undefined)?.then !== "function") {
+  if (!call.custom || typeof (result as { then?: unknown } | null | undefined)?.then !== "function") {
     if (wantsPass()) {
       writePass(call, callSite(entry));
     }

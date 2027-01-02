@@ -488,3 +488,30 @@ describe("a matcher that breaks among other verdicts", () => {
     }
   });
 });
+
+describe("an ensure.all block that returns a chain still waiting", () => {
+  const ways: [string, (ensure: any) => unknown][] = [
+    ["a failed check", (ensure) => ensure(1).passesLater().toBe(2)],
+    ["a failed navigation", (ensure) => ensure(1).passesLater().prop("x")],
+    ["a failed check of a soft chain", (ensure) => ensure.soft(1).passesLater().toBe(2)],
+    ["a failed navigation of a soft chain", (ensure) => ensure.soft(1).passesLater().prop("x")],
+    ["a failed navigation, negated after", (ensure) => ensure(1).passesLater().prop("x").not],
+  ];
+
+  it.each(ways)("and was not awaited fails the step with AM5001: %s", async (_, chain) => {
+    const { ensure, step } = hostedFor();
+    const error = await failureOf(() =>
+      step(() => {
+        void ensure.all(() => chain(ensure));
+      })
+    );
+    expect(error.message).toContain("AM5001");
+  });
+
+  it.each(ways)("rejects the await of an async callback that returns it: %s", async (_, chain) => {
+    const { ensure, step } = hostedFor();
+    const error = await failureOf(() => step(() => ensure.all(async () => chain(ensure))));
+    expect(error).toBeInstanceOf(EnsureAggregateError);
+    expect(error.failures).toHaveLength(1);
+  });
+});
