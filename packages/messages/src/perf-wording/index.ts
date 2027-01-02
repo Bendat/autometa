@@ -431,6 +431,9 @@ const teardownParts = (failure: LoadTeardownFailure): string[] => {
   if (failure.kind === "worker") {
     return [`worker ${failure.worker}`];
   }
+  if (failure.kind === "timeout") {
+    return [...(failure.during ? [placeText(failure.during)] : []), plural(failure.count, "worker")];
+  }
   const what = failure.kind === "fixture" ? `fixture "${failure.name}" (${failure.scope})` : `hook "${failure.name}"`;
   if (failure.count === 0) {
     return [what, "the smoke pass only"];
@@ -443,13 +446,24 @@ const teardownParts = (failure: LoadTeardownFailure): string[] => {
   return [what, plural(failure.count, unit), ...(failure.smokePass ? ["and the smoke pass"] : [])];
 };
 
+type TeardownPlace = NonNullable<Extract<LoadTeardownFailure, { kind: "timeout" }>["during"]>;
+
+const placeText = ({ kind, name }: TeardownPlace): string => `${kind} "${name}"`;
+
+/**
+ * What a tear-down still running when the grace ran out says (D-228): `the tear-down was still running fixture "db"
+ * when the 30 s grace ran out`, the fixture or hook left out when it is not known.
+ */
+export const teardownTimeoutError = (graceMs: number, during?: TeardownPlace): string =>
+  `the tear-down was still running ${during ? `${placeText(during)} ` : ""}when the ${duration(graceMs)} grace ran out`;
+
 /**
  * A failed tear-down in one line: `Teardown failed · fixture "session" (vu) · 200 users · the figures are complete`.
  * `figuresComplete: false` where they are not: the load did not start, or a worker was lost with its share.
  */
 export function teardownText(failure: LoadTeardownFailure, options: { readonly figuresComplete?: boolean } = {}): string {
   return [
-    "Teardown failed",
+    failure.kind === "timeout" ? `Teardown timed out after the ${duration(failure.graceMs)} grace` : "Teardown failed",
     ...teardownParts(failure),
     ...(options.figuresComplete === false ? [] : ["the figures are complete"]),
   ].join(" · ");
