@@ -8,8 +8,8 @@ import {
   is as baseIs,
 } from "@autometa/assertions";
 
+import { MATCHER_RUN, type ContextMatcherContext, type FacetRuntime } from "./define";
 import { facetMemberAbsent, invalid } from "./errors";
-import type { FacetRuntime } from "./define";
 
 /**
  * The world's `ensure` and `is`. There is one assertion engine, `@autometa/assertions`: what is built here is that
@@ -50,6 +50,10 @@ export interface AssertionsHost {
    * by `fn` takes its sink from; outside a soft invocation it runs `fn` as it is.
    */
   collect<R>(fn: () => R): R;
+  /** The signal of the step or hook that is running, which aborts when it ends; none outside one. */
+  signal(): AbortSignal | undefined;
+  /** When that step's or hook's timeout ends it, on `performance.now()`'s clock; none where it has no timeout. */
+  deadline(): number | undefined;
   /** The world this `ensure` belongs to: what a facet's `world` is. Read when a facet is built, never before the world is. */
   world(): object;
   /** The scope of that world (`scenario`, `feature`, `worker` or `run`), which a facet's error names. */
@@ -179,6 +183,12 @@ export const buildAssertions = (
   const adapted: Record<string, CustomMatcher> = {};
   for (const name of names) {
     const matcher = matchers[name] as MatcherImpl;
+    const own = (matcher as { readonly [MATCHER_RUN]?: CustomMatcher })[MATCHER_RUN];
+    if (own) {
+      // Read when the matcher is called, which is inside the step that made the call.
+      adapted[name] = (subject, context, ...args) => own(subject, { ...context, signal: host.signal(), deadline: host.deadline() } as ContextMatcherContext, ...args);
+      continue;
+    }
     adapted[name] = (subject, context, ...args) => {
       const judge = (outcome: unknown): void => {
         if (verdictOf(outcome) === context.isNot) {

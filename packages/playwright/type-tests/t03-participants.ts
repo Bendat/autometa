@@ -112,3 +112,11 @@ const roleType = defineParameterType({
   },
 });
 claim<Equal<typeof roleType, Roles<CafeRole>["role"]>>();
+
+// The fixture brings the locator matchers to `ensure`, with nothing declared in `assertions`.
+When("t03 {participant} sees the basket", (me, { ensure }) => {
+  claim<Equal<ReturnType<ReturnType<typeof ensure<typeof me.page>>["toHaveTitle"]> extends PromiseLike<unknown> ? true : false, true>>();
+  void ensure(me.on(MenuPage).basket.count).toBeVisible();
+  // @ts-expect-error: a text is not something to look at
+  void ensure("Latte").toBeVisible();
+});

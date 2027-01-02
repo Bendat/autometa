@@ -1,7 +1,7 @@
 ---
 title: "Playwright UI: locators, components and pages"
 sidebar_label: "Playwright UI"
-description: "Every function and type of @autometa/playwright/ui: locators, elements, components, pages, lists, on, state, roles and participants."
+description: "Every function and type of @autometa/playwright/ui: locators, elements, components, pages, lists, on, state, the locator matchers, roles and participants."
 slug: /reference/api/playwright-ui
 ---
 
@@ -12,11 +12,11 @@ slug: /reference/api/playwright-ui
 ## Import
 
 ```ts
-import { button, by, checkbox, component, element, input, link, list, on, page, select, state, text } from "@autometa/playwright/ui";
+import { button, by, checkbox, component, element, input, link, list, locatorMatchers, on, page, select, state, text } from "@autometa/playwright/ui";
 import { act, defineRoles, participants } from "@autometa/playwright/ui";
 ```
 
-The package takes `@playwright/test` (`^1.51.0`) and `@autometa/suite-tree` (`^1.1.0`, which `@autometa/autometa` brings) as peer dependencies. The root `@autometa/playwright` exports nothing.
+The package takes `@playwright/test` (`^1.51.0`) and `@autometa/suite-tree` (the version released with it, which `@autometa/autometa` brings) as peer dependencies, and depends on `@autometa/assertions`. The root `@autometa/playwright` exports nothing.
 
 ## Locators
 
@@ -124,6 +124,36 @@ A declaration can be bound inside a frame: `on(page.frameLocator("iframe").locat
 | `BoundList` | visible, hidden, empty, count |
 | anything else | visible, hidden |
 
+## Matchers
+
+`locatorMatchers` is a record of suite-tree matchers that hand their check to Playwright's `expect`. A node that declares the [`participants`](#participants) fixture has them; one without declares them with `assertions: { matchers: { ...locatorMatchers } }`. Either way they are on that node's `ensure`, and on every node below.
+
+| Matcher | Subject | Arguments |
+| --- | --- | --- |
+| `toBeVisible`, `toBeHidden`, `toBeEnabled`, `toBeDisabled`, `toBeChecked` | `Locatable` | `options?` |
+| `toHaveText` | `Locatable` | `expected: string \| RegExp \| Matcher<string>`, `options?` |
+| `toContainText` | `Locatable` | `expected: string \| RegExp`, `options?` |
+| `toHaveValue` | `Locatable` | `expected: string \| RegExp`, `options?` |
+| `toHaveCount` | `Locatable` | `expected: number`, `options?` |
+| `toHaveAttribute` | `Locatable` | `name: string`, `value?: string \| RegExp`, `options?` |
+| `toHaveURL`, `toHaveTitle` | a `Page` or a bound page | `expected: string \| RegExp`, `options?` |
+
+Each is Playwright's matcher of the same name. `Locatable` is a Playwright `Locator`, or anything `on` bound: an element, a component, a page (its own element) or a list (all its items). `ensure` offers a matcher only where the subject fits, so `ensure("Latte").toBeVisible()` does not compile.
+
+| `SeeOptions` | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `within` | [`Duration`](./assertions.md) | the participant's `patience`, else Playwright's `expect.timeout` | How long to wait: `500`, `"500ms"`, `"5s"`, `{ duration: 5, unit: "s" }`. `0` looks once |
+| `label` | `string` | the declaration's path | What the failure and the report call the subject |
+
+A raw `Locator` with no label is called as Playwright writes it, and a raw `Page` is called `page`.
+
+- **Awaiting.** Every matcher is asynchronous: `await` it, and it fails at that line. `.not` is Playwright's `.not`. The step's own timeout applies over `within`: no check is given longer than the step has left. A scenario's timeout does not shorten it, and with no `within` and no patience inside a Playwright test Playwright keeps its `expect.timeout`.
+- **Patience.** An element or page in a participant's browser is waited for as long as their role's `patience`, else the fixture's. The default participant's is Playwright's own page, so it has theirs once a step has used `participants.default`.
+- **Matcher values.** `is.stringContaining(x)` on `toHaveText` is `toContainText(x)`, and `is.stringMatching(x)` is `toHaveText` with the pattern. Any other `Matcher<string>` is polled with `expect.poll` on the element's text, with spaces collapsed as `toHaveText` does. One element has to match, negated or not.
+- **Failures** are `EnsureError`s: the declaration's path, then Playwright's message and call log.
+- **Report records.** Each check is one [assertion record](../technical/messages.md): `label` is the path, `delegate` is `"playwright"`. A polled check has `mode: "polled"` and `attempts` instead of `delegate`.
+- **Playwright's report** shows one `expect` step for each check. A polled one holds its attempts inside it.
+
 ## Roles and participants
 
 ### defineRoles
@@ -161,14 +191,14 @@ A package fixture, one per scenario, at the top of the world. Declare it under t
 | `roles` | `{ [role]: RoleOptions }` | required | Every role, and only those: a role left out is a type error |
 | `personas` | `{ [name]: role }` | none | Names known without a binding step |
 | `default` | `{ name, role }` | `{ name: "default" }`, the first role | Who `participants.default` is: Playwright's own page and context |
-| `patience` | `Duration` | none | How long participants wait when neither the expectation nor the role says. Kept for the locator matchers |
+| `patience` | `Duration` | none | How long the [matchers](#matchers) wait for a participant when neither `within` nor the role says |
 
 | `RoleOptions` | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `signIn` | `Action \| string` | signed out | An action run once per worker for the role, whose context's state every participant of the role then starts with; or the path of a `storageState` file |
 | `baseURL` | `string` | the project's | What page paths resolve against |
 | `device` | `DeviceName` | none | One of Playwright's `devices`, by name |
-| `patience` | `Duration` | the fixture's | How long this role's users wait |
+| `patience` | `Duration` | the fixture's | How long the [matchers](#matchers) wait for this role's users when there is no `within` |
 | `context` | `BrowserContextOptions` without `baseURL` and `storageState` | none | Any other option of `browser.newContext`, applied after the device |
 
 `DeviceName` is the names of Playwright's `devices`, typed from its literal keys: `devices` has an index signature, so a custom device goes in `context`.
@@ -240,7 +270,9 @@ export async function order(browser: Page, drink: string): Promise<string> {
 
 ## Limits
 
-- There are no behaviours besides `act` with a name and a function, no `will` chain and no memory, and no matchers of its own: assert on `.locator` with Playwright's `expect`.
+- There are no behaviours besides `act` with a name and a function, no `will` chain and no memory.
+- The matchers are for suite-tree nodes. Elsewhere, assert on `.locator` with Playwright's `expect`.
+- `toHaveText` and `toContainText` take one string or pattern, not Playwright's arrays or its other options (`ignoreCase`, `useInnerText`).
 - Participants run on Playwright only: their contexts are made from the browser of Playwright's `context`.
 - A participant's API calls (Playwright's `request` as a transport) are not there yet; use `participant.context.request`.
 - The participants' own traces are Playwright's: every context is in the test's one trace, which is not masked.

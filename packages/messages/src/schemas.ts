@@ -68,6 +68,7 @@ export const ASSERTION_SCHEMA: RecordSchema = {
     expected: { type: "string" },
     activityId: { type: "string" },
     attempts: { type: "integer" },
+    delegate: { enum: ["playwright"] },
     compared: {
       type: "object",
       properties: {

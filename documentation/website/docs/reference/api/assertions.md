@@ -58,6 +58,8 @@ await (ensure(Promise.resolve(3)).resolves as any).not.toBeEven();
 await (ensure.eventually(() => next(), { attempts: 5 }) as any).toBeEven();
 ```
 
+The context also has `annotate(notes)`, for a package whose matcher hands its check to another library: it sets what the call's assertion record says (`name`, `label`, `args`, `mode: "polled"`, `attempts`, `delegate: "playwright"`), at once or before the verdict is in.
+
 The chain types are not extended: a host that wants typed matchers adds them to the chain types itself, as the suite tree does for a node.
 
 **Names.** A matcher cannot be named like a member the engine uses itself: `not`, `value`, `tap`, `map`, `each`, `pluck`, `prop`, `rejects`, `resolves`, `then` (which would make a chain a promise), and the chain's internals (`fail`, `state`, ...). `extendEnsure` throws a `MatcherDefinitionError` ([AM5002](../technical/error-codes.md#am5002)) when it is called, rather than let a matcher called `fail` quietly replace how a failure is raised. The list is read from the chain, so it cannot drift: `reservedMatcherNames()` returns it and `isReservedMatcherName(name)` asks. The built-in matchers (`toBe`, `toEqual`, ...) are not reserved, so a host may replace one.

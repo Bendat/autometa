@@ -55,6 +55,7 @@ const VERBS: Record<string, string> = {
   toMatch: "matches",
   toMatchObject: "matches",
   toContain: "contains",
+  toContainText: "contains text",
   toContainEqual: "contains",
   toContainExactly: "contains exactly",
   toContainInOrder: "contains in order",

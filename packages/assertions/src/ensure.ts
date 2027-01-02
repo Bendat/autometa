@@ -111,6 +111,28 @@ export interface CustomMatcherContext {
   readonly isNot: boolean;
   /** The chain's label. Absent when it has none. */
   readonly label?: string;
+  /**
+   * Says more about the call for its assertion record, at once or while the verdict is still to come. For a package
+   * whose matcher knows better than the call itself what its subject is called, or that hands the check to another
+   * library.
+   */
+  readonly annotate?: (notes: AssertionNotes) => void;
+}
+
+/** What a custom matcher can say about its call for the assertion record. What is left out stays as the call had it. */
+export interface AssertionNotes {
+  /** The matcher's name, where the check made is another's (`toContainText` for a contains check). */
+  readonly name?: string;
+  /** What the subject is called. */
+  readonly label?: string;
+  /** What the record says was expected is written from these instead of the call's arguments. */
+  readonly args?: readonly unknown[];
+  /** `polled`: the check was retried here, not in the library it is usually handed to. */
+  readonly mode?: "polled";
+  /** How many tries a polled check took. */
+  readonly attempts?: number;
+  /** The library that made the check. */
+  readonly delegate?: "playwright";
 }
 
 /**
@@ -1784,10 +1806,13 @@ class EnsureChainImpl<T, Negated extends boolean>
   private runCustom(name: string, matcher: CustomMatcher, args: readonly unknown[]): this {
     const label = this.labelFor(name);
     const entry = (this as unknown as Record<string, () => unknown>)[name] as () => unknown;
-    const outcome = recorded(this.call(name, args, true), entry, () =>
+    const call = this.call(name, args, true);
+    // The record is written from `call` once the verdict is in, so what the matcher says of itself until then is in it.
+    const annotate = (notes: AssertionNotes): void => void Object.assign(call, notes);
+    const outcome = recorded(call, entry, () =>
       matcher(
         this.state.value,
-        { isNot: this.state.negated, ...(label !== undefined ? { label } : {}) },
+        { isNot: this.state.negated, annotate, ...(label !== undefined ? { label } : {}) },
         ...args
       )
     );

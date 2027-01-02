@@ -7,11 +7,13 @@ import { devices, type Browser, type BrowserContext, type BrowserContextOptions,
 
 import type { Duration } from "@autometa/assertions";
 import { toPosix } from "@autometa/project/pure";
-import { packageFixture, type FactoryWorld, type FixtureDef, type Spec } from "@autometa/suite-tree";
+import { packageFixture, type BringingFixtureDef, type Brings, type FactoryWorld, type Spec } from "@autometa/suite-tree";
 
 import { readAction, type Action } from "./action";
 import { on as bindIn, type Bound } from "./bound";
 import { readDecl, type AnyDecl } from "./declarations";
+import { locatorMatchers, type LocatorMatchers } from "./matchers";
+import { PATIENCE, patienceOf, takeContext } from "./patience";
 import { AM3704, AM3705, AM3706, AM3707, UIError } from "./errors";
 import { redact, runningTest, videoSetting } from "./host";
 import type { Roles } from "./roles";
@@ -91,18 +93,12 @@ export interface Participant<R extends string = string> {
 // ------------------------------------------------------------------------------------------------ internal seams
 
 const PARTICIPANTS = Symbol.for("@autometa/playwright/participants");
-const PATIENCE = Symbol.for("@autometa/playwright/patience");
 
 /** Whether a value is the participants fixture's value (of any copy of this package). */
 export const isParticipants = (value: unknown): value is Participants<string> =>
   typeof value === "object" && value !== null && (value as { readonly [PARTICIPANTS]?: true })[PARTICIPANTS] === true;
 
-/**
- * How long a participant waits when an expectation says nothing: their role's `patience`, then the fixture's. For the
- * locator matchers, which put it before the config's and Playwright's `expect.timeout`.
- */
-export const patienceOf = (participant: Participant): Duration | undefined =>
-  (participant as { readonly [PATIENCE]?: Duration })[PATIENCE];
+export { patienceOf };
 
 // ------------------------------------------------------------------------------------------------ the fixture
 
@@ -182,7 +178,9 @@ function participantOf<R extends string>(
     },
   };
   Object.defineProperty(participant, PATIENCE, { value: patience });
-  return Object.freeze(participant) as Participant<R>;
+  const made = Object.freeze(participant) as Participant<R>;
+  takeContext(context(), made);
+  return made;
 }
 
 function checkRole(roles: Roles<string>, role: unknown, where: string): void {
@@ -446,7 +444,7 @@ export function participants<const R extends string, const Pn extends string = n
   options:
     | ParticipantsOptions<NoInfer<R>, Pn>
     | ((world: FactoryWorld<Sp, "scenario">) => ParticipantsOptions<NoInfer<R>, Pn>)
-): FixtureDef<Participants<R>, "scenario", Sp, "top"> {
+): BringingFixtureDef<Participants<R>, "scenario", Sp, Brings<LocatorMatchers, Record<never, never>>> {
   if (typeof roles !== "object" || roles === null || !Array.isArray(roles.names)) {
     throw new UIError(AM3704, "participants(roles, options) needs the roles defineRoles(...) made.");
   }
@@ -467,8 +465,10 @@ export function participants<const R extends string, const Pn extends string = n
   if (typeof options === "function") {
     Object.defineProperty(factory, Symbol.for("@autometa/suite-tree/wraps"), { value: [options] });
   }
-  // The locator matchers will arrive with this fixture: `packageFixture(factory, { assertions: { from, matchers } })`.
-  return packageFixture<Sp, Participants<R>>(factory);
+  // The locator matchers arrive with the fixture, on the `ensure` of the node that declares it and of those below.
+  return packageFixture(factory as (world: unknown) => Participants<R>, {
+    assertions: { from: "@autometa/playwright", matchers: { ...locatorMatchers } },
+  }) as unknown as BringingFixtureDef<Participants<R>, "scenario", Sp, Brings<LocatorMatchers, Record<never, never>>>;
 }
 
 const ACTIVITY_MEDIA_TYPE = "application/vnd.autometa.activity+json";

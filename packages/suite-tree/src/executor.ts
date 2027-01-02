@@ -12,7 +12,7 @@ import {
   type HookLifecycleMetadata,
   type StepScope,
 } from "@autometa/executor";
-import { currentHostFixtures, relayingHook, reportProcessHookFailure, runHookScope, withStringGroups } from "@autometa/executor/internal";
+import { currentHostFixtures, relayingHook, reportProcessHookFailure, runHookScope, stepDeadline, withStringGroups } from "@autometa/executor/internal";
 import { logMediaType, type LogLevel } from "@autometa/events";
 import { ensure as baseEnsure, EnsureError } from "@autometa/assertions";
 import { StepDataCancelledError } from "@autometa/gherkin";
@@ -117,6 +117,8 @@ interface Invocation {
   /** Aborts when the step or hook ends. A read of `signal` after that, even a late one, sees this one. */
   readonly controller: AbortController;
   ended: boolean;
+  /** When `overrun` ends this invocation, where it has a limit of its own. */
+  readonly deadline?: number | undefined;
 }
 
 /** The invocation a call belongs to follows the call's async context, so a late callback keeps its own. */
@@ -293,6 +295,10 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
       invocation().attachments.push(pending);
     },
     collect: (fn) => invocation().collect(fn),
+    // The running one, whichever world this `ensure` is from: a fixture's is used by the steps of its whole scope.
+    signal: () => invocations.getStore()?.controller.signal,
+    // A hook's own limit is kept here (`overrun`), a step's by the executor's step scope.
+    deadline: () => invocations.getStore()?.deadline ?? stepDeadline(),
     world: () => world,
     scope: level,
   });
@@ -755,6 +761,7 @@ const withStep = async <T>(
   const invocation: Invocation = {
     raw, world, node: where.node, scope: where.scope, soft: where.soft, collect: (fn) => fn(), attachments: [], controller: new AbortController(), ended: false,
     hook: where.hook, meta: where.meta,
+    deadline: where.timeout === undefined ? undefined : performance.now() + where.timeout.milliseconds,
   };
   // The step ends when its handler settles, or when the executor abandons a handler that overran its timeout (a
   // handler that never settles would never reach the `finally`), so the step-end finalizer ends it too: the signal

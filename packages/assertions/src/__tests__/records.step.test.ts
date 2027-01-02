@@ -924,3 +924,32 @@ describe("a built-in check after an asynchronous matcher", () => {
     }
   });
 });
+
+describe("what a custom matcher says about its call", () => {
+  it("is in its record, whether said at once or while the verdict is still to come", async () => {
+    const own = extendEnsure({
+      matchers: {
+        async toBeSeen(_subject: unknown, { annotate }) {
+          annotate?.({ label: "order › status", args: ["Ready"], delegate: "playwright" });
+          await Promise.resolve();
+          annotate?.({ name: "toContainText", mode: "polled", attempts: 3 });
+        },
+      },
+      track: () => undefined,
+    });
+    const { rows } = await step(async () => {
+      await (own("subject") as unknown as { toBeSeen(): PromiseLike<void> }).toBeSeen();
+    });
+    expect(rows).toMatchObject([
+      {
+        matcher: "toContainText",
+        label: "order › status",
+        mode: "polled",
+        attempts: 3,
+        delegate: "playwright",
+        expected: "'Ready'",
+        passed: true,
+      },
+    ]);
+  });
+});

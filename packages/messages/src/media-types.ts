@@ -139,6 +139,11 @@ export interface AssertionRecord {
   /** How many tries a polled assertion took. */
   readonly attempts?: number;
   /**
+   * The library that made the check, when Autometa handed it over: `playwright` for a web-first locator matcher, whose
+   * waiting and retrying are Playwright's own.
+   */
+  readonly delegate?: "playwright";
+  /**
    * What a passing comparison compared, redacted: a table check's columns, row count and compared cells, or a value check's actual value
    * as text, cut to 2 KB (`truncated`).
    */

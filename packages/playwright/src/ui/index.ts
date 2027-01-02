@@ -45,4 +45,6 @@ export { defineRoles } from "./roles";
 export type { Roles } from "./roles";
 export { participants } from "./participants";
 export type { DeviceName, Participant, Participants, ParticipantsOptions, RoleOptions } from "./participants";
+export { locatorMatchers } from "./matchers";
+export type { Locatable, LocatorMatchers, PageSubject, SeeOptions } from "./matchers";
 export { AM3701, AM3702, AM3703, AM3704, AM3705, AM3706, AM3707, UIError } from "./errors";
