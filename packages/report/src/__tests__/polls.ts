@@ -1,11 +1,11 @@
-// The scenario both Timeline specs read: the cafe run's two-service scenario, given round times.
+// The café run with its When step made to poll: what the Timeline's and the Steps tab's specs of repeated requests share.
 import type { Envelope } from "@cucumber/messages";
 
-import { fixtureEnvelopes } from "./helpers.js";
+import { fixtureEnvelopes, fixtureRun, scenarioNamed } from "./helpers.js";
 
 export const RUN = "cafe-run";
 export const NAME = "A second service as a named fixture shares the ledger";
-export const WHEN = "When I ask the cafe for a latte and the loyalty service for the card of Maya";
+export const SCENARIO = scenarioNamed(fixtureRun(`${RUN}.ndjson`), NAME);
 
 export function must<T>(value: T | undefined | null): T {
   if (value === undefined || value === null) throw new Error("expected a value");
@@ -59,3 +59,55 @@ export function retimed(): Envelope[] {
     return envelope;
   });
 }
+
+export interface Call {
+  end: number;
+  durationMs: number;
+  method: string;
+  template: string | undefined;
+  status: number;
+  /** The exchange's text, attached after its record, as `@autometa/http` does. */
+  transcript?: string;
+  /** What the step attached once this call was made, before the next. */
+  then?: { mediaType: string; body: string };
+}
+
+export const call = (end: number, durationMs: number, more: Partial<Call> = {}): Call => ({
+  end,
+  durationMs,
+  method: "GET",
+  template: "/orders/{id}",
+  status: 200,
+  ...more,
+});
+
+/** The retimed scenario, its When step having made these calls in place of its own two. */
+export function withCalls(calls: readonly Call[]): Envelope[] {
+  const envelopes = retimed();
+  const { id, steps } = attemptOf(envelopes, NAME);
+  const own = (envelope: Envelope): boolean =>
+    envelope.attachment?.testCaseStartedId === id && envelope.attachment.testStepId === steps[3];
+  const record = must(envelopes.find((e) => own(e) && e.attachment?.mediaType.includes("http-exchange"))?.attachment);
+  const made = calls.flatMap(({ end, durationMs, method, template, status, transcript, then }): Envelope[] => {
+    const body = JSON.stringify({ ...JSON.parse(record.body), method, template, status, durationMs });
+    const attached = (more: Partial<typeof record>): Envelope => ({
+      attachment: { ...record, timestamp: stamp(T0 + end), ...more },
+    });
+    return [
+      attached({ body }),
+      ...(transcript === undefined
+        ? []
+        : [attached({ mediaType: "text/plain", fileName: `${method} ${transcript} ${status}`, body: `> ${transcript}` })]),
+      ...(then ? [attached(then)] : []),
+    ];
+  });
+  const kept = envelopes.filter((envelope) => !own(envelope));
+  const at = kept.findIndex((e) => e.testStepFinished?.testCaseStartedId === id && e.testStepFinished.testStepId === steps[3]);
+  return [...kept.slice(0, at), ...made, ...kept.slice(at)];
+}
+
+/** Forty polls, a millisecond apart from 10 ms into the scenario; the 21st is the slowest, at 3 ms. */
+export const polls = (status: (at: number) => number = () => 200): Call[] =>
+  Array.from({ length: 40 }, (_, at) => call(11 + at, at === 20 ? 3 : 1, { status: status(at) }));
+
+export const WHEN = "When I ask the cafe for a latte and the loyalty service for the card of Maya";

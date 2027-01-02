@@ -5,9 +5,8 @@ import { keywordOf } from "../model/hooks.js";
 import { redactLabel } from "../model/redact.js";
 import type { Attachment, HookRes, Scenario, Status, StepRes } from "../model/types.js";
 import { assertionOf } from "./assertions.js";
-import { isTranscriptOf, parse, pathOfTranscript, type HttpRecord } from "./exchange.js";
+import { callOf, foldRepeats, isWrong } from "./exchange.js";
 import { fmtMs, STATUS_LABEL } from "./format.js";
-import { HTTP_EXCHANGE_MEDIA_TYPE } from "./media-types.js";
 
 /** A stretch of the axis, in milliseconds from its start. */
 export interface Span {
@@ -42,9 +41,6 @@ export interface TimelineRun extends Span {
 }
 
 export const isRun = (request: TimelineExchange | TimelineRun): request is TimelineRun => "calls" in request;
-
-/** Fewer calls in a row than this stay a line each. */
-const FOLD_FROM = 3;
 
 /**
  * An assertion at its time on the step's own track, or several passed ones shown as one. It ends when its record was
@@ -111,13 +107,9 @@ function exchangesOf(
 ): TimelineExchange[] {
   const items = item.attachments.flatMap((id) => attachments[id] ?? []);
   return items.flatMap((attachment, at): TimelineExchange[] => {
-    if (attachment.mediaType !== HTTP_EXCHANGE_MEDIA_TYPE || attachment.at === undefined) return [];
-    const record = parse(attachment) as Partial<HttpRecord> | undefined;
-    if (typeof record?.method !== "string" || typeof record.durationMs !== "number") return [];
-    const next = items[at + 1];
-    const raw = record.template ?? pathOfTranscript(next && isTranscriptOf(attachment, next) ? next : undefined);
-    const path = raw === undefined ? undefined : redactLabel(raw);
-    const method = redactLabel(record.method);
+    const made = callOf(attachment, items[at + 1]);
+    if (!made || attachment.at === undefined) return [];
+    const { record, method, path } = made;
     // The record is attached as the response ends, so the request started that much before it. The two clocks
     // differ by a little, which is not to put a bar before its own step.
     const startMs = Math.max((item.startedAt ?? origin) - origin, attachment.at - record.durationMs - origin);
@@ -130,8 +122,8 @@ function exchangesOf(
         method,
         path,
         status: record.status,
-        wrong: record.status === undefined || record.status >= 400,
-        flagged: item.status === "passed" && (record.status === undefined || record.status >= 400),
+        wrong: isWrong(record.status),
+        flagged: item.status === "passed" && isWrong(record.status),
         startMs,
         durationMs: record.durationMs,
         reading: `${method}${path ? ` ${path}` : ""}, ${outcome}: ${fmtMs(record.durationMs)}, ${from(startMs)}${retried}${error}, in ${said}`,
@@ -164,7 +156,7 @@ function assertionsOf(
     const lasted = typeof row.durationMs === "number" && row.durationMs > 0 ? row.durationMs : 0;
     const startMs = within(endMs - lasted);
     const verdict = row.passed ? "passed" : row.mode === "soft" ? "soft" : "failed";
-    const name = redactLabel(row.label ?? (row.folded ? "each element" : row.matcher));
+    const name = row.label ?? (row.folded ? "each element" : row.matcher);
     const how = verdict === "soft" ? "soft failure" : verdict;
     const when = lasted ? `, ${how}, took ${fmtMs(lasted)}, ${from(startMs)}` : `, ${how} at ${fmtMs(endMs)}`;
     const reading = `${name}${when}, in ${said}`;
@@ -238,22 +230,6 @@ function runOf(calls: readonly TimelineExchange[], path: string, said: string): 
   };
 }
 
-/** Folds each run of calls with one method and path. Only neighbours: paths that take turns stay apart, in their order. */
-function folded(calls: readonly TimelineExchange[], said: string): (TimelineExchange | TimelineRun)[] {
-  const runs: TimelineExchange[][] = [];
-  for (const call of calls) {
-    const run = runs[runs.length - 1];
-    const last = run?.[0];
-    // A call whose path the stream does not say cannot be told to be the same as another.
-    if (run && last && call.path !== undefined && last.path === call.path && last.method === call.method) run.push(call);
-    else runs.push([call]);
-  }
-  return runs.flatMap((run): (TimelineExchange | TimelineRun)[] => {
-    const path = run[0]?.path;
-    return run.length >= FOLD_FROM && path !== undefined ? [runOf(run, path, said)] : run;
-  });
-}
-
 /** A step of 1, 2 or 5 times a power of ten that cuts `total` into no more than six parts. */
 function ticksOf(total: number): number[] {
   const magnitude = 10 ** Math.floor(Math.log10(total / 6));
@@ -291,7 +267,9 @@ export function timelineOf(scenario: Scenario, attachments: Record<string, Attac
           }
         : undefined,
       assertions: assertionsOf(item, attachments, origin, said),
-      requests: folded(calls, said),
+      requests: foldRepeats(calls, (call) => call).map((fold) =>
+        "one" in fold ? fold.one : runOf(fold.many, fold.path, said)
+      ),
       said,
     };
   });

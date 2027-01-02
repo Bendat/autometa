@@ -10,8 +10,16 @@ import {
 import "react-json-view-lite/dist/index.css";
 
 import { diffText } from "../failure-text.js";
-import { isLogType, logLabel, plural } from "../format.js";
-import { isTranscriptOf, parse, pathOfTranscript, type HttpRecord } from "../exchange.js";
+import { fmtMs, isLogType, logLabel, plural } from "../format.js";
+import {
+  callOf,
+  foldRepeats,
+  isTranscriptOf,
+  isWrong,
+  parse,
+  pathOfTranscript,
+  type HttpRecord,
+} from "../exchange.js";
 import { hopTarget, redirectCount, textOf, withoutTrailingNewlines, type RedirectHop } from "../text.js";
 
 import {
@@ -22,8 +30,9 @@ import type { Attachment } from "../../model/types.js";
 import { theme } from "../state.js";
 import { assertionOf, type AssertionRow } from "../assertions.js";
 import { AssertionCount, AssertionLine } from "./Assertions.js";
+import { FoldButton } from "./bits.js";
 import { Icon } from "./icons.js";
-import { ExchangeNotes } from "./Panels.js";
+import { ExchangeNotes, noteCount } from "./Panels.js";
 
 const MASKED = "•••• redacted";
 
@@ -428,10 +437,52 @@ function LogRow({ entries, open }: { entries: readonly Attachment[]; open: boole
   );
 }
 
+/** One line of a step's evidence, with the call it records when it is an exchange that can fold. */
+interface Line {
+  /** The attachment the line begins with. */
+  readonly id: string;
+  readonly node: ComponentChildren;
+  readonly call?: ReturnType<typeof callOf>;
+}
+
+/** Calls in a row to one method and path, as one line until it is unfolded, worded as the Timeline's folded row is. */
+function ExchangeRun({ method, path, lines }: { method: string; path: string; lines: readonly Line[] }) {
+  const [open, setOpen] = useState(false);
+  const records = lines.flatMap((line) => line.call?.record ?? []);
+  const slowestMs = records.reduce((most, record) => Math.max(most, record.durationMs), 0);
+  const wrong = records.filter((record) => isWrong(record.status)).length;
+  const notes = noteCount(
+    lines.flatMap((line) =>
+      line.call ? [{ id: line.id, exchange: line.call.record as unknown as Readonly<Record<string, unknown>> }] : []
+    )
+  );
+  return (
+    <div class="att-run">
+      <div class="att-fold-line">
+        <span class="chev" aria-hidden="true" />
+        <span class="method">{method}</span>
+        <code>{path}</code>
+        <span class="tl-count">× {lines.length}</span>
+        <span>slowest {fmtMs(slowestMs)}</span>
+        {wrong > 0 && <span class="tl-wrong">{wrong} flagged</span>}
+        {notes > 0 && (
+          <span>
+            <span aria-hidden="true">· </span>
+            {plural(notes, "note")}
+          </span>
+        )}
+        <FoldButton open={open} count={lines.length} method={method} path={path} onClick={() => setOpen(!open)} />
+      </div>
+      {open && <div class="att-calls">{lines.map((line) => line.node)}</div>}
+    </div>
+  );
+}
+
 /**
  * A step's or hook's evidence: a row for each assertion, directly under their count, then one quiet line for each other
- * attachment, in the order it was made, where log entries that follow one another share a line. The assertion rows and
- * the logs are closed unless the step or hook went wrong. An exchange's text is shown inside its record.
+ * attachment, in the order it was made, where log entries that follow one another share a line, and so do three or more
+ * calls in a row to one method and path. The assertion rows and the logs are closed unless the step or hook went wrong.
+ * An exchange's text is shown inside its record.
  */
 export function Attachments({
   ids,
@@ -451,13 +502,13 @@ export function Attachments({
     .map((id) => attachments[id])
     .filter((attachment): attachment is Attachment => attachment !== undefined);
   const assertions: { id: string; row: AssertionRow }[] = [];
-  const shown: ComponentChildren[] = [];
+  const lines: Line[] = [];
   // Assertions are listed above, so one made between two log entries does not part them.
   let run: Attachment[] = [];
   const endRun = (): void => {
     const [first] = run;
     if (first) {
-      shown.push(<LogRow key={first.id} entries={run} open={broke} />);
+      lines.push({ id: first.id, node: <LogRow key={first.id} entries={run} open={broke} /> });
       run = [];
     }
   };
@@ -474,20 +525,13 @@ export function Attachments({
       continue;
     }
     endRun();
-    if (isTranscriptOf(attachment, next)) {
-      shown.push(
-        <AttachmentView
-          key={attachment.id}
-          attachment={attachment}
-          transcript={next}
-        />
-      );
-      at += 1;
-    } else {
-      shown.push(
-        <AttachmentView key={attachment.id} attachment={attachment} />
-      );
-    }
+    const transcript = isTranscriptOf(attachment, next) ? next : undefined;
+    lines.push({
+      id: attachment.id,
+      node: <AttachmentView key={attachment.id} attachment={attachment} transcript={transcript} />,
+      call: callOf(attachment, next),
+    });
+    if (transcript) at += 1;
   }
   endRun();
   return (
@@ -508,7 +552,13 @@ export function Attachments({
           )}
         </>
       )}
-      {shown}
+      {foldRepeats(lines, (line) => line.call).map((fold) =>
+        "one" in fold ? (
+          fold.one.node
+        ) : (
+          <ExchangeRun key={fold.many[0]?.id} method={fold.method} path={fold.path} lines={fold.many} />
+        )
+      )}
     </>
   );
 }

@@ -205,3 +205,30 @@ export function GherkinTable({ rows }: { rows: string[][] }) {
 }
 
 export { StatusMark };
+
+/** Unfolds a folded run of calls, and folds it again: the same button on the Steps tab and the Timeline. */
+export function FoldButton({
+  open,
+  count,
+  method,
+  path,
+  onClick,
+}: {
+  open: boolean;
+  count: number;
+  method: string;
+  path: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      class="tl-fold"
+      aria-expanded={open}
+      aria-label={`${open ? "Hide" : "Show"} calls: ${count} of ${method} ${path}`}
+      onClick={onClick}
+    >
+      {open ? "Hide" : "Show"} calls
+    </button>
+  );
+}

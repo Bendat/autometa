@@ -7,12 +7,9 @@ import { join } from "node:path";
 import type { Envelope } from "@cucumber/messages";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { fixtureEnvelopes, fixtureRun, scenarioNamed } from "./__tests__/helpers.js";
+import { fixtureEnvelopes } from "./__tests__/helpers.js";
 import { manualScheduler, openReport, type ReportDocument } from "./__tests__/open.js";
-import { attemptOf, must, retimed, T0, stamp, RUN, NAME, WHEN } from "./__tests__/timeline.js";
-
-const SCENARIO = scenarioNamed(fixtureRun(`${RUN}.ndjson`), NAME);
-
+import { attemptOf, call, must, NAME, polls, retimed, RUN, SCENARIO, stamp, WHEN, withCalls } from "./__tests__/polls.js";
 
 let dir: string;
 beforeAll(async () => {
@@ -21,39 +18,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await rm(dir, { recursive: true, force: true });
 });
-
-interface Call {
-  end: number;
-  durationMs: number;
-  method: string;
-  template: string;
-  status: number;
-}
-
-const call = (end: number, durationMs: number, more: Partial<Call> = {}): Call => ({
-  end,
-  durationMs,
-  method: "GET",
-  template: "/orders/{id}",
-  status: 200,
-  ...more,
-});
-
-/** The retimed scenario, its When step having made these calls in place of its own two. */
-function withCalls(calls: readonly Call[]): Envelope[] {
-  const envelopes = retimed();
-  const { id, steps } = attemptOf(envelopes, NAME);
-  const own = (envelope: Envelope): boolean =>
-    envelope.attachment?.testCaseStartedId === id && envelope.attachment.testStepId === steps[3];
-  const record = must(envelopes.find((e) => own(e) && e.attachment?.mediaType.includes("http-exchange"))?.attachment);
-  const made = calls.map(({ end, durationMs, method, template, status }): Envelope => {
-    const body = JSON.stringify({ ...JSON.parse(record.body), method, template, status, durationMs });
-    return { attachment: { ...record, body, timestamp: stamp(T0 + end) } };
-  });
-  const kept = envelopes.filter((envelope) => !own(envelope));
-  const at = kept.findIndex((e) => e.testStepFinished?.testCaseStartedId === id && e.testStepFinished.testStepId === steps[3]);
-  return [...kept.slice(0, at), ...made, ...kept.slice(at)];
-}
 
 /** The scenario cut down to one of its test steps. */
 function oneStep(envelopes: readonly Envelope[], index: number): Envelope[] {
@@ -251,10 +215,6 @@ describe("a scenario's Timeline", () => {
     expect(tabNames(document)).toContain("Timeline");
   });
 });
-
-/** Forty polls, a millisecond apart from 10 ms into the scenario; the 21st is the slowest, at 3 ms. */
-const polls = (status: (at: number) => number = () => 200): Call[] =>
-  Array.from({ length: 40 }, (_, at) => call(11 + at, at === 20 ? 3 : 1, { status: status(at) }));
 
 describe("repeated requests in a step's lane", () => {
   const lane = (view: Element): HTMLElement => must(all(view, ".tl-lane")[3]);

@@ -1997,6 +1997,36 @@ img.shot {
   background: transparent;
 }
 
+/* calls in a row to one method and path: one line over the exchanges' own, which it unfolds into */
+.att-run,
+.att-calls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+.att-calls {
+  padding-left: 20px;
+}
+.att-fold-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  align-items: center;
+  padding: 3px 8px 3px 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.att-fold-line .chev {
+  width: 12px;
+  flex: none;
+}
+.att-fold-line code {
+  background: none;
+  padding: 0;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
 /* run-level problems, the scenario's reason, and the HTTP exchange record */
 .modline {
   margin-top: 6px;

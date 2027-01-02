@@ -6,13 +6,10 @@ import { join } from "node:path";
 import type { Envelope } from "@cucumber/messages";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { fixtureRun, scenarioNamed } from "./__tests__/helpers.js";
 import { manualScheduler, openReport, type ReportDocument } from "./__tests__/open.js";
-import { attemptOf, must, retimed, T0, stamp, RUN, NAME, WHEN } from "./__tests__/timeline.js";
+import { attemptOf, must, NAME, retimed, RUN, SCENARIO, stamp, T0, WHEN } from "./__tests__/polls.js";
 import type { AssertionRow } from "./app/assertions.js";
 import { ASSERTION_MEDIA_TYPE } from "./app/media-types.js";
-
-const SCENARIO = scenarioNamed(fixtureRun(`${RUN}.ndjson`), NAME);
 
 let dir: string;
 beforeAll(async () => {
