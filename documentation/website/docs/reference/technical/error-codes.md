@@ -95,6 +95,7 @@ Under `--json` the same error is a [document](./cli.md#json-documents) on stdout
 | `AM34xx` | Reports: reading a run and writing the report file |
 | `AM35xx` | Workers (`--workers`) and watch mode (`--watch`): the processes of a standalone run, and `autometa run --watch` |
 | `AM36xx` | Performance mode (`autometa perf`): the load's targets, mix and limits |
+| `AM37xx` | UI layer (`@autometa/playwright/ui`): declaring and binding pages and components |
 | `AM4xxx` | HTTP |
 | `AM41xx` | HTTP request building and response reading: `.path`, `.returns`, `.expect`, `.raw`, `.parseAs`, `ensure.http.last` |
 | `AM43xx` | HTTP conformance and operation routing |
@@ -315,6 +316,9 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM3609`](#am3609) | error | `@autometa/cli` | emitted |
 | [`AM3610`](#am3610) | error | `@autometa/cli` | emitted |
 | [`AM3611`](#am3611) | error | `@autometa/cli` | emitted |
+| [`AM3701`](#am3701) | error | `@autometa/playwright` | emitted |
+| [`AM3702`](#am3702) | error | `@autometa/playwright` | emitted |
+| [`AM3703`](#am3703) | error | `@autometa/playwright` | emitted |
 | [`AM4101`](#am4101) | error | `@autometa/http` | emitted |
 | [`AM4102`](#am4102) | error | `@autometa/http` | emitted |
 | [`AM4103`](#am4103) | error | `@autometa/http` | retired |
@@ -1848,7 +1852,7 @@ Feature: Broken
 
 **Meaning.** A feature's imported files registered no steps environment for the feature's group, so the feature failed. It was written for the rc builder, where each group had to export its own environment, and the rc builder is deleted. **Retired**, with two codes in its place:
 
-- A group or module that `modules.groups` names, but that the suite tree gives no node, is an empty node. A selected feature on it runs on the nearest ancestor that has a node, with that node's steps and hooks, and the plan warns with [AM2532](#am2532). A feature on such a group no longer fails.
+- A group or module that `modules.groups` names, but that the suite tree gives no node, is an empty node. A selected feature on it runs on the nearest ancestor that has a node, with that node's steps and hooks, and the plan warns with [AM2532](#am2532). A feature on such a group no longer fails. A module that only `modules.discover` declares, with no `node.*` file in its folder, is not warned about.
 - A project whose files made no suite tree at all (no `defineSuite()` ran, and nothing in the process can build an environment) stops the feature with [AM2506](#am2506) in Vitest, Jest and Playwright. The standalone runtime (`autometa run --standalone`) runs such a project on an empty tree instead, so each step is reported as undefined ([AM2101](#am2101)).
 
 **Emitted by.** Nothing. `featureEntry` in `@autometa/project/runtime` used to throw it as a `NoStepsEnvironmentError`, and the standalone runtime wrote it into the Messages stream as a `feature-failure` attachment.
@@ -4707,33 +4711,6 @@ AM3608: Worker 2 of the load ended before its share was done (exit code 134).
 
 **Fix.** Read what the worker wrote before it ended, above the message. For memory, carry fewer virtual users in each worker: use more workers, or fewer users.
 
-### `AM3611` {#am3611}
-
-**Status:** emitted. **Severity:** error. **Exit code:** 2.
-
-**Meaning.** `perf.periods` describes windows a load cannot keep: two of them overlap, one does not close after it opens, one has a time that is not a whole second, two are the `baseline`, or one closes after the load's planned end. An iteration belongs to one period at most, and nothing is due after the load's end. The load does not start. The planned end is known when the model, or every group's model, says how long it runs; a load that counts iterations has none, so only the other checks apply.
-
-**Emitted by.** `@autometa/cli` (`packages/cli/src/perf/periods.ts`).
-
-**Message.**
-
-```text
-AM3611: perf.periods "search alone" (0:00-1:00) and "search under the feed" (0:30-6:00) overlap. An iteration belongs to one period at most: close one no later than the other opens.
-AM3611: perf.periods "search alone" opens at 2:00 and closes at 1:00: from comes before to.
-AM3611: perf.periods "search alone" and "search under the feed" are both the baseline: one period at most is the one the others are compared with.
-AM3611: perf.periods "search under the feed" closes at 6m, after the load's planned end, 5m 15s: nothing is due after it. Close the period by then, or make the load longer.
-AM3611: perf.periods "search alone" has a time that is not a whole second (1500ms): a period opens and closes on a second.
-```
-
-**Triggered by.** A `from` or `to` changed in one period and not its neighbour, or a model shortened, by config or by `--duration`, so that a period now runs past it.
-
-**Fix.** Close each period no later than the next opens, mark one `baseline` at most, and keep every `to` within the load's length, or make the load longer.
-
-## AM41xx: HTTP request building
-
-The fluent request builder of `@autometa/http` raises these itself, before a request is sent or instead of one, as an `HTTPBuilderError` (its `code` is the one on this page, and its message starts with it). `HTTPStatusError`, which `res.expect(...)` throws, is a failure and has no code (see [What an error carries](#what-an-error-carries)). See [Typing and validating a response](../api/http-client.md#typing-and-validating-a-response-returns) and the sections after it for how each method is used.
-
-
 ### `AM3609` {#am3609}
 
 **Status:** emitted. **Severity:** error. **Exit code:** 2.
@@ -4770,6 +4747,100 @@ AM3610: The "feed" group selects no scenario of the load (select: "@feed"). Give
 **Triggered by.** Two `select` expressions that overlap, a scenario tagged `@perf` without a tag any group selects, a tag renamed in the features and not in the config, or `-t`, `-g`, `-m` or a path that takes every scenario of a group out of the load.
 
 **Fix.** Change the `select` expressions or the tags so that each scenario of the load has one group. To run part of the load, leave out the whole group in a `perf` of another environment. See [Give groups of scenarios a model each](../../how-to/running/scale-a-load-test.md#give-groups-of-scenarios-a-model-each).
+
+### `AM3611` {#am3611}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2.
+
+**Meaning.** `perf.periods` describes windows a load cannot keep: two of them overlap, one does not close after it opens, one has a time that is not a whole second, two are the `baseline`, or one closes after the load's planned end. An iteration belongs to one period at most, and nothing is due after the load's end. The load does not start. The planned end is known when the model, or every group's model, says how long it runs; a load that counts iterations has none, so only the other checks apply.
+
+**Emitted by.** `@autometa/cli` (`packages/cli/src/perf/periods.ts`).
+
+**Message.**
+
+```text
+AM3611: perf.periods "search alone" (0:00-1:00) and "search under the feed" (0:30-6:00) overlap. An iteration belongs to one period at most: close one no later than the other opens.
+AM3611: perf.periods "search alone" opens at 2:00 and closes at 1:00: from comes before to.
+AM3611: perf.periods "search alone" and "search under the feed" are both the baseline: one period at most is the one the others are compared with.
+AM3611: perf.periods "search under the feed" closes at 6m, after the load's planned end, 5m 15s: nothing is due after it. Close the period by then, or make the load longer.
+AM3611: perf.periods "search alone" has a time that is not a whole second (1500ms): a period opens and closes on a second.
+```
+
+**Triggered by.** A `from` or `to` changed in one period and not its neighbour, or a model shortened, by config or by `--duration`, so that a period now runs past it.
+
+**Fix.** Close each period no later than the next opens, mark one `baseline` at most, and keep every `to` within the load's length, or make the load longer.
+
+## AM37xx: UI layer {#am37xx-ui-layer}
+
+### `AM3701` {#am3701}
+
+**Status:** emitted. **Severity:** error (a `UIError`, a `DiagnosticError`).
+
+**Meaning.** A child of a component or a page has a name the declaration or the bound element uses for itself: `within`, `kind`, `path`, `named`, `at` or `locator`, or `page` on a page. TypeScript refuses the same names; this is for code it does not check.
+
+**Emitted by.** `@autometa/playwright` (`packages/playwright/src/ui/declarations.ts`).
+
+**Message.**
+
+```text
+AM3701: "path" in "basket" is a name a declaration keeps for itself. Rename the child.
+```
+
+**Triggered by.**
+
+```ts
+component("basket", { path: text(by.testId("path")) });
+```
+
+**Fix.** Give the child another name.
+
+### `AM3702` {#am3702}
+
+**Status:** emitted. **Severity:** error (a `UIError`, a `DiagnosticError`).
+
+**Meaning.** What was given as a child, as a list's item or to `on` does not fit: a page as a child, a locator with no element kind, an item that is not a component, or a value that is not a declaration.
+
+**Emitted by.** `@autometa/playwright` (`packages/playwright/src/ui/declarations.ts`).
+
+**Message.**
+
+```text
+AM3702: "total" in "basket" is a locator without a kind, such as button(...), not an element, a component or a list.
+```
+
+**Triggered by.**
+
+```ts
+component("basket", { total: by.testId("total") });
+```
+
+**Fix.** Give the locator a kind, such as `text(by.testId("total"))`, and give `list` a component.
+
+### `AM3703` {#am3703}
+
+**Status:** emitted. **Severity:** error (a `UIError`, a `DiagnosticError`).
+
+**Meaning.** A page declaration was bound inside a `Locator`. A page is opened in a browser page.
+
+**Emitted by.** `@autometa/playwright` (`packages/playwright/src/ui/bound.ts`).
+
+**Message.**
+
+```text
+AM3703: "menu" is a page: bind it to a browser page, not inside a Locator.
+```
+
+**Triggered by.**
+
+```ts
+on(page.getByRole("dialog"), MenuPage);
+```
+
+**Fix.** Bind the page with `on(page, MenuPage)`, or bind one of its components inside the locator, as in `on(dialog, Basket)`.
+
+## AM41xx: HTTP request building
+
+The fluent request builder of `@autometa/http` raises these itself, before a request is sent or instead of one, as an `HTTPBuilderError` (its `code` is the one on this page, and its message starts with it). `HTTPStatusError`, which `res.expect(...)` throws, is a failure and has no code (see [What an error carries](#what-an-error-carries)). See [Typing and validating a response](../api/http-client.md#typing-and-validating-a-response-returns) and the sections after it for how each method is used.
 
 ### `AM4101` {#am4101}
 

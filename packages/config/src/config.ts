@@ -3,7 +3,7 @@ import { AutomationError, DiagnosticError } from "@autometa/errors";
 import { posix as pathPosix, sep } from "node:path";
 import { ZodError, z, type ZodTypeAny } from "zod";
 
-import { discoverGroups, mergeDiscoveredGroups, trimSlashes } from "./discover";
+import { discoverTree, implicitModuleIds, mergeDiscoveredGroups, trimSlashes } from "./discover";
 import { EnvironmentSelector } from "./environment-selector";
 import {
   ExecutorConfigSchema,
@@ -65,7 +65,8 @@ export class Config {
     const merged = mergeExecutorConfig(this.definition.default, override);
     const validated = ExecutorConfigSchema.parse(merged);
     rejectBlankSerialEntries(validated.test?.serial);
-    const discovered = applyTitles(applyDiscovery(validated, options.baseDir));
+    const discovery = applyDiscovery(validated, options.baseDir);
+    const discovered = applyTitles(discovery.config);
     const expanded = expandModules(discovered, options.modules, options.groups);
     const tagOverride = resolveTagFilterOverride(options.tags, options.env);
     const withTags =
@@ -79,6 +80,7 @@ export class Config {
       environment,
       // A load is the environment's own: `default` has no `perf`, so nothing merges into it.
       config: deepFreeze(override.perf !== undefined ? { ...resolved, perf: override.perf } : resolved),
+      ...(discovery.implicitModules !== undefined ? { implicitModules: Object.freeze([...discovery.implicitModules]) } : {}),
     };
   }
 
@@ -423,15 +425,20 @@ const applyTagFilterOverride = (
  * `modules.discover` as groups (D-174): the folders under it merged with the written `modules.groups`, and
  * `discover` itself left out, so what everything downstream reads is the same as if the groups had been written.
  */
-const applyDiscovery = (config: ExecutorConfig, baseDir: string | undefined): ExecutorConfig => {
+const applyDiscovery = (
+  config: ExecutorConfig,
+  baseDir: string | undefined
+): { readonly config: ExecutorConfig; readonly implicitModules?: readonly string[] } => {
   const modules = config.modules;
   if (modules?.discover === undefined) {
-    return config;
+    return { config };
   }
   const { discover, groups, ...rest } = modules;
+  const tree = discoverTree(discover, baseDir);
+  const merged = mergeDiscoveredGroups(groups, tree.groups);
   return {
-    ...config,
-    modules: { ...rest, groups: mergeDiscoveredGroups(groups, discoverGroups(discover, baseDir)) },
+    config: { ...config, modules: { ...rest, groups: merged } },
+    implicitModules: implicitModuleIds(merged, groups, tree.withoutNodeFile),
   };
 };
 

@@ -1,0 +1,42 @@
+// `@autometa/playwright/ui`: describe pages with components. Locators, elements, components, pages and lists are values;
+// `on` resolves one in a Playwright page.
+export { by } from "./locators";
+export type { AriaRole, By, ByRoleOptions, LocatorSpec } from "./locators";
+export { button, checkbox, component, element, input, link, list, page, select, text } from "./declarations";
+export type {
+  AnyDecl,
+  ChildDecl,
+  Children,
+  ComponentDecl,
+  DeclBase,
+  DeclKind,
+  ElementDecl,
+  ElementKind,
+  ListDecl,
+  NoReserved,
+  PageDecl,
+  PageOptions,
+  PageReserved,
+  PathParams,
+  Reserved,
+} from "./declarations";
+export { on } from "./bound";
+export type {
+  Bound,
+  BoundComponent,
+  BoundList,
+  BoundPage,
+  Button,
+  Checkbox,
+  Element,
+  ElementOf,
+  Input,
+  Link,
+  Located,
+  Select,
+  Text,
+  UIElement,
+} from "./bound";
+export { state } from "./state";
+export type { StateName, StatesFor, UIState } from "./state";
+export { AM3701, AM3702, AM3703, UIError } from "./errors";

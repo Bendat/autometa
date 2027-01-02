@@ -867,6 +867,21 @@ modules: {
 },
 ```
 
+A discovered module needs no node file. A folder of features and step files with no `node.*` is part of the node above it: its features run with that node's steps, hooks and parameter types, `autometa verify` checks them so, and nothing is reported. Add a `node.ts` when the module has something of its own to declare:
+
+```text
+src/groups/shop/
+  node.ts              root.group("shop")
+  till/
+    till.feature       runs on "shop"
+    till.steps.ts      registers on "shop", so the group's features see these steps
+  refunds/
+    node.ts            shop.module("refunds")
+    refunds.feature    runs on "shop/refunds"
+```
+
+A module written in `modules.groups`, a group, and a folder whose `node.*` file declares no node for it still warn with [AM2532](./error-codes.md#am2532) when they have none.
+
 Everything that reads the groups reads these: `autometa list`, `-g` and `-m`, the step scoping, where a feature is placed, the report's groups, and the Vitest, Jest and Playwright hosts. A discovered group is a declared group.
 
 | Key | Type | Meaning |

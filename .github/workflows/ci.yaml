@@ -206,6 +206,15 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Build the documentation site
         run: pnpm --filter @autometa/documentation build:docs
+      # The deploy publishes these with the site; here they are built the same way and kept to look at.
+      - name: Build the sample reports
+        run: pnpm docs:sample-reports
+      - name: Upload the sample reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: sample-reports
+          path: documentation/website/build/reports
+          if-no-files-found: error
 
   examples-integration:
     name: Examples integration (API-backed)

@@ -20,7 +20,7 @@ import { loadFailure } from "../runtime/step-load-error";
 import { missingFeaturePaths, selectionPaths } from "../utils/project-manifest";
 import { effectiveTags } from "../utils/tag-filter";
 import { AM2111, projectLines } from "../verify/stages";
-import { cliVersion } from "../version";
+import { releaseVersion } from "../version";
 
 import { checkNodes, inputOf, treeNodesOf, type EnvCheckInput, type NodeCheck } from "./nodes";
 import {
@@ -123,13 +123,14 @@ const selectionOf = async (loaded: LoadedProject, options: EnvCheckOptions, cwd:
 
 /** The document and text of a check that was stopped by an error that is about the project, not about a node's env. */
 const stopped = (
+  cwd: string,
   diagnostics: readonly RawDiagnostic[],
   lines: readonly string[],
   exitCode: number
 ): EnvCheckResult => ({
   report: documentHead({
     schema: ENV_CHECK_SCHEMA,
-    version: cliVersion,
+    version: releaseVersion(cwd),
     exitCode,
     profile: null,
     tags: null,
@@ -139,9 +140,10 @@ const stopped = (
   text: `${lines.join("\n")}\n`,
 });
 
-const stoppedByProject = (findings: readonly ProjectDiagnostic[], exitCode: number, root: string | undefined): EnvCheckResult => {
+const stoppedByProject = (cwd: string, findings: readonly ProjectDiagnostic[], exitCode: number, root: string | undefined): EnvCheckResult => {
   const shown = findings.filter((entry) => entry.severity !== "info");
   return stopped(
+    cwd,
     shown.map((entry) => fromProjectDiagnostic(entry, root)),
     // The blocks `verify` prints for a project's findings: a file that threw is named with its stack.
     projectLines(shown).slice(1),
@@ -170,7 +172,7 @@ export async function checkEnv(options: EnvCheckOptions = {}): Promise<EnvCheckR
   // AM1207: a feature path typed on the command line that does not exist, checked before the config loads.
   const missing = missingFeaturePaths(cwd, options.paths ?? []);
   if (missing.length > 0) {
-    return stoppedByProject(missing, exitCodeOfDiagnostics(missing), cwd);
+    return stoppedByProject(cwd, missing, exitCodeOfDiagnostics(missing), cwd);
   }
 
   let loaded: LoadedProject | undefined;
@@ -198,13 +200,13 @@ export async function checkEnv(options: EnvCheckOptions = {}): Promise<EnvCheckR
   } catch (error) {
     const stop = thrownDiagnostics(error);
     if (stop) {
-      return stoppedByProject(stop.diagnostics, stop.exitCode, loaded?.root ?? stoppedRoot(cwd, options.configPath, processEnv));
+      return stoppedByProject(cwd, stop.diagnostics, stop.exitCode, loaded?.root ?? stoppedRoot(cwd, options.configPath, processEnv));
     }
     if (loaded === undefined) {
       // The loader failed on something it does not code (a step file it could not run at all): AM1109, or the diagnostic's own code when it threw one, as `verify` reports it.
       const wrapped = thrownDiagnostics(loadFailure(error));
       if (wrapped) {
-        return stoppedByProject(wrapped.diagnostics, wrapped.exitCode, cwd);
+        return stoppedByProject(cwd, wrapped.diagnostics, wrapped.exitCode, cwd);
       }
     }
     throw error;
@@ -228,7 +230,7 @@ export async function checkEnv(options: EnvCheckOptions = {}): Promise<EnvCheckR
       ...projectLines(problems).slice(1),
       ...unparsed.map((feature) => `${AM2111} error: The feature file ${feature.uri} does not parse.`),
     ];
-    return stopped(raw, lines, problems.length > 0 ? exitCodeOfDiagnostics(problems) : 2);
+    return stopped(cwd, raw, lines, problems.length > 0 ? exitCodeOfDiagnostics(problems) : 2);
   }
 
   let input: EnvCheckInput;
@@ -238,7 +240,7 @@ export async function checkEnv(options: EnvCheckOptions = {}): Promise<EnvCheckR
     if (error instanceof EnvError) {
       // A `.env` file that does not parse: the message names the file and the line.
       const message = typeof error.detail === "string" ? error.detail : error.message;
-      return stopped([{ code: AM2524, severity: "error", message }], [`${AM2524} error: ${message}`], 2);
+      return stopped(cwd, [{ code: AM2524, severity: "error", message }], [`${AM2524} error: ${message}`], 2);
     }
     throw error;
   }
@@ -253,7 +255,7 @@ export async function checkEnv(options: EnvCheckOptions = {}): Promise<EnvCheckR
     if (stop === undefined) {
       throw error;
     }
-    return stoppedByProject(stop.diagnostics, stop.exitCode, loaded.root);
+    return stoppedByProject(cwd, stop.diagnostics, stop.exitCode, loaded.root);
   }
 
   const warnings = model.diagnostics.filter((entry) => entry.severity === "warning");
@@ -262,7 +264,7 @@ export async function checkEnv(options: EnvCheckOptions = {}): Promise<EnvCheckR
     ...checks.flatMap(diagnosticOf),
   ]);
   const report = envCheckDocument({
-    version: cliVersion,
+    version: releaseVersion(cwd),
     profile: input.environment,
     tags: tags ?? null,
     selection: { groups: options.groups ?? [], modules: options.modules ?? [], paths: model.selection.paths ?? [] } satisfies DocumentSelection,

@@ -465,6 +465,11 @@ export type ProjectInput = {
    */
   readonly treeNodes?: readonly NodeId[] | undefined;
   /**
+   * The modules only `modules.discover` declares whose folder has no node file: each is its parent's node, so a selected
+   * feature on one is not AM2532.
+   */
+  readonly implicitModules?: readonly NodeId[] | undefined;
+  /**
    * The quarantine file's entries (D-128), parsed and valid, when the project has the file. `resolveProject` matches them
    * to the whole project's scenarios, whatever the selection. `today` is the day the loader read them on, `YYYY-MM-DD` in
    * UTC: an entry holds through its `expires` day.

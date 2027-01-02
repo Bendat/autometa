@@ -553,6 +553,8 @@ const parseFailures = (error: unknown): UnparsedFeature["errors"] => {
 
 /** What every load does before it touches the file system for the roots: the config and the profile. */
 interface Prepared {
+  /** The modules only `modules.discover` declares, with no node file: no AM2532 for them. */
+  readonly implicitModules?: readonly string[] | undefined;
   readonly cwd: string;
   readonly env: NodeJS.ProcessEnv;
   readonly root: string;
@@ -642,7 +644,8 @@ const prepare = (options: LoadProjectOptions): Prepared => {
   const quarantine = readQuarantine(root, options.now);
   const filtered = "groups" in resolveOptions || "modules" in resolveOptions;
   const whole = filtered ? resolveWithFile(config, wholeOptions, configPath).config : undefined;
-  return { cwd, env, root, configPath, resolved: resolved.config, configData, profile, diagnostics, ...(quarantine ? { quarantine } : {}), ...(whole ? { whole } : {}) };
+  const { implicitModules } = resolved;
+  return { cwd, env, root, configPath, resolved: resolved.config, ...(implicitModules ? { implicitModules } : {}), configData, profile, diagnostics, ...(quarantine ? { quarantine } : {}), ...(whole ? { whole } : {}) };
 };
 
 /**
@@ -784,6 +787,7 @@ const assemble = (
     steps: live?.steps ?? [],
     ...(hooks ? { hooks } : {}),
     ...(treeNodes ? { treeNodes: [...treeNodes.keys()] } : {}),
+    ...(prepared.implicitModules ? { implicitModules: prepared.implicitModules } : {}),
     configData,
     profile,
     definitions: options.definitions === true,

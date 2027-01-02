@@ -9,6 +9,8 @@ slug: /how-to/http-and-apis/openapi-coverage
 
 Which operations of your API did the suite call, and which statuses did it see? Autometa answers from the run itself: attach the spec to your HTTP client, run the suite, then run `autometa coverage openapi` on the run's `run.ndjson`. Nothing is read from your step code, and nothing needs the service to be instrumented.
 
+[See a sample report](../../reference/technical/sample-reports.md) with its Coverage tab.
+
 ```text
  spec ──► http client ──► ledger record per call ──► run.ndjson ──► autometa coverage openapi ──► coverage.json + Markdown
         (spec attached)   (operationId, no path)    (messages)
