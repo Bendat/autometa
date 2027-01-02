@@ -91,7 +91,7 @@
     "vitest": "4.1.12"
   },
   "peerDependencies": {
-    "@autometa/openapi": "workspace:^"
+    "@autometa/openapi": "workspace:^1.0.0"
   },
   "peerDependenciesMeta": {
     "@autometa/openapi": {

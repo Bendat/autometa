@@ -110,9 +110,9 @@
     "@autometa/status-codes": "workspace:*"
   },
   "peerDependencies": {
-    "@autometa/env": "workspace:*",
-    "@autometa/openapi": "workspace:^",
-    "@autometa/suite-tree": "workspace:*",
+    "@autometa/env": "workspace:^1.0.0",
+    "@autometa/openapi": "workspace:^1.0.0",
+    "@autometa/suite-tree": "workspace:^1.1.0",
     "undici": "^7.0.0"
   },
   "peerDependenciesMeta": {
