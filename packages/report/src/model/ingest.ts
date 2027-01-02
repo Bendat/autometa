@@ -2,6 +2,7 @@ import type * as cm from "@cucumber/messages";
 
 import {
   FEATURE_FAILURE_MEDIA_TYPE,
+  ASSERTION_MEDIA_TYPE,
   HTTP_EXCHANGE_MEDIA_TYPE,
   RUN_MEDIA_TYPE,
   SCENARIO_OUTCOME_MEDIA_TYPE,
@@ -36,6 +37,9 @@ import {
   type StepRes,
   type TreeNode,
 } from "./types.js";
+
+/** The attachments whose time is kept: the ones a timeline places. */
+const TIMED_MEDIA_TYPES: ReadonlySet<string> = new Set([HTTP_EXCHANGE_MEDIA_TYPE, ASSERTION_MEDIA_TYPE]);
 
 const toMs = (
   time: { seconds: number | string; nanos: number } | undefined
@@ -765,7 +769,7 @@ export class RunReader {
       fileName: attachment.fileName,
       body: attachment.body,
       base64: attachment.contentEncoding === "BASE64",
-      ...(attachment.mediaType === HTTP_EXCHANGE_MEDIA_TYPE && attachment.timestamp
+      ...(TIMED_MEDIA_TYPES.has(attachment.mediaType) && attachment.timestamp
         ? { at: toMs(attachment.timestamp) }
         : {}),
     };
