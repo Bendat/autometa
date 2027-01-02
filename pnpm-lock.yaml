@@ -1775,9 +1775,6 @@ importers:
       '@autometa/errors':
         specifier: workspace:*
         version: link:../errors
-      '@autometa/suite-tree':
-        specifier: workspace:*
-        version: link:../suite-tree
     devDependencies:
       '@autometa/executor':
         specifier: workspace:*
@@ -1785,6 +1782,9 @@ importers:
       '@autometa/messages':
         specifier: workspace:*
         version: link:../messages
+      '@autometa/suite-tree':
+        specifier: workspace:*
+        version: link:../suite-tree
       '@playwright/test':
         specifier: ^1.51.0
         version: 1.57.0

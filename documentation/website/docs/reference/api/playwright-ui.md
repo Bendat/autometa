@@ -15,7 +15,7 @@ slug: /reference/api/playwright-ui
 import { button, by, checkbox, component, element, input, link, list, locatorMatchers, on, page, select, state, text } from "@autometa/playwright/ui";
 ```
 
-The package takes `@playwright/test` (`^1.51.0`) as a peer dependency, and depends on `@autometa/assertions` and `@autometa/suite-tree` for the matchers. The root `@autometa/playwright` exports nothing.
+The package takes `@playwright/test` (`^1.51.0`) and `@autometa/suite-tree` as peer dependencies, and depends on `@autometa/assertions`. The root `@autometa/playwright` exports nothing.
 
 ## Locators
 
