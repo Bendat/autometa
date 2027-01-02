@@ -10,6 +10,7 @@ import {
   count,
   duration,
   endedWorkersText,
+  lateStartsText,
   LEVEL_WORD,
   metricKind,
   modelLength,
@@ -306,7 +307,7 @@ export function scenarioFlagList(record: LoadSummaryRecord, scenario: string): F
   }
   if (entry && entry.late > 0) {
     flags.push(
-      flagOf({ tone: "warn", kind: "Late starts", figure: count(entry.late), detail: `${plural(entry.late, "iteration")} started late` })
+      flagOf({ tone: "warn", kind: "Late starts", figure: count(entry.late), detail: lateStartsText(entry.late) })
     );
   }
   if (outside > 0) {
@@ -812,7 +813,7 @@ export function runFlags(record: LoadSummaryRecord): Flag[] {
   const outside = record.steps.filter((step) => !step.setUp && breakdownOf(step).outsideShare >= OUTSIDE_REQUESTS_FLAG).length;
   return [
     ...(ungated > 0 ? [flagOf({ tone: "warn", kind: "Errors", figure: count(ungated), detail: `${plural(ungated, "iteration")} failed, and no threshold gates them` })] : []),
-    ...(late > 0 ? [flagOf({ tone: "warn", kind: "Late starts", figure: count(late), detail: `${plural(late, "iteration")} started late` })] : []),
+    ...(late > 0 ? [flagOf({ tone: "warn", kind: "Late starts", figure: count(late), detail: lateStartsText(late) })] : []),
     ...(outside > 0
       ? [flagOf({ tone: "warn", kind: "Outside requests", figure: plural(outside, "step"), detail: `${plural(outside, "step")} with half or more of their time outside requests` })]
       : []),

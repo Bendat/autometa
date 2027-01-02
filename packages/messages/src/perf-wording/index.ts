@@ -533,6 +533,17 @@ type Generator = NonNullable<LoadSummaryRecord["generator"]>;
 export const generatorBottleneckText = ({ loopDelayP99Ms, overloadedWindows }: Pick<Generator, "loopDelayP99Ms" | "overloadedWindows">): string =>
   `The load generator may have been the bottleneck: its event loop was held up by ${duration(loopDelayP99Ms)} (p99) for ${duration(overloadedWindows * 1000)}, so the latencies include its own queueing; fewer virtual users, or more workers, would measure the target more truly.`;
 
+/**
+ * How late an iteration may start and still be on time. A start can be no more prompt than the generator's event loop,
+ * which generator health holds healthy while its p99 delay stays under the same 50 ms: later than that, the schedule
+ * itself slipped (an arrival waited for a free user, a paced user fell behind, the generator was overloaded). Either
+ * way, an iteration's latency counts from when it was due.
+ */
+export const LATE_START_MS = 50;
+
+/** The iterations of a scenario that started late, as the summary and the Load tab say them. */
+export const lateStartsText = (late: number): string => `${plural(late, "iteration")} started more than ${duration(LATE_START_MS)} late`;
+
 /** Of the main process of a load with workers: it runs no iteration, so no latency holds its delay. */
 export const mainProcessLagText = ({ loopDelayP99Ms }: Pick<NonNullable<Generator["mainProcess"]>, "loopDelayP99Ms">): string =>
   `The main process fell behind merging the workers' figures (loop delay p99 ${duration(loopDelayP99Ms)}); the live line and the stop checks may lag.`;

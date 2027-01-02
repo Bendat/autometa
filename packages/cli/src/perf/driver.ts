@@ -5,6 +5,8 @@
  *
  * The driver knows nothing of scenarios or the executor: `pick` chooses what to run and `iterate` runs it.
  */
+import { LATE_START_MS } from "@autometa/messages/internal";
+
 import { arrivalOffsets, type ArrivalShare, type Stage } from "./schedule";
 
 /** Where the driver reads the time and waits. Real code passes `performance.now` and `setTimeout`; tests a fake. */
@@ -25,7 +27,7 @@ export interface CompletedIteration<T, R = unknown> {
   readonly latencyMs: number;
   /** From its start to its end. */
   readonly serviceMs: number;
-  /** It started more than a millisecond after it was due. */
+  /** It started more than `LATE_START_MS` (50 ms) after it was due: later than timer jitter explains. */
   readonly late: boolean;
   readonly result: R;
 }
@@ -87,7 +89,6 @@ export interface OpenModelSummary {
   readonly dropped: number;
 }
 
-const LATE_MS = 1;
 
 async function timed<T, R>(
   options: DriverOptions<T, R>,
@@ -107,7 +108,7 @@ async function timed<T, R>(
     endedAt,
     latencyMs: endedAt - dueAt,
     serviceMs: endedAt - startedAt,
-    late: startedAt - dueAt > LATE_MS,
+    late: startedAt - dueAt > LATE_START_MS,
     result,
   });
 }

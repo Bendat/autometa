@@ -607,7 +607,7 @@ export interface LoadSummaryRecord {
     readonly latency: LoadHistogram;
     readonly service: LoadHistogram;
     readonly errors: number;
-    /** Iterations that started more than a millisecond after they were due. */
+    /** Iterations that started more than 50 ms after they were due: later than timer jitter explains. */
     readonly late: number;
   }[];
   /** Per step, in the scenario it ran in; pooled across scenarios by `definition`. */
