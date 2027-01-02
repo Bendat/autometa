@@ -3,6 +3,6 @@
 "@autometa/cli": patch
 ---
 
-Part of performance mode (`autometa perf`, landing in stages): a load's schedule end and its tear-down are bounded by
-its grace, as a stop is. A load-summary record's teardown failures gain a `timeout` kind, a tear-down still running
-when the grace ran out, with the fixture or hook it was inside when that is known.
+Performance mode: a load's tear-down is bounded by its grace, after a stop, a failure or the end of its schedule. A
+tear-down still running when the grace runs out is a teardown failure of kind `timeout` in the load-summary record,
+with its `graceMs` and, when it is known, the fixture or hook it was still in, and the load goes on to its summary.
