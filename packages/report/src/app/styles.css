@@ -4419,7 +4419,7 @@ button.row-body:hover {
 }
 .tl-step,
 .tl-k-step {
-  background: color-mix(in srgb, var(--muted) 45%, var(--surface));
+  background: color-mix(in srgb, var(--muted) 75%, var(--surface));
 }
 .tl-http-bar,
 .tl-k-http {
