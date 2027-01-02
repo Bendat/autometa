@@ -278,7 +278,7 @@ describe("panels from modules named at build time", () => {
     expect(feature.getElementById("feature-body")?.textContent).toBe("Brew Buddy - Menu module discovery 2");
 
     const scenario = await open(RUN, `#/s/${keyOf(RUN, MENU)}`, opts);
-    expect(tabs(scenario)).toEqual(["Steps", "Details", "Hello scenario"]);
+    expect(tabs(scenario)).toEqual(["Steps", "Timeline", "Details", "Hello scenario"]);
     scenario.getElementById("tab-p-hello")?.click();
     await tick();
     const counter = scenario.getElementById("counter");
@@ -528,7 +528,7 @@ describe("panels from modules named at build time", () => {
     expect(mine(feature)).toBeUndefined();
 
     const scenario = await open(RUN, `#/s/${keyOf(RUN, MENU)}`, opts);
-    expect(tabs(scenario)).toEqual(["Steps", "Details", "Mine (steps)", "Mine (details)"]);
+    expect(tabs(scenario)).toEqual(["Steps", "Timeline", "Details", "Mine (steps)", "Mine (details)"]);
     expect(text(scenario)).toContain("the common steps are loaded");
     const builtInSteps = text(scenario);
     await choose(scenario, "Mine (steps)");

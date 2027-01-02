@@ -7,6 +7,7 @@ import { runHookScope } from "@autometa/executor/internal";
 import { redacting } from "./env-runtime";
 import { DEFAULT_SETTLE_GRACE_MS, ScopeStore } from "./fixture-scopes";
 import { teardownFailuresOf, withTeardownOrigins, type TeardownOrigin } from "./teardown-failure";
+import { inTeardownOf } from "./teardown-progress";
 import type { NamedValues } from "./world-identity";
 
 /**
@@ -144,7 +145,8 @@ async function endScopes(epoch: Epoch): Promise<void> {
   for (const level of ["worker", "run"] as const) {
     const kind = level === "run" ? "afterRun" : "afterAll";
     for (const hook of hooks.filter((entry) => entry.level === level)) {
-      await attempt(hook.run, kind, hook.name);
+      const place = { kind: "hook", name: hook.name ?? (level === "run" ? "AfterRun" : "AfterAll") } as const;
+      await attempt(() => inTeardownOf(place, hook.run), kind, hook.name);
     }
     // The teardowns and cleanups of this scope run outside every hook the runner knows of, so they get a hook's scope here:
     // an assertion one of them forgets to await fails the end of the run, and does not surface later as an unhandled rejection.

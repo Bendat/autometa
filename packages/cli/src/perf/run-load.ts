@@ -6,7 +6,8 @@
 import type { EventDispatcher } from "@autometa/events";
 import { installConsoleCapture, isConsoleCaptured, releaseConsoleCapture } from "@autometa/executor/internal";
 import type { LoadTeardownFailure } from "@autometa/messages";
-import { teardownText } from "@autometa/messages/internal";
+import { teardownText, teardownTimeoutError } from "@autometa/messages/internal";
+import { watchTeardown } from "@autometa/suite-tree/internal";
 
 import { createPicker, runClosed, runOpen, type DriverClock, type OpenModelSummary } from "./driver";
 import type { ExemplarRecorder } from "./exemplar-recorder";
@@ -15,7 +16,7 @@ import { groupSeed } from "./groups";
 import { loadScenarioId, SMOKE_USER_ID, type LoadRuntime, type LoadScenario } from "./load-runtime";
 import { LoadMeasurements, type LoadFigures, type LoadMeasurementsOptions } from "./measurements";
 import { periodAt, type PeriodPlan } from "./periods";
-import type { LoadModel } from "./model";
+import { lengthOf, type LoadModel } from "./model";
 import type { GroupSpan, LoadOutcome, RanLoad, SmokeFailure } from "./outcome";
 import type { Stage } from "./schedule";
 import { SeriesRecorder, type SeriesBuilder, type SeriesPlan, type SeriesSecond } from "./series";
@@ -91,6 +92,8 @@ export interface RunLoadOptions {
     readonly arrivals?: OpenModelSummary;
     /** Of those, the paced closed models' slots: absent when the load has had none. */
     readonly paced?: OpenModelSummary;
+    /** The iterations running as the window ends: what a worker the grace ends is known to have abandoned (D-228). */
+    readonly inFlight: number;
   }) => void;
   /**
    * Keeps the load over time (PF57): what `plan` names, second by second. `builder` puts the seconds into the outcome's
@@ -102,6 +105,11 @@ export interface RunLoadOptions {
    * tear-down: worker processes (PF38). What it returns is the load's figures.
    */
   readonly drive?: () => Promise<Omit<RanLoad, "kind" | "seed" | "stopped">>;
+  /**
+   * Awaited once the set-up is done (or was stopped before it began), before anything of the load: a worker reports
+   * ready here and waits for the pool's start, so its schedule is counted from the start, and set-up from none.
+   */
+  readonly afterSetUp?: () => Promise<void>;
   /** Keeps a few measured iterations in full (PF22): the outcome's `exemplars` are what it held. */
   readonly exemplars?: ExemplarRecorder;
   /**
@@ -182,6 +190,19 @@ async function waitUntil(clock: DriverClock, at: number, signal: AbortSignal | u
   }
 }
 
+/**
+ * When a load's schedule is planned to end, on its clock: the last of its plans' ends, a plan with no length of its own
+ * ending at the ceiling. None when a plan has neither, and then only a stop or a failure starts the grace.
+ */
+function plannedEnd(plans: readonly Plan[], loadStart: number, limitMs: number | undefined): number | undefined {
+  const ends = plans.map((plan) => {
+    const length = lengthOf(plan.model);
+    if (length !== undefined) return loadStart + plan.startAtMs + plan.warmUpMs + length;
+    return limitMs === undefined ? undefined : loadStart + limitMs;
+  });
+  return ends.every((end) => end !== undefined) ? Math.max(...(ends as number[])) : undefined;
+}
+
 /** What one stream of the load runs: a group, or the whole of a load with one model. */
 interface Plan {
   readonly name: string;
@@ -260,7 +281,21 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
   const tearDown = async (smokePassOnly: boolean): Promise<LoadTeardownFailure[]> => {
     options.onPhase?.("tear-down");
     if (!setUpBegun) return [];
-    return (await load.tearDown()).map((failure) =>
+    // The tear-down has the grace too (D-228): one still running then is a failure of its own, named by the fixture or
+    // hook it was inside, and the load goes on to its summary.
+    const graceMs = options.graceMs ?? STOP_GRACE_MS;
+    const watch = watchTeardown();
+    const graceOver = new AbortController();
+    const torn = watch.run(() => load.tearDown());
+    const ended = await Promise.race([torn, clock.sleep(graceMs, graceOver.signal).then(() => undefined)]);
+    graceOver.abort();
+    if (ended === undefined) {
+      // What it says once it does end is not waited for.
+      torn.catch(() => undefined);
+      const during = watch.current();
+      return [{ kind: "timeout", graceMs, ...(during ? { during } : {}), error: teardownTimeoutError(graceMs, during), count: 1 }];
+    }
+    return ended.map((failure) =>
       teardownFailureOf(failure, smokePassOnly || (options.smoke !== false && failure.virtualUser === SMOKE_USER_ID))
     );
   };
@@ -274,6 +309,8 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       setUpBegun = true;
       await load.setUp();
     }
+    // Set up, or stopped before it: a worker says it is ready, and waits for the pool to start every worker together.
+    await options.afterSetUp?.();
     if (!stopped() && options.smoke !== false) {
       options.onPhase?.("smoke");
       // The smoke gate: each scenario once, untimed. One that fails here would fail every iteration.
@@ -434,6 +471,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
               series: series?.drain() ?? [],
               ...(arrived ? { arrivals: arrived } : {}),
               ...(slots ? { paced: slots } : {}),
+              inFlight: running,
             });
             sent = iterations;
             if (live) sentArrivals = { ...live };
@@ -549,17 +587,28 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
         await ended;
         if (running > 0) await new Promise<void>((resolve) => (idle = resolve));
       };
-      // Stopped or failed, the load waits for those running at most the grace, from the stop or the first failure.
+      // The load waits for those running at most the grace: from the stop, the first failure, or the schedule's
+      // planned end, whichever comes first (D-228). Nothing in a load waits without a bound.
       const graceOver = new Promise<void>((resolve) => {
-        const arm = (): void => void clock.sleep(options.graceMs ?? STOP_GRACE_MS, over.signal).then(resolve);
+        let armed = false;
+        const arm = (): void => {
+          if (armed) return;
+          armed = true;
+          void clock.sleep(options.graceMs ?? STOP_GRACE_MS, over.signal).then(resolve);
+        };
         if (halt.signal.aborted) arm();
         else halt.signal.addEventListener("abort", arm, { once: true });
+        const end = plannedEnd(plans, loadStart, options.limitMs);
+        if (end !== undefined) void waitUntil(clock, end, over.signal).then(() => (over.signal.aborted ? undefined : arm()));
       });
       await Promise.race([quiet(), graceOver]);
       abandoned = running;
       // A share with no group has nothing to run, and still measures (nothing) like any other.
       if (!halt.signal.aborted) begin();
     } finally {
+      // However the wait ended (the grace ran out, a stop, a failure, or every driver is done), no driver starts another
+      // iteration: one the grace abandoned may still end and leave its driver free to go on.
+      halt.abort();
       signal?.removeEventListener("abort", stop);
       finished = true;
       over.abort();

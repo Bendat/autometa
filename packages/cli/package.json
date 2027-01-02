@@ -65,7 +65,8 @@
     "fast-glob": "^3.3.2",
     "picocolors": "^1.1.1",
     "picomatch": "^4.0.7",
-    "source-map-support": "^0.5.21"
+    "source-map-support": "^0.5.21",
+    "undici": "^7.30.5"
   },
   "devDependencies": {
     "@autometa/openapi": "workspace:*",
