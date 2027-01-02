@@ -41,17 +41,18 @@ export function workerTeardownFailure(worker: number, message: string): LoadTear
 /** How many different errors of one fixture or hook are kept; the rest are counted together in one more entry. */
 export const TEARDOWN_ERRORS_KEPT = 5;
 
-const subjectOf = (failure: LoadTeardownFailure): string =>
-  JSON.stringify(
-    failure.kind === "worker"
-      ? [failure.kind, failure.worker]
-      : [failure.kind, failure.name, failure.kind === "fixture" ? failure.scope : failure.hook]
-  );
+const subjectOf = (failure: LoadTeardownFailure): string => {
+  if (failure.kind === "worker") return JSON.stringify([failure.kind, failure.worker]);
+  if (failure.kind === "timeout") return JSON.stringify([failure.kind, failure.graceMs, failure.during?.kind, failure.during?.name]);
+  return JSON.stringify([failure.kind, failure.name, failure.kind === "fixture" ? failure.scope : failure.hook]);
+};
 
 /** Two entries as one: their counts added, and the smoke pass's part kept. */
 const together = (a: LoadTeardownFailure, b: LoadTeardownFailure): LoadTeardownFailure => {
   const count = a.count + b.count;
-  return a.kind !== "worker" && b.kind !== "worker" && b.smokePass ? { ...a, count, smokePass: true } : { ...a, count };
+  return (a.kind === "fixture" || a.kind === "hook") && (b.kind === "fixture" || b.kind === "hook") && b.smokePass
+    ? { ...a, count, smokePass: true }
+    : { ...a, count };
 };
 
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);

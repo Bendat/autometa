@@ -169,8 +169,8 @@ a masked field differs: $.token
 When the masked value is all that differs, there are no two sides to show, and the failure says only where to look:
 
 ```text
-ensure(received).toEqual(expected)
-Expected values to be deeply equal
+matches(expected)
+Expected the received value to match
 
 a masked field differs: $.token
 ```

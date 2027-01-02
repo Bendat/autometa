@@ -134,7 +134,18 @@ Each action names one request (`request`, `operation`, or `call`) and can shape 
 | `returns` | a schema per status or status class, for the responses that status selects | `returns: { 201: OrderSchema, "4xx": ProblemSchema }` |
 | `succeeds`, `fails` | the statuses the outcome steps accept (section 5); `succeeds` is also what setup must be answered with | `succeeds: [201, 202]` |
 | `mustSucceed` | whether the step fails when the answer is outside `succeeds` ([a request as setup](#a-request-as-setup)). Default `true` through `Given`, `false` through `When` | `mustSucceed: false` |
-| `storeAs` | the response phrase the result is stored under | `storeAs: "order"` |
+| `storeAs` | optional: the response slot the result is stored in | `storeAs: "order"` |
+
+Leave `storeAs` out when nothing reads the response later, as for setup that only has to succeed:
+
+```ts
+actions: {
+  "the till is open": { keyword: "Given", request: "PUT /till" },
+  "the barista rings the bell": { request: "POST /bell" },
+},
+```
+
+Nothing is stored, so no check or outcome step can read it. A `Given` still fails when its request is refused, and the failure names the step in place of a response phrase.
 
 The verb in `request` is one of `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `QUERY`, `HEAD` and `OPTIONS`, in any case. A search that sends its criteria in a body is `request: "QUERY /shops/{shop}/orders/search"` with `body` (a template or a function) and `args` for the route variables; `storeAs` keeps the response as for any other request. A verb outside that list is [AM4501](../../reference/technical/error-codes.md#am4501).
 
@@ -427,6 +438,26 @@ In `matches`, `contains`, `header`, docStrings, and check tables, `#` tokens tra
 - **`matches`** checks exact structure (keys must match; array order and length matter).
 - **`contains`** compiles recursively to nested `is.objectContaining(...)` and `is.arrayContaining(...)` (and `is.any(Array)` for empty `[]`), so extra keys and extra array elements are allowed at any depth.
 
+A failure is headed by the key, and its diff shows only what the placeholders did not accept. A value a marker accepted is written as it was received; a marker that refused its value stays as you wrote it:
+
+```text
+matches(expected)
+Expected the received value to match
+
+Expected: {"drink": "latte", "id": "ord_1", "lines": [{"sku": "cup"}]}
+Received: {"drink": "mocha", "id": "ord_1", "lines": [{"sku": "cup"}]}
+
+- Expected
++ Received
+
+  Object {
+-   "drink": "latte",
++   "drink": "mocha",
+    "id": "ord_1",
+```
+
+Here the check said `matches: { id: "#string", drink: "latte", lines: "#array" }`, and only `drink` is a difference. Under `contains`, keys and list items the check does not name are not differences either, and an item it does name is compared with the received item most like it.
+
 ### Checking a response that is not JSON
 
 A check compares the body with a payload, and the client reads the body by its `Content-Type` first: a JSON type is parsed, `text/*` and XML are strings, anything else is a `Uint8Array`. A body that is not JSON cannot match an object, so the check fails with a message that names the kind of body, where it would otherwise show a diff of a string against an object:
@@ -546,7 +577,7 @@ checks: {
 },
 ```
 
-Pass the anchor node as the first argument (`defineHttpSteps(ordersNode, "orders", { ... })`) when escapes need your node's typed `app`, `env`, or custom parameter types. Hand-written steps can also read mapped slots read-only through `cafeOrderSteps.state.order.get()` and `.has()`.
+Pass the anchor node as the first argument (`defineHttpSteps(ordersNode, "orders", { ... })`) when escapes need your node's typed `app`, `env`, or custom parameter types. `.with(...)` on such a pack keeps them. Hand-written steps can also read mapped slots read-only through `cafeOrderSteps.state.order.get()` and `.has()`.
 
 ## 7. Multi-service OpenAPI routing and `.with({ http })`
 
@@ -557,6 +588,42 @@ Actions using `operation: "<operationId>"` inspect every `httpClient(...)` fixtu
 - **2+ matches:** throws [`AM4321`](../../reference/technical/error-codes.md#am4321) naming the conflicting clients.
 
 Derived `app` fixtures opt in explicitly via `clients: ["http", "loyaltyApi"]` on `defineHttpSteps(...)` or `pack.with({ clients: ["http", "loyaltyApi"] })`. For a single client, re-target with `pack.with({ http: "loyaltyApi" })`; if that client has no attached `spec`, `defineHttpSteps` falls back to the operation's validated metadata from its own `spec`/`specs`.
+
+`clients` works on an anchored pack too:
+
+```ts
+export const backOfficeSteps = defineHttpSteps(root, "back-office", {
+  clients: ["backOffice"],
+  responses: { refund: "Refund" },
+  actions: { "the manager refunds the order": { request: "POST /refunds", storeAs: "refund" } },
+});
+```
+
+### A client held by something else
+
+A client often belongs to a class of your own rather than being a fixture. An anchored pack takes `http`, a function of the node's world that gives the client, so you need no fixture that only exposes it:
+
+```ts title="src/packs/admin-steps.ts"
+import { defineHttpSteps } from "@autometa/autometa/http/steps";
+import { root } from "../suite"; // its fixtures include adminApi: () => new AdminApi()
+
+export const adminSteps = defineHttpSteps(root, "admin", {
+  http: (world) => world.app.adminApi.client,
+  responses: { shop: "Shop" },
+  actions: {
+    "the manager opens the shop": { request: "POST /shops/current/open", storeAs: "shop" },
+  },
+  checks: { "the shop is open": { response: "shop", status: 200 } },
+});
+```
+
+The function is read at each request, and may be async. It is typed from the anchor, so a fixture the node lacks does not compile. `http` also takes a fixture's name, or a client itself (`HTTP.create({ ... })`), and `.with({ http })` takes the same three on an anchored pack:
+
+```ts
+export const auditSteps = adminSteps.with({ name: "audit-admin", http: (world) => world.app.auditApi.client });
+```
+
+Give two such copies their own `name`: a function has no name to make one from. `http` and `clients` do not go together. A client your class made with `HTTP.create` records its calls for `ensure.http.last(...)` only with the [ledger plugin](../../reference/api/http-client.md#the-exchange-ledger) (`ledgerPlugin()`); a failed mapped check shows its exchange either way.
 
 An `operation:` action has no `request:`: the method and route come from the spec, and the body, headers, and `storeAs` are the same as any action. The cafe example maps two operations from two specs in one pack (`examples/suite-tree-cafe/src/packs/cafe-http-steps.ts`):
 

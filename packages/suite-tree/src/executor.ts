@@ -37,6 +37,7 @@ import { timeoutMilliseconds } from "./options";
 import { PROCESS_HOOKS } from "./process-hooks";
 import { scenarioStateOf, slotsSeenBy } from "./scenario-state";
 import { buildAssertions } from "./world-assertions";
+import { inTeardownOf } from "./teardown-progress";
 import {
   getRegistry,
   type EnvironmentRequest,
@@ -1201,8 +1202,12 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
     const isRuleHook = registration.hook === "BeforeRule" || registration.hook === "AfterRule";
     const scope = isRuleHook || registration.hook === "BeforeFeature" || registration.hook === "AfterFeature" ? "feature" : "scenario";
     const register = surface[HOOK_NAMES[registration.hook] as string] as unknown as (...args: unknown[]) => object;
+    // A feature's or a rule's end is part of a load's tear-down: a watched one says which hook it is in (D-228).
+    const ending = registration.hook === "AfterFeature" || registration.hook === "AfterRule";
+    const ended = { kind: "hook", name: registration.options.name ?? registration.hook } as const;
+    const inPlace = (work: () => unknown): unknown => (ending ? inTeardownOf(ended, async () => await work()) : work());
     const handler = ({ world, metadata }: { world: unknown; metadata?: HookLifecycleMetadata }) =>
-      redacting(() => {
+      inPlace(() => redacting(() => {
         // A feature that does not meet its `requires` runs none of its hooks.
         if (mayRun() !== undefined) {
           return undefined;
@@ -1213,7 +1218,7 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
         return withStep(raw, tree, { node: nodeChain[nodeChain.length - 1]?.path ?? "root", scope, soft: modeOf(nodeChain) === "soft", hook: registration.hook, meta: metadata, ...(timeout !== undefined ? { timeout } : {}) }, (invocation) =>
           runHandler(tree, invocation, registration.handler, () => registration.handler.apply(tree, [tree]))
         );
-      });
+      }));
     return register(
       ...hookCall(registration, handler, {
         ...optionsOf(registration.options),

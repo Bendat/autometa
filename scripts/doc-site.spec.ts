@@ -111,12 +111,14 @@ describe("the checks", () => {
       "autometa generate openapi --check && autometa-report reports/*.ndjson -o r.html",
       "```",
       "Run `autometa report` next.",
+      "Quote `autometa --version --verbose` or `autometa -V --verbose`, not `autometa --verbose`.",
     ].join("\n");
     expect(commandProblems(page, program).map((found) => `${found.line} ${found.message}`)).toEqual([
       "2 autometa run has no option --env",
       '3 autometa-report reads "build" as a run file; it has no subcommands',
       '4 autometa has no command "project"',
       '7 autometa has no command "report"',
+      "8 autometa has no option --verbose",
     ]);
   });
 

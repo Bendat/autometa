@@ -42,9 +42,15 @@ A key with no near match is named without a suggestion, and a key that belongs t
 | `functions` | a record of names to functions | Functions a placeholder may call besides the built-ins: `#(cents(price))` ([mapped steps, part 2](../../how-to/http-and-apis/mapped-http-steps.md#functions)) |
 | `envelope` | an [envelope](./http-envelopes.md) | What the actions' `message` is wrapped in, and a check's `message` is unwrapped with ([messages in envelopes](../../how-to/http-and-apis/mapped-http-steps.md#messages-in-envelopes)) |
 
+After a suite-tree node, `defineHttpSteps(node, name, config)` takes the same keys, which type the mapping's world from the node, and one more:
+
+| Key | Takes | Meaning |
+| --- | --- | --- |
+| `http` | a client fixture name, a client, or `(world) => client` | The client every action of the pack sends through ([mapped steps, part 7](../../how-to/http-and-apis/mapped-http-steps.md#a-client-held-by-something-else)). Not with `clients`. Without an anchor it is [`AM4501`](../technical/error-codes.md#am4501) |
+
 ### An action
 
-Every action takes `args`, `keyword`, `table`, `succeeds`, `fails`, `mustSucceed` and `storeAs`, and one target:
+Every action takes `args`, `keyword`, `table`, `succeeds`, `fails`, `mustSucceed` and `storeAs`, and exactly one target (`request`, `operation` or `call`):
 
 | Key | Takes | Target | Meaning |
 | --- | --- | --- | --- |
@@ -62,7 +68,7 @@ Every action takes `args`, `keyword`, `table`, `succeeds`, `fails`, `mustSucceed
 | `table` | a table configuration (below) | both | How the step's table is read |
 | `succeeds`, `fails` | a status or a list of them | both | The statuses the outcome steps accept ([mapped steps, part 5](../../how-to/http-and-apis/mapped-http-steps.md#5-generic-outcomes-httpoutcomesteps-and-migration-aid)). Defaults: the success statuses of the operation, or `2xx`; and `4xx` |
 | `mustSucceed` | `true` or `false` | both | Whether the step fails when the answer is outside `succeeds` ([a request as setup](../../how-to/http-and-apis/mapped-http-steps.md#a-request-as-setup)). Default `true` through `Given`, and an `And` or `But` after one; `false` otherwise |
-| `storeAs` | a declared response slot key | both | Where the result is stored. Required |
+| `storeAs` | a declared response slot key | both | Where the result is stored, for a check or an outcome step to read. Without it the response is not stored |
 
 ### A check
 
@@ -91,11 +97,13 @@ A check takes at least one of `status`, `matches`, `contains`, `header` or `chec
 
 | Key | Takes | Meaning |
 | --- | --- | --- |
-| `http` | a client fixture name | Routes the pack through that client ([mapped steps, part 7](../../how-to/http-and-apis/mapped-http-steps.md#7-multi-service-openapi-routing-and-with-http-)) |
+| `http` | a client fixture name; on an anchored pack also a client, or `(world) => client` | Routes the pack through that client ([mapped steps, part 7](../../how-to/http-and-apis/mapped-http-steps.md#7-multi-service-openapi-routing-and-with-http-)) |
 | `space` | `"app"` or `"top"` | Where that client is looked up, when it is not on the node |
 | `clients` | an array of client fixture names | The clients the pack may route through, by name |
 | `specs` | an array of OpenAPI specs | The specs its `operation:` actions resolve against |
 | `name` | a string | The name the pack shows in `autometa steps` and in messages |
+
+The copy needs the client it names. A copy of an anchored pack needs the anchor's world too, so its functions keep their `app` and `env`.
 
 A key the copy does not take is refused where the copy is made, as [`AM4501`](../technical/error-codes.md#am4501). The message names the line that calls `.with(...)`, not the line that defined the pack, so a pack defined in `src/packs/cafe-http-steps.ts` and re-targeted in `src/features/steps/cafe.ts` gives:
 

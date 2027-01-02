@@ -64,6 +64,9 @@ export const CONFIG_KEYS: readonly string[] = [
   "envelope",
 ];
 
+/** The keys of `defineHttpSteps(node, name, config)`. */
+export const ANCHORED_CONFIG_KEYS: readonly string[] = [...CONFIG_KEYS, "http"];
+
 /** The keys of an action that makes a request, by `request` or by `operation`. */
 export const REQUEST_ACTION_KEYS: readonly string[] = [
   "args",

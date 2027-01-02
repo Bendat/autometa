@@ -201,7 +201,13 @@ const checkEach = async (model: ProjectModel, plan: ProjectPlan, loaded: LoadedP
 
   for (const scenario of plan.scenarios) {
     // A suite tree has an environment for each node: its parameter types are its own and its ancestors'.
-    const environment = environmentOfNode?.(scenario.node);
+    // A config group or module that the tree gives no node runs on the nearest node above it, as a run does.
+    let node: string | undefined = scenario.node;
+    let environment = environmentOfNode?.(node);
+    while (environment === undefined && environmentOfNode !== undefined && node !== "root") {
+      node = node.includes("/") ? node.slice(0, node.lastIndexOf("/")) : "root";
+      environment = environmentOfNode(node);
+    }
     const registry = registryFrom(environment?.getPlan().parameterRegistry);
     const modelled = scenarios.get(`${scenario.uri}\0${scenario.scenario}`);
     // A definition on a node outside the feature's chain (global scoping) uses its owner's parameter types, as the run does: a

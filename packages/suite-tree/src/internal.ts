@@ -143,6 +143,7 @@ export type { SourceRef };
 export { currentVirtualUser, runAsVirtualUser } from "./virtual-user";
 export { teardownFailuresOf } from "./teardown-failure";
 export type { TeardownOrigin } from "./teardown-failure";
+export { inTeardownOf, watchTeardown, type TeardownPlace, type TeardownWatch } from "./teardown-progress";
 export { envOutcome } from "./env-runtime";
 export type { EnvOutcome, EnvOutcomeInput } from "./env-runtime";
 

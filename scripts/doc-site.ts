@@ -260,6 +260,8 @@ function autometaProblem(program: Command, args: readonly string[]): string | un
     if (word.startsWith("-")) {
       const [flag = "", value] = word.split("=", 2);
       if (flag === "--help" || flag === "-h" || (command === program && (flag === "--version" || flag === "-V"))) continue;
+      // `autometa --version --verbose` is read before the parser (`runCli`), so the program declares no `--verbose`.
+      if (command === program && flag === "--verbose" && args.some((arg) => arg === "--version" || arg === "-V")) continue;
       const option = optionOf(command, flag);
       if (!option) return `${path.join(" ")} has no option ${flag}`;
       if (value === undefined && option.required) at += 1;

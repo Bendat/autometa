@@ -802,6 +802,7 @@ function buildTechnicalHttpStepsPack<
           actual: subject.data,
           shown: shownSubject(res, source, masking),
           expected: expectedCompiled,
+          step: mode,
         });
         const recorded = {
           label: `${source === undefined ? "body" : nameMessage(source.at)} of ${responsePhrase}`,
@@ -894,6 +895,7 @@ function buildTechnicalHttpStepsPack<
           actual: attributes,
           shown: shownAttributes(res, { envelope, at }, masking) ?? attributes,
           expected,
+          step: "contains" as const,
         });
         const recorded = {
           label: `message attributes at "${at}" of ${responsePhrase}`,
