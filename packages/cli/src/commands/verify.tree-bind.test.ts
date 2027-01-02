@@ -352,7 +352,7 @@ root.Given("I move {order} to {table}", () => undefined);
       ["AM2110", 11],
     ]);
     expect(report.diagnostics[0]?.message).toContain("table nine has no number");
-    expect(JSON.stringify(report)).toContain("2 steps convert arguments with the scenario's world");
+    expect(JSON.stringify(report)).toContain("2 steps convert arguments with the scenario's world; they are checked when the scenario runs.");
     expect(JSON.stringify(report)).not.toContain("verify must not call resolve");
   });
 });
@@ -476,7 +476,7 @@ shop.Given("I open {order}", () => undefined);
 
     expect(report.diagnostics.map((entry) => [entry.code, entry.location?.line])).toEqual([["AM2110", 7]]);
     expect(report.diagnostics[0]?.message).toContain("no lost order");
-    expect(JSON.stringify(report)).toContain("1 step convert");
+    expect(JSON.stringify(report)).toContain("1 step converts arguments with the scenario's world; it is checked when the scenario runs.");
     expect(JSON.stringify(report)).not.toContain("verify must not call resolve");
   });
 });
