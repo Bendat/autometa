@@ -7,6 +7,9 @@ import { defineSuite, resetRegistry } from "@autometa/suite-tree";
 import { chromium, type Browser, type Page } from "@playwright/test";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+// Suite tree's own source and harness: a feature run as a host runs it, which is what holds a step to its timeout.
+import { defineSuite as defineHostSuite, resetRegistry as resetHostRegistry } from "../../suite-tree/src";
+import { runFeature } from "../../suite-tree/src/__tests__/run-feature";
 import { runStep } from "../src/__tests__/tree-step";
 import { button, by, checkbox, input, list, locatorMatchers, on, page, text, component } from "../src/ui";
 
@@ -193,5 +196,22 @@ describe.skipIf(!hasBrowser)("the locator matchers in a browser", () => {
     expect(two.error.message).toContain("strict mode violation");
     const missing = await run((ensure, order) => ensure(order.missing).not.toHaveText("x", within));
     expect(missing.error).toBeInstanceOf(EnsureError);
+  });
+
+  it("is ended by the step's timeout, however long `within` is", async () => {
+    resetHostRegistry();
+    const suite = defineHostSuite({ assertions: { matchers: { ...locatorMatchers } } }) as any;
+    let started = 0;
+    suite.Given("the order is ready", { timeout: 500 }, async ({ ensure }: { ensure: Ensure }) => {
+      started = Date.now();
+      await ensure(on(browserPage, OrderPage).status).toHaveText("Ready", { within: "10s" });
+    });
+    const failures = await runFeature(suite, "Feature: F\n  Scenario: a\n    Given the order is ready\n");
+    const waited = Date.now() - started;
+
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toMatch(/timed out after 500ms/i);
+    expect(waited).toBeGreaterThanOrEqual(500);
+    expect(waited).toBeLessThan(5000);
   });
 });
