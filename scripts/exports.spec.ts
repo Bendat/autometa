@@ -61,6 +61,7 @@ const PINNED_SUBPATHS: Readonly<Record<string, readonly string[]>> = {
   // `./internal`: the words of a load's groups and periods, shared by cli and report; not for projects.
   "@autometa/messages": [".", "./testing", "./internal", "./terminal", "./view"],
   "@autometa/openapi": [".", "./generate", "./runner"],
+  "@autometa/playwright": [".", "./ui"],
   "@autometa/playwright-executor": ["."],
   "@autometa/playwright-loader": [".", "./register", "./reporter", "./world"],
   "@autometa/project": [".", "./pure", "./runtime", "./tree", "./testing"],

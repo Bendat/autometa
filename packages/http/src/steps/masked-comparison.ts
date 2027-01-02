@@ -27,6 +27,11 @@ export interface Comparison {
   readonly expected: unknown;
   /** Where `actual` stands among the field masks: the root of its body when it is not said. */
   readonly at?: Place;
+  /**
+   * The step this comparison is: `matches` or `contains`, whose expected side holds placeholders. Its failure is headed so,
+   * and diffs only what the placeholders did not accept. Without it the failure is the matcher's own.
+   */
+  readonly step?: "matches" | "contains";
 }
 
 /** What a walk asks of the place it is at, in a body or among headers: whether a mask names it, and what is under a key. */
@@ -279,6 +284,82 @@ function maskSide(
   return told(key !== undefined && ENCODED_MEMBERS.has(key) ? maskEncoded(expected, masking) : maskBodyFields(expected, masking));
 }
 
+/**
+ * `expected` with each placeholder that accepts what stands beside it in `actual` replaced by that value, so that a diff
+ * shows only what was not accepted. A placeholder that refuses its value stays as it is written.
+ */
+function accepted(expected: unknown, actual: unknown): unknown {
+  if (isMatcher(expected)) {
+    if (accepts(expected, actual)) return actual;
+    const kind = expected.toString();
+    if (kind === "ObjectContaining" && isPlain(actual)) {
+      // What it does not name is not part of the difference, so it is written as it was received.
+      return { ...actual, ...acceptedEntries(expected.sample as Record<string, unknown>, actual) };
+    }
+    if (kind === "ArrayContaining" && Array.isArray(actual)) {
+      return acceptedItems(expected.sample as readonly unknown[], actual);
+    }
+    return expected;
+  }
+  if (Array.isArray(expected) && Array.isArray(actual)) {
+    return expected.map((item, index) => (index < actual.length ? accepted(item, actual[index]) : item));
+  }
+  return isPlain(expected) && isPlain(actual) ? acceptedEntries(expected, actual) : expected;
+}
+
+/** The entries of `expected` read beside `actual`'s. A key that is not there, and need not be, is not written. */
+function acceptedEntries(expected: Record<string, unknown>, actual: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(expected).flatMap(([name, part]) => {
+      if (Object.prototype.hasOwnProperty.call(actual, name)) return [[name, accepted(part, actual[name])] as const];
+      return isMatcher(part) && accepts(part, undefined) ? [] : [[name, part] as const];
+    })
+  );
+}
+
+/**
+ * The list an `arrayContaining` is diffed as: the received one, where each item that none of them fits takes the place of
+ * the received item most like it, or else is added.
+ */
+function acceptedItems(expected: readonly unknown[], actual: readonly unknown[]): readonly unknown[] {
+  const taken = new Set<number>();
+  const missing = expected.filter((item) => {
+    const index = actual.findIndex((received) => fits(received, item));
+    if (index >= 0) taken.add(index);
+    return index < 0;
+  });
+  const written = [...actual];
+  for (const item of missing) {
+    const sample = isMatcher(item) ? item.sample : item;
+    let best = -1;
+    let most = 0;
+    for (const [index, received] of actual.entries()) {
+      if (taken.has(index) || !isPlain(sample) || !isPlain(received)) continue;
+      const alike = Object.keys(sample).filter((name) => fits(received[name], sample[name])).length;
+      if (alike > most) {
+        best = index;
+        most = alike;
+      }
+    }
+    if (best < 0) {
+      written.push(item);
+    } else {
+      taken.add(best);
+      written[best] = accepted(item, actual[best]);
+    }
+  }
+  return written;
+}
+
+/** The first block of a failed `matches` or `contains` step, in place of the matcher's `toEqual`. */
+const STEP_HEADINGS = {
+  matches: "matches(expected)\nExpected the received value to match",
+  contains: "contains(expected)\nExpected the received value to contain the expected values",
+} as const;
+
+const headed = (message: string, heading: string | undefined): string =>
+  heading === undefined ? message : [heading, ...message.split("\n\n").slice(1)].join("\n\n");
+
 /** The first block of a matcher's message: the call and the verdict, with no value in it. */
 const headerOf = (message: string): string => message.split("\n\n", 1)[0] ?? "";
 
@@ -286,15 +367,24 @@ const differenceNote = (differs: ReadonlySet<string>, what = "field"): string =>
   `a masked ${what} differs${differs.size > 0 ? `: ${[...differs].join(", ")}` : ""}`;
 
 /** The failure of `matcher` on two sides as they may be shown, with `note` for what that leaves unsaid. */
-function writtenAgain(error: Error, matcher: Comparator, shown: unknown, expected: unknown, note: string | undefined, what = "field"): string {
+function writtenAgain(
+  error: Error,
+  matcher: Comparator,
+  shown: unknown,
+  expected: unknown,
+  note: string | undefined,
+  what = "field",
+  heading?: string
+): string {
   try {
     compare(matcher, shown, expected);
   } catch (again) {
     // A matcher that throws on a masked value has not failed a comparison: its words are not the failure's.
     if (!(again instanceof EnsureError)) throw again;
-    return note === undefined ? again.message : `${again.message}\n\n${note}`;
+    const words = headed(again.message, heading);
+    return note === undefined ? words : `${words}\n\n${note}`;
   }
-  return `${headerOf(error.message)}\n\n${note ?? `a masked ${what} differs`}`;
+  return `${heading ?? headerOf(error.message)}\n\n${note ?? `a masked ${what} differs`}`;
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -348,12 +438,18 @@ function comparisonAgain(error: EnsureError, comparison: Comparison, masking: Ma
     masked = scrub(String(maskBodyFields(expected, masking)), hiddenValues(actual, shown));
   } else {
     written = withoutCycles(expected);
+    if (comparison.step !== undefined) {
+      const narrowed = accepted(written, actual);
+      // What fits the received value cannot say why it failed, so the sides stay as they were written.
+      if (!fits(actual, narrowed)) written = narrowed;
+    }
     masked = maskSide(written, actual, shown, at, undefined, masking, differs);
   }
-  if (masked === written && shown === actual) {
-    return error.message;
+  const heading = comparison.step === undefined || matcher === "toContain" ? undefined : STEP_HEADINGS[comparison.step];
+  if (masked === expected && shown === actual) {
+    return headed(error.message, heading);
   }
-  return writtenAgain(error, matcher, shown, masked, differs.size > 0 ? differenceNote(differs) : undefined);
+  return writtenAgain(error, matcher, shown, masked, differs.size > 0 ? differenceNote(differs) : undefined, "field", heading);
 }
 
 /** The words of a failed comparison of one header, with a masked header's value left out of both sides. */

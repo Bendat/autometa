@@ -1,4 +1,5 @@
-import { defineParameterType, defineSuite } from "@autometa/suite-tree";
+import { defineEnv, e } from "@autometa/env";
+import { defineParameterType, defineSuite, type StepPack } from "@autometa/suite-tree";
 import { debezium, nest, pubsubPush, type Message } from "../../envelopes";
 import type { HTTP } from "../../http";
 import type { HTTPResponse } from "../../http-response";
@@ -9,6 +10,8 @@ import { absent, defineHttpSteps, httpOutcomeSteps, httpSteps } from "../index";
 // Type-level tests: checked by `pnpm --filter @autometa/http type-check`.
 
 declare const http: HTTP;
+
+type PackNeed<P> = P extends StepPack<string, infer W, unknown, infer _S> ? W : never;
 
 const drink = defineParameterType({
   name: "drink",
@@ -329,3 +332,73 @@ defineHttpSteps("bad-message", {
     "it is applied": { response: "change", message: "yes", contains: {} },
   },
 });
+
+// Anchored packs take `clients` and `http`, and `with` keeps the anchor's world.
+class AdminApi {
+  readonly client = http;
+}
+
+const cafe = defineSuite({
+  env: defineEnv({ CAFE_URL: e.url().default("https://cafe.test") }),
+  fixtures() {
+    return {
+      http: httpClient({ baseUrl: "https://cafe.test" }),
+      adminApi: () => new AdminApi(),
+    };
+  },
+});
+
+export const anchoredClients = defineHttpSteps(cafe, "anchored-clients", {
+  clients: ["backOffice"],
+  responses: { order: "Anchored Order" },
+  actions: { "I order": { request: "POST /orders", storeAs: "order" } },
+});
+const _needsBackOffice: PackNeed<typeof anchoredClients> extends { readonly app: { readonly backOffice: HTTP } } ? true : false = true;
+const _keepsAdmin: PackNeed<typeof anchoredClients> extends { readonly app: { readonly adminApi: AdminApi } } ? true : false = true;
+
+export const anchoredSelector = defineHttpSteps(cafe, "anchored-selector", {
+  http: (world) => {
+    const _url: string = world.env.CAFE_URL;
+    // @ts-expect-error the world has no such fixture
+    world.app.menuApi;
+    return world.app.adminApi.client;
+  },
+  responses: { order: "Selected Order" },
+  actions: { "I order": { request: "POST /orders", storeAs: "order" } },
+});
+
+const retargeted = anchoredSelector.with({ http: "backOffice" });
+const _keepsEnv: PackNeed<typeof retargeted>["env"]["CAFE_URL"] extends string ? true : false = true;
+const _keepsApp: PackNeed<typeof retargeted>["app"] extends { readonly adminApi: AdminApi; readonly backOffice: HTTP } ? true : false = true;
+const reselected = anchoredSelector.with({ http: (world) => world.app.adminApi.client });
+const _keepsSelected: PackNeed<typeof reselected>["app"]["adminApi"] extends AdminApi ? true : false = true;
+const listed = anchoredSelector.with({ clients: ["backOffice"] });
+const _keepsListed: PackNeed<typeof listed>["app"] extends { readonly adminApi: AdminApi; readonly backOffice: HTTP } ? true : false = true;
+
+defineHttpSteps("unanchored-selector", {
+  // @ts-expect-error `http` is for anchored packs, whose world is known
+  http: "backOffice",
+  responses: { order: "Unanchored Order" },
+});
+// @ts-expect-error an unanchored pack is retargeted by a fixture's name
+basicPack.with({ http: () => http });
+
+// `storeAs` is optional, and checked when written.
+defineHttpSteps("no-store", {
+  responses: { order: "Unread Order" },
+  actions: { "I ping": { request: "POST /ping" } },
+});
+defineHttpSteps("wrong-store", {
+  responses: { order: "Wrong Order" },
+  // @ts-expect-error no such response
+  actions: { "I ping": { request: "POST /ping", storeAs: "nothing" } },
+});
+void [_needsBackOffice, _keepsAdmin, _keepsEnv, _keepsApp, _keepsSelected, _keepsListed];
+
+// An unanchored pack's `clients` are the fixtures it needs.
+const unanchoredClients = defineHttpSteps("unanchored-clients", {
+  clients: ["backOffice"],
+  responses: { order: "Listed Order" },
+});
+const _listedNeed: PackNeed<typeof unanchoredClients> extends { readonly app: { readonly backOffice: HTTP } } ? true : false = true;
+void _listedNeed;

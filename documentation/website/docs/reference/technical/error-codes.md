@@ -94,6 +94,7 @@ Under `--json` the same error is a [document](./cli.md#json-documents) on stdout
 | `AM33xx` | Step data conversion |
 | `AM34xx` | Reports: reading a run and writing the report file |
 | `AM35xx` | Workers (`--workers`) and watch mode (`--watch`): the processes of a standalone run, and `autometa run --watch` |
+| `AM37xx` | UI layer (`@autometa/playwright/ui`): declaring and binding pages and components |
 | `AM4xxx` | HTTP |
 | `AM41xx` | HTTP request building and response reading: `.path`, `.returns`, `.expect`, `.raw`, `.parseAs`, `ensure.http.last` |
 | `AM43xx` | HTTP conformance and operation routing |
@@ -303,6 +304,9 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM3502`](#am3502) | warning | `@autometa/cli` | emitted |
 | [`AM3503`](#am3503) | error | `@autometa/cli` | emitted |
 | [`AM3504`](#am3504) | warning | `@autometa/cli` | emitted |
+| [`AM3701`](#am3701) | error | `@autometa/playwright` | emitted |
+| [`AM3702`](#am3702) | error | `@autometa/playwright` | emitted |
+| [`AM3703`](#am3703) | error | `@autometa/playwright` | emitted |
 | [`AM4101`](#am4101) | error | `@autometa/http` | emitted |
 | [`AM4102`](#am4102) | error | `@autometa/http` | emitted |
 | [`AM4103`](#am4103) | error | `@autometa/http` | retired |
@@ -4526,6 +4530,74 @@ pnpm exec autometa run --watch    # on a machine whose limit on file watches is 
 ```
 
 **Fix.** On Linux, raise `fs.inotify.max_user_watches` (and `max_user_instances`) with `sysctl`, or close the other tools that watch the same files. Check that the project folder exists and is readable. Without `--watch`, run `pnpm exec autometa run` each time you want a run.
+
+## AM37xx: UI layer {#am37xx-ui-layer}
+
+### `AM3701` {#am3701}
+
+**Status:** emitted. **Severity:** error (a `UIError`, a `DiagnosticError`).
+
+**Meaning.** A child of a component or a page has a name the declaration or the bound element uses for itself: `within`, `kind`, `path`, `named`, `at` or `locator`, or `page` on a page. TypeScript refuses the same names; this is for code it does not check.
+
+**Emitted by.** `@autometa/playwright` (`packages/playwright/src/ui/declarations.ts`).
+
+**Message.**
+
+```text
+AM3701: "path" in "basket" is a name a declaration keeps for itself. Rename the child.
+```
+
+**Triggered by.**
+
+```ts
+component("basket", { path: text(by.testId("path")) });
+```
+
+**Fix.** Give the child another name.
+
+### `AM3702` {#am3702}
+
+**Status:** emitted. **Severity:** error (a `UIError`, a `DiagnosticError`).
+
+**Meaning.** What was given as a child, as a list's item or to `on` does not fit: a page as a child, a locator with no element kind, an item that is not a component, or a value that is not a declaration.
+
+**Emitted by.** `@autometa/playwright` (`packages/playwright/src/ui/declarations.ts`).
+
+**Message.**
+
+```text
+AM3702: "total" in "basket" is a locator without a kind, such as button(...), not an element, a component or a list.
+```
+
+**Triggered by.**
+
+```ts
+component("basket", { total: by.testId("total") });
+```
+
+**Fix.** Give the locator a kind, such as `text(by.testId("total"))`, and give `list` a component.
+
+### `AM3703` {#am3703}
+
+**Status:** emitted. **Severity:** error (a `UIError`, a `DiagnosticError`).
+
+**Meaning.** A page declaration was bound inside a `Locator`. A page is opened in a browser page.
+
+**Emitted by.** `@autometa/playwright` (`packages/playwright/src/ui/bound.ts`).
+
+**Message.**
+
+```text
+AM3703: "menu" is a page: bind it to a browser page, not inside a Locator.
+```
+
+**Triggered by.**
+
+```ts
+on(page.getByRole("dialog"), MenuPage);
+```
+
+**Fix.** Bind the page with `on(page, MenuPage)`, or bind one of its components inside the locator, as in `on(dialog, Basket)`.
 
 ## AM41xx: HTTP request building
 
