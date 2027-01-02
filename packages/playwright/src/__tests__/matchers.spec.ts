@@ -178,7 +178,7 @@ describe("a matcher value Playwright has no question for", () => {
     });
     expect(error).toBeUndefined();
     expect(playwright.calls).toEqual([["toBe", "met"]]);
-    expect(rows).toMatchObject([{ matcher: "toHaveText", label: "order › status", mode: "polled", attempts: 0 }]);
+    expect(rows).toMatchObject([{ matcher: "toHaveText", label: "order › status", mode: "polled", attempts: 1 }]);
     expect(rows[0]).not.toHaveProperty("delegate");
   });
 

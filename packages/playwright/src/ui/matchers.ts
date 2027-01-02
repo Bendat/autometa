@@ -2,6 +2,7 @@
 import { inspect, stripVTControlCharacters } from "node:util";
 
 import { EnsureError, toMilliseconds, type CustomMatcherContext, type Duration, type Matcher } from "@autometa/assertions";
+import type { MatcherDef } from "@autometa/suite-tree";
 import { defineContextMatcher } from "@autometa/suite-tree/internal";
 import { expect, type Locator, type Page } from "@playwright/test";
 
@@ -128,29 +129,38 @@ async function polled(call: Call, subject: Locatable, matcher: Matcher<string>):
   const wanted = shown(matcher);
   const said = wanted.map(written).join(" ");
   let attempts = 0;
-  let received = "<element(s) not found>";
-  let broke: { readonly error: unknown } | undefined;
+  let received = "";
   const look = async (): Promise<"met" | "unmet"> => {
+    attempts += 1;
+    const texts = await locator.allTextContents();
+    const [first] = texts;
+    if (first === undefined || texts.length > 1) {
+      received = first === undefined ? "<element(s) not found>" : `<${texts.length} elements: one is expected>`;
+      return "unmet";
+    }
+    const text = normalized(first);
+    received = written(text);
+    return matcher.asymmetricMatch(text) !== isNot ? "met" : "unmet";
+  };
+  annotate?.({ label, args: wanted, mode: "polled" });
+  // The first look is made before the clock starts, so that a short `within` still judges the page once, as
+  // Playwright's own matchers do.
+  let ready: "met" | "unmet" | undefined = await look();
+  let broke: { readonly error: unknown } | undefined;
+  const next = async (): Promise<"met" | "unmet"> => {
+    const seen = ready;
+    ready = undefined;
+    if (seen !== undefined) return seen;
     try {
-      attempts += 1;
-      const texts = await locator.allTextContents();
-      const [first] = texts;
-      if (first === undefined || texts.length > 1) {
-        received = first === undefined ? "<element(s) not found>" : `<${texts.length} elements: one is expected>`;
-        return "unmet";
-      }
-      const text = normalized(first);
-      received = written(text);
-      return matcher.asymmetricMatch(text) !== isNot ? "met" : "unmet";
+      return await look();
     } catch (error) {
       broke = { error };
       throw error;
     }
   };
-  annotate?.({ label, args: wanted, mode: "polled" });
   try {
     const message = `${label}${isNot ? " not" : ""} ${call.name} ${said}`;
-    await expect.poll(look, { message, ...patience(call.options) }).toBe("met");
+    await expect.poll(next, { message, ...patience(call.options) }).toBe("met");
   } catch (error) {
     if (broke) throw broke.error;
     const log = stripVTControlCharacters((error as Error).message).split(/Call Log:\n/i)[1] ?? "";
@@ -170,6 +180,30 @@ async function polled(call: Call, subject: Locatable, matcher: Matcher<string>):
 }
 
 // ------------------------------------------------------------------------------------------------ the matchers
+
+/** An asynchronous matcher that proves nothing about its subject. */
+type Check<Subject, Args extends readonly unknown[]> = MatcherDef<Subject, Readonly<Args>, never, true>;
+type StateCheck = Check<Locatable, [options?: SeeOptions | undefined]>;
+type TextCheck<Subject> = Check<Subject, [expected: string | RegExp, options?: SeeOptions | undefined]>;
+
+/** The type of {@link locatorMatchers}. */
+export interface LocatorMatchers {
+  readonly toBeVisible: StateCheck;
+  readonly toBeHidden: StateCheck;
+  readonly toBeEnabled: StateCheck;
+  readonly toBeDisabled: StateCheck;
+  readonly toBeChecked: StateCheck;
+  /** The element's whole text, with spaces collapsed. */
+  readonly toHaveText: Check<Locatable, [expected: string | RegExp | Matcher<string>, options?: SeeOptions | undefined]>;
+  readonly toContainText: TextCheck<Locatable>;
+  readonly toHaveValue: TextCheck<Locatable>;
+  /** How many elements the locator matches: a bound list's items. */
+  readonly toHaveCount: Check<Locatable, [expected: number, options?: SeeOptions | undefined]>;
+  /** The element has the attribute, with that value where one is given. */
+  readonly toHaveAttribute: Check<Locatable, AttributeArgs>;
+  readonly toHaveURL: TextCheck<PageSubject>;
+  readonly toHaveTitle: TextCheck<PageSubject>;
+}
 
 type StateName = "toBeVisible" | "toBeHidden" | "toBeEnabled" | "toBeDisabled" | "toBeChecked";
 
@@ -243,7 +277,7 @@ const pageTextOf = (name: PageName) =>
  * @example
  * await ensure(on(page, OrderPage).status).toHaveText("Ready", { within: "10s" });
  */
-export const locatorMatchers = Object.freeze({
+export const locatorMatchers: LocatorMatchers = Object.freeze({
   toBeVisible: stateOf("toBeVisible"),
   toBeHidden: stateOf("toBeHidden"),
   toBeEnabled: stateOf("toBeEnabled"),
@@ -257,6 +291,3 @@ export const locatorMatchers = Object.freeze({
   toHaveURL: pageTextOf("toHaveURL"),
   toHaveTitle: pageTextOf("toHaveTitle"),
 });
-
-/** The type of {@link locatorMatchers}. */
-export type LocatorMatchers = typeof locatorMatchers;

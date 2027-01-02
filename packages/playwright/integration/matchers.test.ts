@@ -172,6 +172,12 @@ describe.skipIf(!hasBrowser)("the locator matchers in a browser", () => {
       expect(rows).toMatchObject([{ mode: "polled", passed: false }]);
     });
 
+    it("judges the page once however short `within` is", async () => {
+      expect((await run((e, o) => e(o.status).toHaveText(endingIn("Pending"), { within: 0 }))).error).toBeUndefined();
+      const { error } = await run((e, o) => e(o.status).toHaveText(endingIn("Ready"), { within: 0 }));
+      expect(error.message).toContain("Received: 'Order Pending'");
+    });
+
     it("negates, and wants an element either way", async () => {
       expect((await run((e, o) => e(o.status).not.toHaveText(endingIn("Ready"), within))).error).toBeUndefined();
       expect((await run((e, o) => e(o.status).not.toHaveText(endingIn("Pending"), within))).error).toBeInstanceOf(EnsureError);
