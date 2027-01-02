@@ -117,7 +117,7 @@ export const Ticket = component("ticket", {
 export const OrderBoard = page("order board", "/board", { tickets: list(Ticket, by.role("listitem")) }, { roles: ["barista"] });
 ```
 
-`named(x)` is the item whose text or accessible name matches, and `at(i)` is the item at an index, from 0. A string matches as Playwright's `hasText` does: any part of the text, whatever its case. Where one name is part of another (`A1` and `A17`), give a regular expression.
+`named(x)` is the item whose text or accessible name matches, and `at(i)` is the item at an index, from 0. A string matches any part of either, whatever its case. Where one name is part of another (`A1` and `A17`), give a regular expression. An accessible name that is not visible text, such as a `title`, is found only where the list's locator is `by.role`: see [how `named` decides](../../reference/api/playwright-ui.md#how-named-decides).
 
 ## 5. Use them in a step
 

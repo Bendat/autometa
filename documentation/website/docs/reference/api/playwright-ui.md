@@ -52,7 +52,7 @@ list(item, at);
 | `button` … `element` | `ElementDecl<kind>` | `at` is a `LocatorSpec` |
 | `component(name, children)` | `ComponentDecl` | Its children are on it by key. `within(at)` says where its own element is |
 | `page(name, path, children, options?)` | `PageDecl` | `path` keeps its type; `PathParams<"/orders/:id">` is `{ id: string }` |
-| `list(item, at)` | `ListDecl` | `item` is a component; `at` matches every item. `named(string \| RegExp)` and `at(index)` |
+| `list(item, at)` | `ListDecl` | `item` is a component; `at` matches every item. [`named(string \| RegExp)`](#how-named-decides) and `at(index)` |
 
 | `PageOptions` | Type | Default | Meaning |
 | --- | --- | --- | --- |
@@ -91,7 +91,25 @@ Everything bound has `kind`, `path` and `locator` (Playwright's `Locator`). A bo
 
 `click` and `fill` take Playwright's own options.
 
-`named(name)` matches the items whose text holds the name, or whose accessible name does. A string matches any part, whatever its case, as Playwright's `hasText` does. A list's item that has its own `within` applies it inside each match.
+### How `named` decides
+
+`named(name)` matches an item on either of two counts:
+
+| Count | What is compared | Notes |
+| --- | --- | --- |
+| Text | The item's text, as Playwright's `hasText` reads it: all the text inside it | A button input's `value` counts as its text |
+| Accessible name | Where the list's locator is `by.role` (with or without `filter` and `nth`): `getByRole(role, { name })` for that role, with the role's own options | `aria-label`, `aria-labelledby`, a `<label>`, a `title`, an image's `alt`, whatever the browser names the item by |
+| Label | Where the list's locator is anything else: `getByLabel(name)` | `aria-label`, `aria-labelledby` and a `<label>` only |
+
+Playwright reads an accessible name only together with a role, so find items by role where their names are not visible text.
+
+A string matches **any part** of the text or name, whatever its case, as Playwright's own string matching does: `named("Save")` matches both "Save" and "Save draft", and acting on the two fails with Playwright's strict mode error. Where one name is part of another, give a regular expression, such as `/^Save$/`. It is tested against the whole of the item's text too, so an anchored one matches by text only where the name is all the text the item has. An `exact` given to `by.role` belongs to the locator's own `name`, not to `named`.
+
+A list's item that has its own `within` applies it inside each match.
+
+### Frames
+
+A declaration can be bound inside a frame: `on(page.frameLocator("iframe").locator("body"), Shelf)`, or inside any `Locator` of a `Frame`. `has`, `hasNot` and `named` are looked up in that frame.
 
 ## state
 
