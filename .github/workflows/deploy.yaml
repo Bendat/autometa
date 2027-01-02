@@ -45,6 +45,9 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Build website
         run: pnpm build:docs
+      # Into the site's build folder: publishing replaces the whole of gh-pages.
+      - name: Build the sample reports
+        run: pnpm docs:sample-reports
       - name: Deploy to GitHub Pages
         uses: peaceiris/actions-gh-pages@v3
         with:
