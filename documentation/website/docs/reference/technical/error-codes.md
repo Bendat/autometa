@@ -95,7 +95,7 @@ Under `--json` the same error is a [document](./cli.md#json-documents) on stdout
 | `AM34xx` | Reports: reading a run and writing the report file |
 | `AM35xx` | Workers (`--workers`) and watch mode (`--watch`): the processes of a standalone run, and `autometa run --watch` |
 | `AM36xx` | Performance mode (`autometa perf`): the load's targets, mix and limits |
-| `AM37xx` | UI layer (`@autometa/playwright/ui`): declaring and binding pages and components |
+| `AM37xx` | UI layer (`@autometa/playwright/ui`): declaring and binding pages and components; roles and participants |
 | `AM4xxx` | HTTP |
 | `AM41xx` | HTTP request building and response reading: `.path`, `.returns`, `.expect`, `.raw`, `.parseAs`, `ensure.http.last` |
 | `AM43xx` | HTTP conformance and operation routing |
@@ -319,6 +319,10 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM3701`](#am3701) | error | `@autometa/playwright` | emitted |
 | [`AM3702`](#am3702) | error | `@autometa/playwright` | emitted |
 | [`AM3703`](#am3703) | error | `@autometa/playwright` | emitted |
+| [`AM3704`](#am3704) | error | `@autometa/playwright` | emitted |
+| [`AM3705`](#am3705) | error | `@autometa/playwright` | emitted |
+| [`AM3706`](#am3706) | error | `@autometa/playwright` | emitted |
+| [`AM3707`](#am3707) | error | `@autometa/playwright` | emitted |
 | [`AM4101`](#am4101) | error | `@autometa/http` | emitted |
 | [`AM4102`](#am4102) | error | `@autometa/http` | emitted |
 | [`AM4103`](#am4103) | error | `@autometa/http` | retired |
@@ -4837,6 +4841,82 @@ on(page.getByRole("dialog"), MenuPage);
 ```
 
 **Fix.** Bind the page with `on(page, MenuPage)`, or bind one of its components inside the locator, as in `on(dialog, Basket)`.
+
+### `AM3704` {#am3704}
+
+**Status:** emitted. **Severity:** error (a `UIError`, a `DiagnosticError`).
+
+**Meaning.** Roles or participants were declared wrongly: `defineRoles` was given no role or a role twice, `participants(roles, options)` leaves a role out or names one that is not declared, a device is not one Playwright describes, a sign-in is neither an action nor a file, or a step bound a name to a role that is not one, or bound a participant again after their browser opened. TypeScript refuses most of these; this is the same check at run time.
+
+**Emitted by.** `@autometa/playwright` (`packages/playwright/src/ui/roles.ts`, `participants.ts`, `action.ts`).
+
+**Message.**
+
+```text
+AM3704: participants(roles, options): roles has no barista. Configure every role, even as {}.
+```
+
+**Triggered by.**
+
+```ts
+participants(cafeRoles, { roles: { customer: {} } });
+```
+
+**Fix.** Configure every role of the `defineRoles(...)` the fixture is given, name devices as Playwright's `devices` does (a custom one goes in the role's `context`), and bind each participant once, before they act.
+
+### `AM3705` {#am3705}
+
+**Status:** emitted. **Severity:** error (a `UIError`, a `DiagnosticError`). It fails the step.
+
+**Meaning.** A step named a participant (`{participant}`, or `participants.get(name)`) that is not bound in the scenario and is not a configured persona or the default participant.
+
+**Emitted by.** `@autometa/playwright` (`packages/playwright/src/ui/participants.ts`).
+
+**Message.**
+
+```text
+AM3705: "Maria" is not a participant in this scenario: the bound names are Johnny, Sara. Bind one with a step such as "Given Maria is a customer".
+```
+
+**Triggered by.** A scenario whose steps bind Johnny and Sara, and then say "Then Maria sees her order is ready".
+
+**Fix.** Bind the name in an earlier step (`Given Maria is a customer`), or list it under the fixture's `personas`. Names are bound for one scenario only.
+
+### `AM3706` {#am3706}
+
+**Status:** emitted. **Severity:** error (a `UIError`, a `DiagnosticError`). It fails the first step that needs the role.
+
+**Meaning.** A role's saved sign-in failed: its action threw, or its `storageState` file does not exist. The error names the role and the action's name, never its arguments. A failed sign-in is not kept: the next scenario that needs the role tries again.
+
+**Emitted by.** `@autometa/playwright` (`packages/playwright/src/ui/sign-in.ts`, `participants.ts`).
+
+**Message.**
+
+```text
+AM3706: The customer role's sign-in, "sign in", failed: locator.fill: Timeout 30000ms exceeded.
+```
+
+**Triggered by.** A role with `signIn: signInAs(...)` whose action cannot find the sign-in form, or `signIn: ".auth/barista.json"` before a setup project has written the file.
+
+**Fix.** Fix the action, which runs as a nested step of the step that first needed the role, or run the setup project that writes the file first.
+
+### `AM3707` {#am3707}
+
+**Status:** emitted. **Severity:** error (a `UIError`, a `DiagnosticError`). It fails the step.
+
+**Meaning.** A participant's browser could not be opened: `{participant}` found no `participants` fixture in the world, or Playwright's context has no browser to make another context in (a persistent context, or Android).
+
+**Emitted by.** `@autometa/playwright` (`packages/playwright/src/ui/roles.ts`, `participants.ts`).
+
+**Message.**
+
+```text
+AM3707: {participant} found no participants in the world: declare the fixture under that name, fixtures() { return { participants: participants(roles, { ... }) }; }, on the node or one above it.
+```
+
+**Triggered by.** A node that lists `cafeRoles.participant` in `parameterTypes` but declares the fixture under another name, or not at all.
+
+**Fix.** Declare `participants: participants(roles, options)` in the `fixtures` of the node that lists the parameter types, or of a node above it, on a node that declares `playwright: ["context"]` or `["page"]`.
 
 ## AM41xx: HTTP request building
 

@@ -7,7 +7,7 @@ slug: /how-to/ui/describe-pages-with-components
 
 # Describe pages with components
 
-This page shows how to declare where things are on a page once, with `@autometa/playwright/ui`, and use those declarations in Playwright steps. The package is new: it holds locators, components, pages, lists and element states. Later releases add participants, behaviours and the `will` chain on top of the same declarations.
+This page shows how to declare where things are on a page once, with `@autometa/playwright/ui`, and use those declarations in Playwright steps. The package is new: it holds locators, components, pages, lists and element states, and [participants](./write-scenarios-with-several-users.md), who bind the same declarations in browsers of their own. Later releases add behaviours and the `will` chain.
 
 The examples are a café's site, where a customer orders a drink to collect and a barista works the order board.
 

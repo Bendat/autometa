@@ -112,7 +112,7 @@ const sidebars = {
     {
       type: "category",
       label: "Pages and UI",
-      items: ["how-to/ui/describe-pages-with-components"],
+      items: ["how-to/ui/describe-pages-with-components", "how-to/ui/write-scenarios-with-several-users"],
     },
     {
       type: "category",
