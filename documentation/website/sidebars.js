@@ -111,6 +111,11 @@ const sidebars = {
     },
     {
       type: "category",
+      label: "Pages and UI",
+      items: ["how-to/ui/describe-pages-with-components"],
+    },
+    {
+      type: "category",
       label: "Running",
       items: [
         {
@@ -198,6 +203,7 @@ const sidebars = {
         "reference/api/http-envelopes",
         "reference/api/dto-builder",
         "reference/api/openapi",
+        "reference/api/playwright-ui",
       ],
     },
     {
