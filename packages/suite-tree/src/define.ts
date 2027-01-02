@@ -2,20 +2,30 @@ import { parameterFlagProblem, warnIgnoredFlags } from "@autometa/cucumber-expre
 
 import { invalid } from "./errors";
 import { refuseUnknownKeys } from "./unknown-keys";
-import type { FacetContext, FacetDef, FacetMatcherNeed, MatcherDef, Narrowing, ParameterType } from "./types";
+import type { AnyMatcherDef, FacetContext, FacetDef, FacetMatcherNeed, MatcherDef, Narrowing, ParameterType } from "./types";
 
 /** What `defineParameterType` takes in the tree: Cucumber's own shape (D-27). */
-export interface ParameterTypeDefinition<N extends string, T> {
+export interface ParameterTypeDefinition<N extends string, T, R = Awaited<T>> {
   readonly name: N;
   readonly regexp: RegExp | readonly RegExp[];
+  /**
+   * Turns the captured text into a value; it may be asynchronous. It is given the regexp's capture groups (the whole
+   * match when there are none) and nothing else, and `autometa verify` calls it.
+   */
   readonly transformer: (this: unknown, ...groups: string[]) => T;
+  /**
+   * Turns the transformer's value into the step's argument, with the scenario's world; it may be asynchronous. It runs
+   * when the step runs, after its `BeforeStep` hooks, and `autometa verify`, `list` and a dry run never call it. The world
+   * is `any` unless you annotate it: a parameter type is declared before the node that registers it.
+   */
+  readonly resolve?: (this: unknown, value: Awaited<T>, world: any) => R;
 }
 
 /** The characters Cucumber Expressions reserve in a parameter name: `{name}` could not be written with them. */
 const RESERVED_NAME_CHARACTERS = ["{", "}", "(", ")", "\\", "/"];
 
 /** The keys of a parameter type's definition (D-104): Cucumber's `useForSnippets` and `preferForRegexpMatch` are not among them. */
-const PARAMETER_TYPE_KEYS = ["name", "regexp", "transformer"] as const;
+const PARAMETER_TYPE_KEYS = ["name", "regexp", "transformer", "resolve"] as const;
 
 export function isTreeParameterTypeDefinition(value: unknown): value is ParameterTypeDefinition<string, unknown> {
   return (
@@ -38,14 +48,27 @@ export function isTreeParameterTypeDefinition(value: unknown): value is Paramete
  *   transformer: (text) => Number(text),
  * });
  * ```
+ *
+ * A type that needs the scenario adds `resolve`, which is given the transformer's value and the world. Annotate the world
+ * with that of a node above the one that registers the type:
+ *
+ * ```ts
+ * export const order = defineParameterType({
+ *   name: "order",
+ *   regexp: /the \w+ order/,
+ *   transformer: (nickname) => nickname,
+ *   resolve: (nickname, world: WorldOf<typeof base>) => world.state.orders.get(nickname),
+ * });
+ * export const counter = base.module("counter", { parameterTypes: [order] });
+ * ```
  */
-export function defineParameterType<const N extends string, T>(
-  definition: ParameterTypeDefinition<N, T>
-): ParameterType<N, Awaited<T>> {
+export function defineParameterType<const N extends string, T, R = Awaited<T>>(
+  definition: ParameterTypeDefinition<N, T, R>
+): ParameterType<N, Awaited<R>> {
   if (typeof definition !== "object" || definition === null || Array.isArray(definition)) {
     throw invalid("defineParameterType needs a definition: { name, regexp, transformer }.");
   }
-  const { name, regexp, transformer } = definition;
+  const { name, regexp, transformer, resolve } = definition;
   refuseUnknownKeys(
     typeof name === "string" ? `defineParameterType("${name}")` : "defineParameterType",
     "key",
@@ -71,13 +94,17 @@ export function defineParameterType<const N extends string, T>(
   if (typeof transformer !== "function") {
     throw invalid(`defineParameterType("${name}"): transformer must be a function.`);
   }
+  if (resolve !== undefined && typeof resolve !== "function") {
+    throw invalid(`defineParameterType("${name}"): resolve must be a function.`);
+  }
   const value = Object.freeze({
     kind: "parameterType" as const,
     name,
     regexp: Object.freeze(patterns as RegExp[]),
     transformer,
+    ...(resolve !== undefined ? { resolve } : {}),
   });
-  return value as unknown as ParameterType<N, Awaited<T>>;
+  return value as unknown as ParameterType<N, Awaited<R>>;
 }
 
 /**
@@ -103,8 +130,15 @@ export interface MatcherVerdict {
 /** The run-time half of a matcher. */
 export interface MatcherRuntime {
   readonly subject?: string;
-  readonly check: (actual: unknown, ...args: any[]) => MatcherVerdict | Promise<MatcherVerdict>;
+  readonly check: (actual: unknown, ...args: any[]) => MatcherVerdict | PromiseLike<MatcherVerdict>;
 }
+
+/**
+ * What a synchronous `check` returns: a verdict. This overload is tried first, so that a check typed `any` or `never` is
+ * synchronous. The second member matches nothing more: it is there so that the compiler, trying this overload on an
+ * asynchronous check, still types the parameter of an inline `message`.
+ */
+type SyncVerdict = MatcherVerdict | (MatcherVerdict & PromiseLike<MatcherVerdict>);
 
 /**
  * A matcher for the `ensure` chain and for `is`: it appears where the subject fits `actual`'s type.
@@ -133,9 +167,22 @@ export interface MatcherRuntime {
  * });
  * ```
  *
+ * `check` may be asynchronous (return a promise). The chain can then be awaited, at that link or any later one: await
+ * it, and the step waits for the verdict there and fails at that line. One that is not awaited is still waited for when the
+ * step ends.
+ *
+ * ```ts
+ * export const toBeInStock = defineMatcher({
+ *   check: async (drink: string) => ({ pass: (await stockOf(drink)) > 0 }),
+ * });
+ * // await ensure("Latte").toBeInStock();
+ * ```
+ *
+ * The definition exposes `check`, so one matcher's check can call another's:
+ * `check: (order) => toBeInStock.check(order.drink)`.
+ *
  * A matcher that says what it proves gives its verdict at once: `check` returns the verdict, not a promise of one (a
- * compile error otherwise). The chain is returned before an asynchronous verdict arrives, so it could not say what was
- * proved.
+ * compile error otherwise). An asynchronous verdict arrives too late to narrow the chain's subject.
  *
  * `subject` is the noun for what the matcher checks: a failure and the assertion's record name it so, instead of `value`,
  * unless the chain names it with `ensure(x).as(...)` or `{ label }`.
@@ -149,8 +196,17 @@ export interface MatcherRuntime {
  */
 export function defineMatcher<S, const A extends readonly unknown[] = [], N extends Narrowing = never>(definition: {
   subject?: string;
-  check: (actual: S, ...args: A) => [N] extends [never] ? MatcherVerdict | Promise<MatcherVerdict> : MatcherVerdict;
-}): MatcherDef<S, A, N> {
+  check: (actual: S, ...args: A) => SyncVerdict;
+}): MatcherDef<S, A, N, false>;
+export function defineMatcher<S, const A extends readonly unknown[] = []>(definition: {
+  subject?: string;
+  check: (actual: S, ...args: A) => PromiseLike<MatcherVerdict>;
+}): MatcherDef<S, A, never, true>;
+export function defineMatcher<S, const A extends readonly unknown[] = []>(definition: {
+  subject?: string;
+  check: (actual: S, ...args: A) => MatcherVerdict | PromiseLike<MatcherVerdict>;
+}): MatcherDef<S, A>;
+export function defineMatcher(definition: { subject?: string; check: MatcherRuntime["check"] }): AnyMatcherDef {
   if (typeof definition?.check !== "function") {
     throw invalid("defineMatcher needs a check function: { check: (actual, ...args) => ({ pass }) }.");
   }
@@ -159,7 +215,7 @@ export function defineMatcher<S, const A extends readonly unknown[] = [], N exte
   if (subject !== undefined && (typeof subject !== "string" || subject.trim() === "")) {
     throw invalid("defineMatcher's subject is the noun for what the matcher checks, a non-empty string such as \"the repair job\".");
   }
-  return Object.freeze({ kind: "matcher" as const, check, ...(subject !== undefined ? { subject } : {}) }) as unknown as MatcherDef<S, A, N>;
+  return Object.freeze({ kind: "matcher" as const, check, ...(subject !== undefined ? { subject } : {}) }) as unknown as AnyMatcherDef;
 }
 
 /** The run-time half of a facet: what `defineFacet` keeps of the factory. */

@@ -42,6 +42,11 @@ export interface InternalStepContext {
   readonly assertionMode: "hard" | "soft";
   fail(message: string): void;
   resolveFixture(name: string, space?: "top" | "app"): Promise<unknown>;
+  /**
+   * Waits for the asynchronous fixtures `source` names, for a function a library calls with the world: a handler's own
+   * text cannot name them. `undefined` when the suite has no fixtures to wait for.
+   */
+  prepareFixtures(source: (...args: never[]) => unknown): Promise<void> | undefined;
   docStringInfo(): { readonly content: string; readonly mediaType?: string } | undefined;
   readResponseByPhrase(phrase: string): ResponsePhraseMatch | undefined;
   listResponsePhrases(): readonly string[];

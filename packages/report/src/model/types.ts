@@ -86,7 +86,10 @@ export interface Attachment {
   /** The body as written: text, or base64 when `base64` is true. */
   body: string;
   base64: boolean;
-  /** When it was attached, in epoch milliseconds. Kept for an HTTP exchange, which is recorded as its response ends. */
+  /**
+   * When it was attached, in epoch milliseconds. Kept for what is placed on a time axis: an HTTP exchange, which is
+   * recorded as its response ends, and an assertion, as its verdict is reached.
+   */
   at?: number | undefined;
 }
 

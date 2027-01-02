@@ -17,6 +17,8 @@ export interface ResolvesHost {
    * rejects the call as a synchronous one throws.
    */
   settled?(chain: object): Promise<unknown> | undefined;
+  /** Waited for before the subject: the verdicts of asynchronous matchers earlier on the chain. */
+  before?(): Promise<void>;
   /** The call of the matcher `name` on the resolved value, for its record; `subject` is read from the value. */
   callOf(name: string, args: readonly unknown[], negated: boolean): MatcherCall;
   /** The host's `fail`, which throws an `EnsureError` carrying its label. */
@@ -130,6 +132,7 @@ export function createResolvesView(host: ResolvesHost): object {
           const asserted: MatcherCall = { ...host.callOf(property, args, host.negated), subject: () => resolved };
           const source = callSite(call);
           const run = async (): Promise<unknown> => {
+              await host.before?.();
               const value = await resolvedValueOf(host, matcher);
               resolved = value;
               const chain = host.chainOf(value, host.negated) as Record<string, unknown>;

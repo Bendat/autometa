@@ -186,6 +186,25 @@ export function recordFailure(
 const cut = new WeakSet<Error>();
 
 /**
+ * For a failure that arrives after the caller has gone (an asynchronous matcher): the caller's line is read now, while it
+ * is on the stack, and put on the failure when it comes, as a synchronous failure has it.
+ */
+export function cutLater(entry: (...args: never[]) => unknown): (error: unknown) => void {
+  if (process.env["AUTOMETA_STACK"] === "full") {
+    return () => undefined;
+  }
+  const caller: { stack?: string } = {};
+  Error.captureStackTrace(caller, calledThrough ?? entry);
+  return (error) => {
+    if (isAssertionFailure(error) && !cut.has(error)) {
+      cut.add(error);
+      const frames = (caller.stack ?? "").split("\n").filter((line) => /^\s+at /.test(line));
+      error.stack = [`${error.name}: ${error.message}`, ...frames].join("\n");
+    }
+  };
+}
+
+/**
  * `AUTOMETA_STACK=full` is for debugging Autometa itself, so nothing of the matcher is cut. The frames of recording still
  * fill the stack before the caller's line is reached, so they give way to the caller's frames, read from `boundary`.
  */
@@ -233,7 +252,8 @@ export function unwatched<R>(entry: (...args: never[]) => unknown, matcher: () =
 
 /**
  * Runs a matcher and records how it ended. The assertions it makes itself are its own business and are not recorded.
- * `run` may return a promise (an asynchronous matcher of the project's): the record is written when that settles.
+ * A matcher of the project's may return a promise (it is asynchronous): the record is written when that settles. A
+ * built-in one gives a chain, and its verdict is already known, even when that chain can be awaited.
  */
 export function recorded<R>(call: MatcherCall, entry: (...args: never[]) => unknown, matcher: () => R): R {
   const boundary = calledThrough ?? entry;
@@ -249,7 +269,7 @@ export function recorded<R>(call: MatcherCall, entry: (...args: never[]) => unkn
     throw error;
   }
   // The call site is read only for a row that will be written, while the caller is still on the stack.
-  if (typeof (result as { then?: unknown } | null | undefined)?.then !== "function") {
+  if (!call.custom || typeof (result as { then?: unknown } | null | undefined)?.then !== "function") {
     if (wantsPass()) {
       writePass(call, callSite(entry));
     }

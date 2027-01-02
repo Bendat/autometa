@@ -119,7 +119,54 @@ const size = defineParameterType({ name: "size", regexp: /small|medium|large/, t
 export const orders = root.group("orders", { parameterTypes: [size] });
 ```
 
-A transformer receives the matched text and nothing else. To look something up (a product in a database, say), have the type return the key, and do the lookup in the step through a [fixture](../../guide/suite-tree.md#fixtures), where a failure names the step.
+## Read the scenario with `resolve`
+
+A transformer is given the captured text and nothing else. A type that has to look something up in the scenario adds `resolve`, which takes what the transformer returned and the step's world. A feature can then name something an earlier step made, and the handler receives the thing itself:
+
+```ts title="src/suite.ts"
+import { defineParameterType, defineSuite, slot, type WorldOf } from "@autometa/autometa";
+
+type Order = { readonly number: number; readonly drink: string };
+
+export const root = defineSuite({ state: { orders: slot<Map<string, Order>>() } });
+
+const order = defineParameterType({
+  name: "order",
+  regexp: /the (\w+) order/,
+  transformer: (nickname) => nickname,
+  resolve: (nickname, world: WorldOf<typeof root>) => {
+    const found = world.state.has("orders") ? world.state.orders.get(nickname) : undefined;
+    if (found === undefined) {
+      throw new Error(`no order is called "the ${nickname} order" in this scenario`);
+    }
+    return found;
+  },
+});
+
+export const counter = root.group("counter", { parameterTypes: [order] });
+
+counter.When("I order a {word} as the {word} order", (drink, nickname, { state }) => {
+  const orders = state.has("orders") ? state.orders : (state.orders = new Map());
+  orders.set(nickname, { number: orders.size + 1, drink });
+});
+
+counter.Then("{order} is a {word}", (found, drink, { ensure }) => {
+  ensure(found.drink).toBe(drink);
+});
+```
+
+```gherkin title="features/counter/orders.feature"
+Scenario: An order by its nickname
+  When I order a latte as the first order
+  Then the first order is a latte
+```
+
+- **What each is given.** `transformer` takes the regexp's capture groups, as for any type. `resolve` takes two arguments: the transformer's value, typed from it, and the world. A type with several capture groups returns one value from `transformer` (an object, say) for `resolve` to use.
+- **The step's argument** is what `resolve` returns, and it types the handler's parameter. Both functions may be asynchronous.
+- **The world's type.** It is `any` unless you annotate it. A parameter type is declared before the node that registers it, so TypeScript cannot tell which world it will run in. Annotate it with the world of a node **above** the one that lists the type, as here: `WorldOf<typeof counter>` would make `counter` refer to itself.
+- **When it runs.** When the step runs, after its `BeforeStep` hooks, within the step's timeout, and it reads fixtures as a handler does. What it throws fails the step, with `parameter type {order}:` in front of the message, as for a transformer. A table column of the type calls it too, in a declared table and in a mapped HTTP step's. It is not called once the step has ended, by its timeout for one, so a slow conversion cannot reach into the teardown or a retry.
+- **Events.** A step's `step.started` event carries the captured text for such an argument, and `step.completed` the resolved value.
+- **`autometa verify`** has no scenario. It runs the transformer, so text the transformer refuses is still found, and counts the step as left for the run without calling `resolve`. `autometa list` and a dry run call neither.
 
 ## A JSON value in step text
 

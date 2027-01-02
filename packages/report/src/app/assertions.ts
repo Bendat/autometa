@@ -1,5 +1,8 @@
 // The words of an assertion record, as a step lists it: "status is 201", "total is '10.00' (got '9.5')".
+import type { Attachment } from "../model/types.js";
+import { parse } from "./exchange.js";
 import { isUnnamed } from "./failure-text.js";
+import { ASSERTION_MEDIA_TYPE } from "./media-types.js";
 
 /** What the report reads of `application/vnd.autometa.assertion+json` (`AssertionRecord` in `@autometa/messages`). */
 export interface AssertionRow {
@@ -33,6 +36,17 @@ export interface AssertionRow {
   masked?: boolean;
   omitted?: { passed: number; failed?: number };
 }
+
+/** The record of an assertion, when the attachment is one a row can be made of. */
+export const assertionOf = (attachment: Attachment | undefined): AssertionRow | undefined => {
+  if (attachment?.mediaType !== ASSERTION_MEDIA_TYPE) {
+    return undefined;
+  }
+  const record = parse(attachment) as Partial<AssertionRow> | undefined;
+  return typeof record?.matcher === "string" && typeof record.passed === "boolean"
+    ? (record as AssertionRow)
+    : undefined;
+};
 
 const VERBS: Record<string, string> = {
   toBe: "is",

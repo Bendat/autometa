@@ -205,7 +205,7 @@ describe("defineParameterType's keys", () => {
     const error = failure(() => defineParameterType({ ...good, useForSnippets: false, transform: String } as never));
     expect(error.code).toBe("AM2502");
     expect(error.message).toContain(
-      'defineParameterType("drink"): unknown keys "useForSnippets" and "transform" (did you mean "transformer"?). The keys are name, regexp and transformer.'
+      'defineParameterType("drink"): unknown keys "useForSnippets" and "transform" (did you mean "transformer"?). The keys are name, regexp, transformer and resolve.'
     );
   });
 

@@ -27,6 +27,7 @@ import {
   errorsGatedAt,
   iterationBreakdown,
   leadOf,
+  loadSummaryOf,
   overText,
   roundedBreakdown,
   runFlags,
@@ -873,5 +874,17 @@ describe("the lead's evidence, worst first and all of it", () => {
       const [group] = leadOf(cafeOverTime({ thresholds: [inAlone], series: early }), inAlone).groups;
       expect(group?.items).toEqual([{ text: "search", figure: "5", sub: "dropped · at 0:05" }]);
     });
+  });
+});
+
+describe("loadSummaryOf", () => {
+  it("masks a secret in a request's path, however the summary wrote it", () => {
+    // Escaped, so that masking the stream's lines as they are read would not see it.
+    const body = '{"version":1,"scenarios":[],"operations":[{"key":"GET /orders/\\u0073k_live_pathsecret"}]}';
+    const run = {
+      runAttachments: ["summary"],
+      attachments: { summary: { id: "summary", mediaType: LOAD_SUMMARY_MEDIA_TYPE, body, base64: false } },
+    } as unknown as Parameters<typeof loadSummaryOf>[0];
+    expect(loadSummaryOf(run)?.operations[0]?.key).toBe("GET /orders/•••• redacted");
   });
 });

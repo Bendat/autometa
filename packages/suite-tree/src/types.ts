@@ -24,6 +24,7 @@ import type {
   is as baseIs,
 } from '@autometa/assertions';
 import type { DurationString } from '@autometa/scopes';
+import type { MatcherVerdict } from './define';
 
 /**
  * A timeout as text: `'500ms'`, `'30s'`, `'2m'` or `'1h'`. The grammar of config's `test.timeout` and of
@@ -98,6 +99,7 @@ export interface ParameterType<N extends string = string, Out = unknown> extends
   readonly kind: 'parameterType';
   readonly regexp: readonly RegExp[];
   readonly transformer: (this: unknown, ...groups: string[]) => unknown;
+  readonly resolve?: (this: unknown, value: any, world: any) => unknown;
   readonly '~out': Out;
 }
 /** What `defineTableType(...)` of `@autometa/gherkin` returns, as far as a node needs to know (D-41). */
@@ -126,14 +128,24 @@ export interface Narrowing { readonly subject: unknown; readonly args: readonly 
 export type Narrow<N extends Narrowing, T, A> = (N & { readonly subject: T; readonly args: A })['to'];
 /**
  * A matcher's definition. `N` is what it proves (see {@link Narrowing}); a definition written with one or two type arguments
- * proves nothing and does not narrow. A list that holds matchers of every kind is `MatcherDef<any, any, any>` ({@link AnyMatcherDef}).
+ * proves nothing and does not narrow. A list that holds matchers of every kind is `MatcherDef<any, any, any, any>`
+ * ({@link AnyMatcherDef}).
+ *
+ * `Async` records whether `check` is asynchronous, as `defineMatcher` infers it: `true` when it returns a promise (the
+ * chain's method then returns a promise of the chain), `false` when it returns the verdict, and `boolean` (the default,
+ * for a written type, and a check that may do either) when the type does not say: the chain's method returns the chain.
  */
-export interface MatcherDef<S = any, A extends readonly unknown[] = readonly any[], N extends Narrowing = never> {
+export interface MatcherDef<S = any, A extends readonly unknown[] = readonly any[], N extends Narrowing = never, Async extends boolean = boolean> {
   readonly kind: 'matcher';
-  readonly '~matcher': { readonly subject: S; readonly args: A; readonly narrows: N };
+  readonly '~matcher': { readonly subject: S; readonly args: A; readonly narrows: N; readonly async: Async };
+  /** The function the matcher was defined with, so another matcher's `check` can call it. */
+  check(actual: S, ...args: A): VerdictOf<Async>;
 }
-/** Any matcher, narrowing or not: what a node's or pack's matcher list holds. */
-export type AnyMatcherDef = MatcherDef<any, any, any>;
+/** What `check` returns, by whether it is asynchronous. */
+export type VerdictOf<Async extends boolean> = boolean extends Async ? MatcherVerdict | PromiseLike<MatcherVerdict>
+  : Async extends true ? PromiseLike<MatcherVerdict> : MatcherVerdict;
+/** Any matcher, narrowing or not, asynchronous or not: what a node's or pack's matcher list holds. */
+export type AnyMatcherDef = MatcherDef<any, any, any, any>;
 export type MatcherDecl = Record<string, AnyMatcherDef>;
 export type AssertionName<Key, Inherited, What extends string> = Key extends keyof Inherited ? `${What} ${Key & string} is inherited: pick another name` : never;
 export type NoDups<P, C, What extends string> = { [K in keyof C]: K extends keyof P ? AssertionName<K, P, What> : C[K] };
@@ -177,8 +189,8 @@ export type FacetMethods<CA, S extends Spec> = {
  * altogether is the need's (`MissingKeys`).
  */
 type MismatchedMatchers<Wanted, Has> = string extends keyof Wanted ? never : string extends keyof Has ? never : {
-  [K in keyof Wanted & keyof Has & string]: Wanted[K] extends MatcherDef<infer Subject, infer Args, infer Narrows>
-    ? Has[K] extends MatcherDef<infer NodeSubject, infer NodeArgs, infer NodeNarrows>
+  [K in keyof Wanted & keyof Has & string]: Wanted[K] extends MatcherDef<infer Subject, infer Args, infer Narrows, any>
+    ? Has[K] extends MatcherDef<infer NodeSubject, infer NodeArgs, infer NodeNarrows, any>
       // Read-only, since a defined matcher's arguments are a read-only tuple and a written type's may not be.
       ? [Subject] extends [NodeSubject] ? [Readonly<Args>] extends [Readonly<NodeArgs>]
         ? ProvesEnough<Narrows, NodeNarrows, Subject, Args> extends true ? never : K : K : K
@@ -643,41 +655,44 @@ export interface StepResultInfo extends StepInfo {
  * The node's matchers as methods of a chain: each takes the matcher's arguments and returns the chain, so a check can be
  * followed by another. A matcher is on the chain only where the whole subject fits (assertions AS2): a union is checked
  * as one, not member by member. A node typed `any` (the constraint of `AnyNode`) has no particular matchers.
+ *
+ * An asynchronous matcher's method leaves the chain pending: it and every later link can be awaited, which waits for the
+ * verdicts and rejects there with the first that failed. It never narrows.
  */
-type NodeMatchers<T, M, Negated extends boolean, Soft extends boolean> = string extends keyof M ? {} : {
-  readonly [K in keyof M as M[K] extends MatcherDef<infer Sub, any, any> ? ([T] extends [Sub] ? K : never) : never]: M[K] extends MatcherDef<any, infer A, infer N>
-    ? ([N] extends [never] ? (...args: A) => Chain<T, M, Negated, Soft>
-      : <const A2 extends A>(...args: A2) => Chain<Proved<N, T, A2, Negated, Soft>, M, Negated, Soft>) : never;
+type NodeMatchers<T, M, Negated extends boolean, Soft extends boolean, Pending extends boolean> = string extends keyof M ? {} : {
+  readonly [K in keyof M as M[K] extends MatcherDef<infer Sub, any, any, any> ? ([T] extends [Sub] ? K : never) : never]: M[K] extends MatcherDef<any, infer A, infer N, infer Async>
+    ? ([N] extends [never] ? (...args: A) => Chain<T, M, Negated, Soft, [Async] extends [true] ? true : Pending>
+      : <const A2 extends A>(...args: A2) => Chain<Proved<N, T, A2, Negated, Soft>, M, Negated, Soft, Pending>) : never;
 };
 /** What the chain's subject is after a narrowing matcher passed: narrowed on a positive `ensure(...)` chain, also where its failure is collected (a soft node, `ensure.all`): there a failed check ends the chain and `.value` throws the failure. As it was under `.not`, on an `ensure.soft` chain, which runs every check and so proves nothing, and on a facet's chain (`FacetChain`, D-103), which is negated or not by how the facet is read. */
 type Proved<N extends Narrowing, T, A, Negated extends boolean, Soft extends boolean> = Soft extends true ? T : [Negated] extends [false] ? Narrow<N, T, A> : T;
 type Toggle<Negated extends boolean> = Negated extends true ? false : true;
 /** The chain of `@autometa/assertions` for a subject: hard or soft (`ensure.soft`); negated, not, or either (`boolean`: a facet's chain). */
-type EngineChain<T, Negated extends boolean, Soft extends boolean> = Soft extends true
-  ? (Negated extends true ? SoftNegatedChain<T> : SoftChain<T>)
-  : (boolean extends Negated ? EnsureEitherChain<T> : Negated extends true ? EnsureNegatedChain<T> : EnsureChain<T>);
+type EngineChain<T, Negated extends boolean, Soft extends boolean, Pending extends boolean> = Soft extends true
+  ? (Negated extends true ? SoftNegatedChain<T, Pending> : SoftChain<T, Pending>)
+  : (boolean extends Negated ? EnsureEitherChain<T, Pending> : Negated extends true ? EnsureNegatedChain<T, Pending> : EnsureChain<T, Pending>);
 /**
  * The chain's members that move to another subject or hand one to a callback, typed to keep the node's matchers. They are
  * listed before the engine's, so theirs are the signatures the compiler tries first. Each reads the subject from `this`,
  * through a type-only member, so that one instantiation serves every subject of a node. A node with no matchers adds
  * nothing.
  */
-type NodeWalks<T, M, Negated extends boolean, Soft extends boolean> = string extends keyof M ? {}
+type NodeWalks<T, M, Negated extends boolean, Soft extends boolean, Pending extends boolean> = string extends keyof M ? {}
   : [keyof M] extends [never] ? {}
   : 0 extends 1 & T ? {}
-  : Subject<T> & NodeMoves<M, Negated, Soft>;
+  : Subject<T> & NodeMoves<M, Negated, Soft, Pending>;
 declare const SUBJECT: unique symbol;
 /** Type only: no chain has this member at run time. */
 interface Subject<T> { readonly [SUBJECT]: T }
-interface NodeMoves<M, Negated extends boolean, Soft extends boolean> {
-  as<T>(this: Subject<T>, label: string): Chain<T, M, Negated, Soft>;
-  prop<T extends object, K extends keyof T>(this: Subject<T>, key: K, options?: EnsureOptions): Chain<T[K], M, Negated, Soft>;
-  map<E, U>(this: Subject<readonly E[]>, selector: (value: E, index: number, array: readonly E[]) => U, options?: EnsureOptions): Chain<U[], M, Negated, Soft>;
-  pluck<E extends object, K extends keyof E>(this: Subject<readonly E[]>, key: K, options?: EnsureOptions): Chain<Array<E[K]>, M, Negated, Soft>;
-  each<T extends readonly unknown[]>(this: Subject<T>, fn: (value: Chain<T[number], M, Negated, Soft>, index: number) => void, options?: EnsureEachOptions<T[number]>): Chain<T, M, Negated, Soft>;
+interface NodeMoves<M, Negated extends boolean, Soft extends boolean, Pending extends boolean> {
+  as<T>(this: Subject<T>, label: string): Chain<T, M, Negated, Soft, Pending>;
+  prop<T extends object, K extends keyof T>(this: Subject<T>, key: K, options?: EnsureOptions): Chain<T[K], M, Negated, Soft, Pending>;
+  map<E, U>(this: Subject<readonly E[]>, selector: (value: E, index: number, array: readonly E[]) => U, options?: EnsureOptions): Chain<U[], M, Negated, Soft, Pending>;
+  pluck<E extends object, K extends keyof E>(this: Subject<readonly E[]>, key: K, options?: EnsureOptions): Chain<Array<E[K]>, M, Negated, Soft, Pending>;
+  each<T extends readonly unknown[]>(this: Subject<T>, fn: (value: Chain<T[number], M, Negated, Soft>, index: number) => void, options?: EnsureEachOptions<T[number]>): Chain<T, M, Negated, Soft, Pending>;
   /** The element's chain is always hard and not negated, as the engine's is. A matcher value is the engine's signature. */
-  toSatisfyAll<T>(this: Subject<T>, check: (element: Chain<ElementOf<T>, M>, index: number) => unknown): Chain<Walked<T, Negated, Soft>, M, Negated, Soft>;
-  toSatisfyAny<T>(this: Subject<T>, check: (element: Chain<ElementOf<T>, M>, index: number) => unknown): Chain<Walked<T, Negated, Soft>, M, Negated, Soft>;
+  toSatisfyAll<T>(this: Subject<T>, check: (element: Chain<ElementOf<T>, M>, index: number) => unknown): Chain<Walked<T, Negated, Soft>, M, Negated, Soft, Pending>;
+  toSatisfyAny<T>(this: Subject<T>, check: (element: Chain<ElementOf<T>, M>, index: number) => unknown): Chain<Walked<T, Negated, Soft>, M, Negated, Soft, Pending>;
 }
 /** What `toSatisfyAll` and `toSatisfyAny` leave the chain over: a hard positive chain has proved the subject is there. */
 type Walked<T, Negated extends boolean, Soft extends boolean> = Soft extends true ? T
@@ -688,10 +703,14 @@ type Walked<T, Negated extends boolean, Soft extends boolean> = Soft extends tru
  * `rejects`, `.each`) with the node's matchers added to it, also after `.not`, after `as`, `map`, `pluck` and `prop`, and
  * on the chains `each`, `toSatisfyAll` and `toSatisfyAny` give their callbacks. A matcher the node declared comes first in
  * a chain: after a built-in matcher that compares, the chain is the assertions package's own.
+ *
+ * `Pending` is a chain an asynchronous matcher came before: it can be awaited, as can every link after it.
  */
-export type Chain<T, M, Negated extends boolean = false, Soft extends boolean = false> =
-  // `not` is listed first so that the node's signatures come first on the negated chain too.
-  { readonly not: Chain<T, M, Toggle<Negated>, Soft> } & NodeWalks<T, M, Negated, Soft> & EngineChain<T, Negated, Soft> & NodeMatchers<T, M, Negated, Soft>;
+export type Chain<T, M, Negated extends boolean = false, Soft extends boolean = false, Pending extends boolean = false> =
+  [Pending] extends [true] ? Links<T, M, Negated, Soft, true> & PromiseLike<Links<T, M, Negated, Soft, false>> : Links<T, M, Negated, Soft, false>;
+// `not` is listed first so that the node's signatures come first on the negated chain too.
+type Links<T, M, Negated extends boolean, Soft extends boolean, Pending extends boolean> =
+  { readonly not: Chain<T, M, Toggle<Negated>, Soft, Pending> } & NodeWalks<T, M, Negated, Soft, Pending> & EngineChain<T, Negated, Soft, Pending> & NodeMatchers<T, M, Negated, Soft, Pending>;
 /**
  * The world's `ensure`: the assertions package's, with the node's matchers on its chains and its facets beside `soft`,
  * `all` and `eventually`.
@@ -709,7 +728,7 @@ export type Ensure<M, Fa> = (<T>(subject: T, options?: EnsureOptions) => Chain<T
 } & Fa;
 /** The world's `is`: the matcher values of `@autometa/assertions`, and the node's own, each typed by the subject it accepts. */
 export type Is<M> = typeof baseIs & (string extends keyof M ? {} : {
-  readonly [K in keyof M]: M[K] extends MatcherDef<infer Sub, infer A, any> ? (...args: A) => Matcher<Sub> : never;
+  readonly [K in keyof M]: M[K] extends MatcherDef<infer Sub, infer A, any, any> ? (...args: A) => Matcher<Sub> : never;
 });
 
 /** The state as a step reads and writes it: property syntax (D-24). */

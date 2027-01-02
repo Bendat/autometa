@@ -338,7 +338,8 @@ const bindStage: StageDef = {
     }
     const notes: string[] = [];
     if (result.needsWorld > 0) {
-      notes.push(`${plural(result.needsWorld, "step")} convert arguments with the scenario's world; they are checked when the scenario runs.`);
+      const [verb, checked] = result.needsWorld === 1 ? ["converts", "it is"] : ["convert", "they are"];
+      notes.push(`${plural(result.needsWorld, "step")} ${verb} arguments with the scenario's world; ${checked} checked when the scenario runs.`);
     }
     if (result.unreachable > 0) {
       notes.push(`${plural(result.unreachable, "step")} could not be checked: no parameter registry was reachable for them.`);

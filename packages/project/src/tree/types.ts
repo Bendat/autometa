@@ -13,6 +13,8 @@ export interface TreeParameterType {
   readonly name: string;
   readonly regexp: readonly RegExp[];
   readonly transformer: (this: unknown, ...groups: string[]) => unknown;
+  /** Needs a scenario, so `verify` only asks whether there is one. */
+  readonly resolve?: unknown;
 }
 
 export interface TreeNodeMeta {
