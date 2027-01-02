@@ -7,7 +7,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/autometa/img/favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/autometa/img/favicon-16.png">
 <link rel="apple-touch-icon" href="/autometa/img/apple-touch-icon.png"><link rel="stylesheet" href="/autometa/assets/css/styles.c5de7443.css">
-<script src="/autometa/assets/js/runtime~main.273ae4cb.js" defer="defer"></script>
+<script src="/autometa/assets/js/runtime~main.6abbf32f.js" defer="defer"></script>
 <script src="/autometa/assets/js/main.c961b1d3.js" defer="defer"></script>
 </head>
 <body>
@@ -591,7 +591,7 @@
 <p><strong>Status:</strong> retired. <strong>Severity:</strong> error (when it was emitted).</p>
 <p><strong>Meaning.</strong> A feature&#x27;s imported files registered no steps environment for the feature&#x27;s group, so the feature failed. It was written for the rc builder, where each group had to export its own environment, and the rc builder is deleted. <strong>Retired</strong>, with two codes in its place:</p>
 <ul>
-<li class="">A group or module that <code>modules.groups</code> names, but that the suite tree gives no node, is an empty node. A selected feature on it runs on the nearest ancestor that has a node, with that node&#x27;s steps and hooks, and the plan warns with <a href="#am2532" class="">AM2532</a>. A feature on such a group no longer fails.</li>
+<li class="">A group or module that <code>modules.groups</code> names, but that the suite tree gives no node, is an empty node. A selected feature on it runs on the nearest ancestor that has a node, with that node&#x27;s steps and hooks, and the plan warns with <a href="#am2532" class="">AM2532</a>. A feature on such a group no longer fails. A module that only <code>modules.discover</code> declares, with no <code>node.*</code> file in its folder, is not warned about.</li>
 <li class="">A project whose files made no suite tree at all (no <code>defineSuite()</code> ran, and nothing in the process can build an environment) stops the feature with <a href="#am2506" class="">AM2506</a> in Vitest, Jest and Playwright. The standalone runtime (<code>autometa run --standalone</code>) runs such a project on an empty tree instead, so each step is reported as undefined (<a href="#am2101" class="">AM2101</a>).</li>
 </ul>
 <p><strong>Emitted by.</strong> Nothing. <code>featureEntry</code> in <code>@autometa/project/runtime</code> used to throw it as a <code>NoStepsEnvironmentError</code>, and the standalone runtime wrote it into the Messages stream as a <code>feature-failure</code> attachment.</p>
