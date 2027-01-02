@@ -134,6 +134,19 @@ the author regenerates:
 CAFE_GUIDE_WRITE_OUTPUTS=1 pnpm --filter @autometa/examples-cafe-guide run test:integration
 ```
 
+## The load
+
+`load/` is a load of the same café, with a config, a root, steps and two features of its own, so that the guide's project stays as the
+guide shows it. It starts the café on a fixed loopback port, which is the only origin its `perf.targets` lists, and runs for about half
+a minute. From this folder, after a build:
+
+```bash
+pnpm exec autometa perf -c load/autometa.config.ts -e load
+```
+
+The docs site publishes its report ([Sample reports](../../documentation/website/docs/reference/technical/sample-reports.md)), and
+`integration/load.test.ts` runs it.
+
 ## Things in this project that are there for a reason
 
 - The client takes its OpenAPI document by name: `spec: "cafe"` in the `http` fixture is the `openapi.specs.cafe` of the config, which
