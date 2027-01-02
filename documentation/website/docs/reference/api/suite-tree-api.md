@@ -627,7 +627,7 @@ ensure.soft(reply).toHaveStatus(200).toHaveHeader("etag"); // or a soft chain: e
 ```
  Only the node's `ensure` is soft: the imported `ensure` stays hard. `toEqual` compares as the library does: a property that is `undefined` equals a missing one, and a hole in a sparse array equals `undefined`; use `toStrictEqual` for the strict comparison.
 
-An asynchronous matcher (`check` returns a promise) gives a promise of the chain: `await ensure(id).toBeStored()` waits there and fails at that line. One that is not awaited is still waited for before the step ends. A matcher's definition exposes `check`, so one matcher can [compose another](../../how-to/assertions/domain-matchers.md#compose-another-matcher).
+An asynchronous matcher (`check` returns a promise) leaves a chain that can be awaited, at that link or any later one: `await ensure(id).toBeStored()` waits there and fails at that line. One that is not awaited is still waited for before the step ends. A matcher's definition exposes `check`, so one matcher can [compose another](../../how-to/assertions/domain-matchers.md#compose-another-matcher).
 
 A key beside `check` is refused, [AM2502](../technical/error-codes.md#am2502). The message belongs to the verdict `check` returns, not to the definition:
 

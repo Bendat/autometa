@@ -76,7 +76,7 @@ import {
 import { createResolvesView } from "./async/resolves";
 import { MatcherDefinitionError } from "./matcher-error";
 import { trackAsync } from "./async/tracking";
-import { awaitedChain, makeAwaitable, unlessTaken } from "./async/awaited";
+import { isPendingChain, markPending, settle, unlessTaken, type PendingVerdict, type Settled } from "./async/awaited";
 import { assertToBeFalsy, assertToBeTruthy } from "./matchers/truthiness";
 
 /** Options for `ensure(value, options)` and for the chains `map`, `pluck` and `prop` make. */
@@ -162,6 +162,11 @@ interface ChainOrigin {
    * is recorded there, in the place the call had, and the host waits for it.
    */
   readonly sink?: FailureSink;
+  /**
+   * The verdicts of the asynchronous matchers that came before on this chain, in order. A chain with any can be awaited,
+   * and so can every chain it makes.
+   */
+  readonly pending?: readonly PendingVerdict[];
 }
 
 /** The verdicts a view is waiting for, until it has taken them. */
@@ -485,19 +490,27 @@ export type EventuallyChain<T, Negated extends boolean = false> = AsyncMatchers<
 /** The function `ensure.eventually` calls once per attempt. Throwing, or a rejected promise, is a failed attempt. */
 export type EventuallyProducer<T> = () => T | PromiseLike<T>;
 
-type ChainOf<T, Negated extends boolean, Soft extends boolean> = Soft extends true
-  ? SoftChainInternal<T, Negated>
-  : EnsureChainInternal<T, Negated>;
+type PlainChain<T, Negated extends boolean, Soft extends boolean, Pending extends boolean> = Soft extends true
+  ? SoftChainInternal<T, Negated, Pending>
+  : EnsureChainInternal<T, Negated, Pending>;
+
+/**
+ * The chain a link returns. `Pending` is a chain that an asynchronous matcher came before: it is the same chain, every
+ * later link of which is pending too, and it can be awaited, which waits for the verdicts and gives the plain chain.
+ */
+type ChainOf<T, Negated extends boolean, Soft extends boolean, Pending extends boolean = false> = [Pending] extends [true]
+  ? PlainChain<T, Negated, Soft, true> & PromiseLike<PlainChain<T, Negated, Soft, false>>
+  : PlainChain<T, Negated, Soft, false>;
 
 /**
  * The chain a matcher returns. A hard chain narrows to what the matcher proved; a soft chain
  * cannot (a failed soft check does not throw), so it keeps the subject type it started with.
  */
-type Next<Original, Narrowed, Negated extends boolean, Soft extends boolean> = Soft extends true
-  ? SoftChainInternal<Original, Negated>
-  : EnsureChainInternal<Narrowed, Negated>;
+type Next<Original, Narrowed, Negated extends boolean, Soft extends boolean, Pending extends boolean = false> = Soft extends true
+  ? ChainOf<Original, Negated, true, Pending>
+  : ChainOf<Narrowed, Negated, false, Pending>;
 
-interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
+interface ChainMethods<T, Negated extends boolean, Soft extends boolean, Pending extends boolean = false> {
   /**
    * Negates every matcher that follows on this chain (a second `.not` undoes it), including those after `map`, `prop`,
    * `pluck`, `each` and `resolves`. A negated matcher narrows nothing. The failure header stays
@@ -511,7 +524,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
    * ensure("Latte").not.toBe("Mocha");
    * ```
    */
-  readonly not: ChainOf<T, Toggle<Negated>, Soft>;
+  readonly not: ChainOf<T, Toggle<Negated>, Soft, Pending>;
   /**
    * Names the subject, as the `label` option of `ensure(value, { label })` does, and returns the chain: a failure and the
    * assertion's record say the name instead of `value`. Put it before `resolves`; `ensure.eventually` takes `label`.
@@ -521,7 +534,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
    * ensure({ state: "done" }).as("the repair job").toMatchObject({ state: "done" });
    * ```
    */
-  as(label: string): ChainOf<T, Negated, Soft>;
+  as(label: string): ChainOf<T, Negated, Soft, Pending>;
   /**
    * Calls `fn` with the subject and whether the chain is negated, then returns the same chain. `fn` is not a matcher:
    * `.not` does not invert what it does. An assertion that fails inside it is collected by a soft chain like any other;
@@ -534,7 +547,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
    */
   tap(
     fn: (value: T, context: EnsureTapContext<Negated>) => void
-  ): ChainOf<T, Negated, Soft>;
+  ): ChainOf<T, Negated, Soft, Pending>;
   /**
    * Moves the chain to `selector` applied to each element of an array. Keeps `.not` and the label (or takes
    * `options.label`). A subject that is not an array fails, with or without `.not`; on a soft or collected chain the rest
@@ -546,10 +559,10 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
    * ```
    */
   map<U, Arr extends readonly unknown[]>(
-    this: ChainMethods<Arr, Negated, Soft>,
+    this: ChainMethods<Arr, Negated, Soft, Pending>,
     selector: (value: Arr[number], index: number, array: Arr) => U,
     options?: EnsureOptions
-  ): ChainOf<U[], Negated, Soft>;
+  ): ChainOf<U[], Negated, Soft, Pending>;
   /**
    * Runs `fn` with a chain for each element, in order, and returns the array's chain. Each element chain keeps `.not`
    * and is labelled with its index. A hard chain stops at the first failing element; `ensure.soft` runs every check on
@@ -563,10 +576,10 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
    * ```
    */
   each<Arr extends readonly unknown[]>(
-    this: ChainMethods<Arr, Negated, Soft>,
+    this: ChainMethods<Arr, Negated, Soft, Pending>,
     fn: (value: ChainOf<Arr[number], Negated, Soft>, index: number) => void,
     options?: EnsureEachOptions<Arr[number]>
-  ): ChainOf<Arr, Negated, Soft>;
+  ): ChainOf<Arr, Negated, Soft, Pending>;
   /**
    * Moves the chain to `key` of every element. Fails, with or without `.not`, when the subject is not an array or an
    * element is not an object. Keeps `.not` and the label. Not available after `resolves` or `eventually`.
@@ -577,10 +590,10 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
    * ```
    */
   pluck<Arr extends readonly object[], K extends keyof Arr[number]>(
-    this: ChainMethods<Arr, Negated, Soft>,
+    this: ChainMethods<Arr, Negated, Soft, Pending>,
     key: K,
     options?: EnsureOptions
-  ): ChainOf<Array<Arr[number][K]>, Negated, Soft>;
+  ): ChainOf<Array<Arr[number][K]>, Negated, Soft, Pending>;
   /**
    * Moves the chain to one property of the subject. Fails, with or without `.not`, when the subject is not an object
    * (a missing property just gives `undefined`). Keeps `.not` and the label. Not available after `resolves` or
@@ -592,10 +605,10 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
    * ```
    */
   prop<Obj extends object, K extends keyof Obj>(
-    this: ChainMethods<Obj, Negated, Soft>,
+    this: ChainMethods<Obj, Negated, Soft, Pending>,
     key: K,
     options?: EnsureOptions
-  ): ChainOf<Obj[K], Negated, Soft>;
+  ): ChainOf<Obj[K], Negated, Soft, Pending>;
   /**
    * Checks `typeof subject` (so `null` and arrays are `"object"`). A failure adds `Received type: ...`. A hard chain
    * narrows to that type. Accepts any subject, under `.not` too.
@@ -608,7 +621,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
    */
   toBeTypeOf<Expected extends EnsureTypeOf>(
     expected: Expected
-  ): Next<T, Negated extends true ? T : NarrowByTypeOf<T, Expected>, Negated, Soft>;
+  ): Next<T, Negated extends true ? T : NarrowByTypeOf<T, Expected>, Negated, Soft, Pending>;
   /**
    * Checks identity with `Object.is`, so two equal-looking objects differ (use `toEqual`). Fails with
    * `Expected values to be strictly equal`, under `.not` with `Expected values not to be strictly equal`.
@@ -618,7 +631,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
    * ensure("Latte").toBe("Latte");
    * ```
    */
-  toBe(expected: WidenPrimitive<T>): ChainOf<T, Negated, Soft>;
+  toBe(expected: WidenPrimitive<T>): ChainOf<T, Negated, Soft, Pending>;
   /**
    * Checks deep equality. A property that is `undefined` equals a missing one, and class instances compare by their
    * own properties. The expected value may hold matcher values (`is.any(String)`, ...) at any depth; name a type,
@@ -630,7 +643,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
    * ensure({ id: "ord_1", drink: "Latte" }).toEqual({ id: is.stringMatching(/^ord_/), drink: "Latte" });
    * ```
    */
-  toEqual<Expected = unknown>(expected: Expected): ChainOf<T, Negated, Soft>;
+  toEqual<Expected = unknown>(expected: Expected): ChainOf<T, Negated, Soft, Pending>;
   /**
    * Like `toEqual`, but, at any depth, an `undefined` property differs from a missing one, a hole in an array differs
    * from `undefined`, and two objects made by different constructors differ, so a class instance never equals a plain
@@ -647,7 +660,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
    * ensure({ drink: "Latte" }).not.toStrictEqual({ drink: "Latte", note: undefined });
    * ```
    */
-  toStrictEqual<Expected = unknown>(expected: Expected): ChainOf<T, Negated, Soft>;
+  toStrictEqual<Expected = unknown>(expected: Expected): ChainOf<T, Negated, Soft, Pending>;
   /**
    * Checks the subject is neither `null` nor `undefined`; a hard chain narrows to that. Fails with
    * `Value is null or undefined`; `.not` passes only for `null` or `undefined`.
@@ -658,7 +671,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
    * const price: number = ensure(prices.get("latte")).toBeDefined().value;
    * ```
    */
-  toBeDefined(): Next<T, Negated extends true ? T : NonNullable<T>, Negated, Soft>;
+  toBeDefined(): Next<T, Negated extends true ? T : NonNullable<T>, Negated, Soft, Pending>;
   /**
    * Checks the subject is `undefined` (`null` is not). `.not` passes for any other value, `null` included.
    *
@@ -667,7 +680,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
    * ensure([].at(0)).toBeUndefined();
    * ```
    */
-  toBeUndefined(): Next<T, Negated extends true ? T : undefined, Negated, Soft>;
+  toBeUndefined(): Next<T, Negated extends true ? T : undefined, Negated, Soft, Pending>;
   /**
    * Checks the subject is exactly `null`. `.not` passes for any other value, `undefined` included.
    *
@@ -676,7 +689,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
    * ensure("cup".match(/saucer/)).toBeNull();
    * ```
    */
-  toBeNull(): Next<T, Negated extends true ? T : null, Negated, Soft>;
+  toBeNull(): Next<T, Negated extends true ? T : null, Negated, Soft, Pending>;
   /**
    * Checks `Boolean(subject)` is true. Fails with `Expected value to be truthy`; `.not` is `toBeFalsy`.
    *
@@ -685,7 +698,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
    * ensure("Latte").toBeTruthy();
    * ```
    */
-  toBeTruthy(): Next<T, Negated extends true ? T : Exclude<T, Falsy>, Negated, Soft>;
+  toBeTruthy(): Next<T, Negated extends true ? T : Exclude<T, Falsy>, Negated, Soft, Pending>;
   /**
    * Checks `Boolean(subject)` is false. Fails with `Expected value to be falsy`; `.not` is `toBeTruthy`.
    *
@@ -694,7 +707,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
    * ensure(0).toBeFalsy();
    * ```
    */
-  toBeFalsy(): ChainOf<T, Negated, Soft>;
+  toBeFalsy(): ChainOf<T, Negated, Soft, Pending>;
   /**
    * Checks the number is greater than `expected`. Fails with `Expected value to be greater than <expected>`.
    * A subject or argument that is not a finite number fails, with or without `.not`.
@@ -708,7 +721,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     T,
     Negated extends true ? T : Extract<T, number>,
     Negated,
-    Soft
+    Soft, Pending
   >;
   /**
    * Checks the number is greater than or equal to `expected`. Fails with `Expected value to be greater than or equal to <expected>`.
@@ -723,7 +736,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     T,
     Negated extends true ? T : Extract<T, number>,
     Negated,
-    Soft
+    Soft, Pending
   >;
   /**
    * Checks the number is less than `expected`. Fails with `Expected value to be less than <expected>`.
@@ -738,7 +751,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     T,
     Negated extends true ? T : Extract<T, number>,
     Negated,
-    Soft
+    Soft, Pending
   >;
   /**
    * Checks the number is less than or equal to `expected`. Fails with `Expected value to be less than or equal to <expected>`.
@@ -753,7 +766,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     T,
     Negated extends true ? T : Extract<T, number>,
     Negated,
-    Soft
+    Soft, Pending
   >;
   /**
    * Checks the number is at most `10 ** -precision / 2` from `expected`. The failure shows the difference and the
@@ -771,7 +784,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     T,
     Negated extends true ? T : Extract<T, number>,
     Negated,
-    Soft
+    Soft, Pending
   >;
   /**
    * Checks `subject instanceof ctor`; a hard chain narrows to the instance type. Fails with
@@ -785,10 +798,10 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
    */
   toBeInstanceOf(
     ctor: ArrayConstructor
-  ): Next<T, Negated extends true ? T : NarrowToArray<T>, Negated, Soft>;
+  ): Next<T, Negated extends true ? T : NarrowToArray<T>, Negated, Soft, Pending>;
   toBeInstanceOf<Ctor extends abstract new (...args: never[]) => unknown>(
     ctor: Ctor
-  ): Next<T, Negated extends true ? T : InstanceType<Ctor>, Negated, Soft>;
+  ): Next<T, Negated extends true ? T : InstanceType<Ctor>, Negated, Soft, Pending>;
   /**
    * Checks the subject object contains `shape`, recursively; extra properties are ignored and matcher values work.
    * Fails with `Object does not match the provided subset` and a diff. A subject that is not an object (`null`,
@@ -801,7 +814,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
    */
   toBeObjectContaining<Shape extends Record<PropertyKey, unknown>>(
     shape: Shape
-  ): ChainOf<T, Negated, Soft>;
+  ): ChainOf<T, Negated, Soft, Pending>;
   /**
    * Recursive partial deep match, as Jest's `toMatchObject`: the same comparison as `toBeObjectContaining`, typed to
    * accept an array too (matched element by element, same length). Fails with `Object does not match the provided subset`.
@@ -812,7 +825,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
    * ensure([{ drink: "Latte", price: 4 }]).toMatchObject([{ drink: "Latte" }]);
    * ```
    */
-  toMatchObject<Expected extends object>(expected: Expected): ChainOf<T, Negated, Soft>;
+  toMatchObject<Expected extends object>(expected: Expected): ChainOf<T, Negated, Soft, Pending>;
   /**
    * Checks a property exists at `path` (`"a.b[0].c"` or `["a", "b", 0, "c"]`). With a second argument (even
    * `undefined`) the value must also deep-equal it. Fails with `Expected property "<path>" to exist` or
@@ -827,7 +840,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
   toHaveProperty(
     path: PropertyPath,
     ...expected: [value?: unknown]
-  ): ChainOf<T, Negated, Soft>;
+  ): ChainOf<T, Negated, Soft, Pending>;
   /**
    * Checks a string against a RegExp, or contains a string. A subject that is not a string fails, but passes under
    * `.not`.
@@ -841,7 +854,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     T,
     Negated extends true ? T : Extract<T, string>,
     Negated,
-    Soft
+    Soft, Pending
   >;
   /**
    * Checks a string contains a substring, or an iterable contains `item` (as `Array.prototype.includes`; for deep
@@ -858,7 +871,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     T,
     Negated extends true ? T : Extract<T, string | Iterable<unknown>>,
     Negated,
-    Soft
+    Soft, Pending
   >;
   /**
    * Calls the subject, a function, and checks that it throws synchronously. `matcher` is a substring or RegExp of
@@ -875,10 +888,10 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
    */
   toThrow(
     matcher?: Error | string | RegExp
-  ): Next<T, Negated extends true ? T : unknown, Negated, Soft>;
+  ): Next<T, Negated extends true ? T : unknown, Negated, Soft, Pending>;
   toThrow<Ctor extends abstract new (...args: never[]) => unknown>(
     matcher: Ctor
-  ): Next<T, Negated extends true ? T : InstanceType<Ctor>, Negated, Soft>;
+  ): Next<T, Negated extends true ? T : InstanceType<Ctor>, Negated, Soft, Pending>;
   /**
    * Matchers for a promise that should reject: only `toThrow`. Await the result; inside a step, one that is not
    * awaited fails the step (`AM5001`). `.not` goes before it: `ensure(promise).not.rejects.toThrow()`.
@@ -915,7 +928,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     T,
     Negated extends true ? T : Extract<T, readonly unknown[]>,
     Negated,
-    Soft
+    Soft, Pending
   >;
   /**
    * Checks one element of the array is deeply equal to `expected`. Fails with `Array is missing the expected element`.
@@ -930,7 +943,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     T,
     Negated extends true ? T : Extract<T, readonly unknown[]>,
     Negated,
-    Soft
+    Soft, Pending
   >;
   /**
    * `toBeArrayContaining` for any iterable (a Set, a Map's entries, ...). A subject that is not iterable fails, but
@@ -945,7 +958,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     T,
     Negated extends true ? T : Extract<T, Iterable<unknown>>,
     Negated,
-    Soft
+    Soft, Pending
   >;
   /**
    * Checks `.length` is `n`, or within `{ min, max }` (both inclusive; give one or both). The failure gives the
@@ -961,7 +974,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     T,
     Negated extends true ? T : Extract<T, { length: number }>,
     Negated,
-    Soft
+    Soft, Pending
   >;
   /**
    * Checks every element passes `check`: a matcher value, or a function given the element's chain and index, which
@@ -978,7 +991,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     T,
     Negated extends true ? T : NarrowTo<T, readonly unknown[]>,
     Negated,
-    Soft
+    Soft, Pending
   >;
   /**
    * Checks at least one element passes `check` (as for `toSatisfyAll`). The failure says why each did not. An empty
@@ -993,7 +1006,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     T,
     Negated extends true ? T : NarrowTo<T, readonly unknown[]>,
     Negated,
-    Soft
+    Soft, Pending
   >;
   /**
    * Checks the array holds exactly these items, in any order, with the same duplicates; items may be matcher values.
@@ -1008,7 +1021,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     T,
     Negated extends true ? T : NarrowTo<T, readonly unknown[]>,
     Negated,
-    Soft
+    Soft, Pending
   >;
   /**
    * Checks these items appear in this order; others may sit between them. The failure names the first item missing or
@@ -1023,7 +1036,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     T,
     Negated extends true ? T : NarrowTo<T, readonly unknown[]>,
     Negated,
-    Soft
+    Soft, Pending
   >;
   /**
    * Checks the array is sorted, ascending unless `order: "desc"`, by its elements or by `by`. Compares numbers,
@@ -1039,7 +1052,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     T,
     Negated extends true ? T : NarrowTo<T, readonly unknown[]>,
     Negated,
-    Soft
+    Soft, Pending
   >;
   /**
    * Checks no two items (or, with `by`, their keys) are deeply equal. The failure names each repeat. `.not` requires at
@@ -1054,7 +1067,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     T,
     Negated extends true ? T : NarrowTo<T, readonly unknown[]>,
     Negated,
-    Soft
+    Soft, Pending
   >;
   /**
    * Checks a string, array, Map, Set or other iterable has nothing in it, or an object has no own enumerable string or
@@ -1066,7 +1079,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
    * ensure([]).toBeEmpty();
    * ```
    */
-  toBeEmpty(): Next<T, T, Negated, Soft>;
+  toBeEmpty(): Next<T, T, Negated, Soft, Pending>;
   /**
    * Checks the string starts with `prefix`; the failure shows how it does start.
    * A subject or argument that is not a string fails, with or without `.not`.
@@ -1080,7 +1093,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     T,
     Negated extends true ? T : NarrowTo<T, string>,
     Negated,
-    Soft
+    Soft, Pending
   >;
   /**
    * Checks the string ends with `suffix`; the failure shows how it does end.
@@ -1095,7 +1108,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     T,
     Negated extends true ? T : NarrowTo<T, string>,
     Negated,
-    Soft
+    Soft, Pending
   >;
   /**
    * Checks the two strings are equal once lower-cased.
@@ -1110,7 +1123,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     T,
     Negated extends true ? T : NarrowTo<T, string>,
     Negated,
-    Soft
+    Soft, Pending
   >;
   /**
    * Checks the strings are equal once every run of whitespace is one space and the ends are trimmed. The failure shows
@@ -1125,7 +1138,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     T,
     Negated extends true ? T : NarrowTo<T, string>,
     Negated,
-    Soft
+    Soft, Pending
   >;
   /**
    * Checks the string has exactly these lines, in order. A line is exact text, a RegExp or a matcher value. One
@@ -1141,7 +1154,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     T,
     Negated extends true ? T : NarrowTo<T, string>,
     Negated,
-    Soft
+    Soft, Pending
   >;
   /**
    * Checks the string parses as JSON; the failure carries the parser's message.
@@ -1152,7 +1165,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
    * ensure('{"drink":"Latte"}').toBeJSON();
    * ```
    */
-  toBeJSON(): Next<T, Negated extends true ? T : NarrowTo<T, string>, Negated, Soft>;
+  toBeJSON(): Next<T, Negated extends true ? T : NarrowTo<T, string>, Negated, Soft, Pending>;
   /**
    * Checks the string is an RFC 9562 UUID (version 1 to 8, or nil or max; any letter case).
    * A subject that is not a string fails, with or without `.not`.
@@ -1162,7 +1175,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
    * ensure("123e4567-e89b-42d3-a456-426614174000").toBeUUID();
    * ```
    */
-  toBeUUID(): Next<T, Negated extends true ? T : NarrowTo<T, string>, Negated, Soft>;
+  toBeUUID(): Next<T, Negated extends true ? T : NarrowTo<T, string>, Negated, Soft, Pending>;
   /**
    * Checks the string is an email address (a local part and a dotted domain); the failure says what is wrong.
    * A subject that is not a string fails, with or without `.not`.
@@ -1172,7 +1185,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
    * ensure("ada@example.com").toBeEmail();
    * ```
    */
-  toBeEmail(): Next<T, Negated extends true ? T : NarrowTo<T, string>, Negated, Soft>;
+  toBeEmail(): Next<T, Negated extends true ? T : NarrowTo<T, string>, Negated, Soft, Pending>;
   /**
    * Checks the string is an absolute URL with a host, or a `file:` URL.
    * A subject that is not a string fails, with or without `.not`.
@@ -1182,7 +1195,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
    * ensure("https://example.com/menu").toBeURL();
    * ```
    */
-  toBeURL(): Next<T, Negated extends true ? T : NarrowTo<T, string>, Negated, Soft>;
+  toBeURL(): Next<T, Negated extends true ? T : NarrowTo<T, string>, Negated, Soft, Pending>;
   /**
    * Checks the subject (a Date, ISO 8601 string or epoch milliseconds) is no further than `{ ms }`, `{ seconds }` or
    * `{ minutes }` from `expected` (inclusive). The failure says by how much it is out. A tolerance that is not exactly one
@@ -1197,7 +1210,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     T,
     Negated extends true ? T : NarrowTo<T, DateLike>,
     Negated,
-    Soft
+    Soft, Pending
   >;
   /**
    * Checks the date is strictly before `expected`; the failure says how far off it is.
@@ -1212,7 +1225,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     T,
     Negated extends true ? T : NarrowTo<T, DateLike>,
     Negated,
-    Soft
+    Soft, Pending
   >;
   /**
    * Checks the date is strictly after `expected`; the failure says how far off it is.
@@ -1227,7 +1240,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     T,
     Negated extends true ? T : NarrowTo<T, DateLike>,
     Negated,
-    Soft
+    Soft, Pending
   >;
   /**
    * Checks the date is from `start` to `end`, both inclusive. `start` after `end` fails either way. A value on either side that is not a date fails, with or without `.not`.
@@ -1241,7 +1254,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     T,
     Negated extends true ? T : NarrowTo<T, DateLike>,
     Negated,
-    Soft
+    Soft, Pending
   >;
   /**
    * Checks both instants fall on the same calendar day in `timeZone` (an IANA name, UTC when omitted). The failure names
@@ -1256,7 +1269,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     T,
     Negated extends true ? T : NarrowTo<T, DateLike>,
     Negated,
-    Soft
+    Soft, Pending
   >;
   /**
    * Checks an array of rows has exactly the table's rows, in its order. Only the table's columns are compared, matched
@@ -1269,7 +1282,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
    * ensure([{ drink: "Latte", price: 4 }]).toMatchTable([{ drink: "Latte" }]);
    * ```
    */
-  toMatchTable(expected: TableArgument<T, "toMatchTable">): ChainOf<T, Negated, Soft>;
+  toMatchTable(expected: TableArgument<T, "toMatchTable">): ChainOf<T, Negated, Soft, Pending>;
   /**
    * Like `toMatchTable`, but the rows may come in any order. `.not` passes when the rows differ as a set.
    *
@@ -1280,7 +1293,7 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
    */
   toMatchTableInAnyOrder(
     expected: TableArgument<T, "toMatchTableInAnyOrder">
-  ): ChainOf<T, Negated, Soft>;
+  ): ChainOf<T, Negated, Soft, Pending>;
   /**
    * Like `toMatchTable`, but the table's rows only have to appear among the subject's, in any order. `.not` passes when
    * at least one table row is missing.
@@ -1292,12 +1305,13 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
    */
   toContainTableRows(
     expected: TableArgument<T, "toContainTableRows">
-  ): ChainOf<T, Negated, Soft>;
+  ): ChainOf<T, Negated, Soft, Pending>;
 }
 
 
 /** The hard chain: a failed matcher throws, and `.value` is the subject, narrowed by what was proved. */
-export interface EnsureChainInternal<T, Negated extends boolean> extends ChainMethods<T, Negated, false> {
+export interface EnsureChainInternal<T, Negated extends boolean, Pending extends boolean = false>
+  extends ChainMethods<T, Negated, false, Pending> {
   /**
    * The subject, as narrowed by the checks before. On a hard chain collected by `ensure.all`, reading it after a failed
    * check throws that failure.
@@ -1310,23 +1324,28 @@ export interface EnsureChainInternal<T, Negated extends boolean> extends ChainMe
  * thrown, and there is no `.value`: after a failed check the subject is not what the chain
  * would have narrowed it to, so reading it back would hide the assertion behind a `TypeError`.
  */
-export type SoftChainInternal<T, Negated extends boolean> = ChainMethods<T, Negated, true>;
+export type SoftChainInternal<T, Negated extends boolean, Pending extends boolean = false> = ChainMethods<
+  T,
+  Negated,
+  true,
+  Pending
+>;
 
 /** The chain `ensure(value)` returns: a failed matcher throws, and `.value` is the subject. */
-export type EnsureChain<T> = EnsureChainInternal<T, false>;
+export type EnsureChain<T, Pending extends boolean = false> = EnsureChainInternal<T, false, Pending>;
 /** The hard chain after `.not`. */
-export type EnsureNegatedChain<T> = EnsureChainInternal<T, true>;
+export type EnsureNegatedChain<T, Pending extends boolean = false> = EnsureChainInternal<T, true, Pending>;
 /**
  * A hard chain that is negated or not, for code that is handed one and cannot tell which (a facet of the suite tree is
  * read through `ensure.<facet>` and `ensure.not.<facet>`). A check that passed proves nothing about the subject, so no
  * matcher narrows it and `.value` is the subject as it was given; `.not` is another chain of the same kind.
  */
-export type EnsureEitherChain<T> = EnsureChainInternal<T, boolean>;
+export type EnsureEitherChain<T, Pending extends boolean = false> = EnsureChainInternal<T, boolean, Pending>;
 
 /** The chain `ensure.soft(subject)` returns: failures are collected, and there is no `.value`. */
-export type SoftChain<T> = SoftChainInternal<T, false>;
+export type SoftChain<T, Pending extends boolean = false> = SoftChainInternal<T, false, Pending>;
 /** The soft chain after `.not`. */
-export type SoftNegatedChain<T> = SoftChainInternal<T, true>;
+export type SoftNegatedChain<T, Pending extends boolean = false> = SoftChainInternal<T, true, Pending>;
 
 /** Everything on `ensure` besides calling it. */
 export interface EnsureStatics {
@@ -1486,7 +1505,7 @@ function block<R>(callback: () => R | Promise<R>): R | Promise<R> {
   const result = all(() => {
     const returned = callback();
     // A chain that can be awaited is what a matcher gave, not the callback's own asynchronous work.
-    callbackIsAsync = isThenable(returned) && awaitedChain(returned) === undefined;
+    callbackIsAsync = isThenable(returned) && !isPendingChain(returned);
     return returned;
   });
   if (!callbackIsAsync && isThenable(result)) {
@@ -1621,8 +1640,9 @@ export const ensure: Ensure = createEnsure(undefined);
  * `ensure.all` block the chain was made in, which waits for it before it reports (and so returns a promise), or, outside a
  * block, to the host's `track`. Under `resolves` and `eventually` the verdict is awaited like the matcher's own call.
  *
- * The call of an asynchronous matcher returns a chain that can be awaited. Awaiting it waits for the verdict and gives the
- * chain back; a failure rejects there, and the promise the host was handed then resolves, so it is reported once. Where
+ * The call of an asynchronous matcher returns a chain that can be awaited, as can every chain made from it. Awaiting one
+ * waits for the verdicts before it and gives the chain back; the first failure rejects there, and the promise the host was
+ * handed then resolves, so it is reported once. Where
  * failures are collected (`ensure.all`, `ensure.soft`) the await does not throw: the failure is listed with the others,
  * and a hard chain ends at it.
  *
@@ -1699,6 +1719,37 @@ class EnsureChainImpl<T, Negated extends boolean>
         });
       }
     }
+    if (state.pending) {
+      markPending(this);
+      // `await` gives the plain chain once every verdict is in, and rejects with the first that failed.
+      Object.defineProperty(this, "then", {
+        value: (done?: ((chain: unknown) => unknown) | null, failed?: ((error: unknown) => unknown) | null) =>
+          this.settlePending()
+            .then(({ failure }) => {
+              if (failure) {
+                throw failure.error;
+              }
+              return this.settled();
+            })
+            .then(done, failed),
+        enumerable: false,
+        configurable: true,
+      });
+    }
+  }
+
+  /** Takes and waits for the verdicts this chain is pending on. */
+  public settlePending(): Promise<Settled> {
+    return settle(this.state.pending ?? []);
+  }
+
+  /** This chain with nothing pending: what an await gives, which is not thenable. */
+  public settled(): EnsureChainImpl<T, Negated> {
+    const { pending, ...state } = this.state;
+    if (pending === undefined) {
+      return this;
+    }
+    return new EnsureChainImpl<T, Negated>(state as MatcherState<T> & { negated: Negated });
   }
 
   /** What a chain hands to the chains it makes. */
@@ -1709,7 +1760,14 @@ class EnsureChainImpl<T, Negated extends boolean>
       ...(this.state.view ? { view: this.state.view } : {}),
       ...(this.state.syncOnly ? { syncOnly: this.state.syncOnly } : {}),
       ...(this.state.sink ? { sink: this.state.sink } : {}),
+      ...(this.state.pending ? { pending: this.state.pending } : {}),
     };
+  }
+
+  /** What a chain hands to one that starts afresh: an element's, or the one over a resolved value. */
+  private get freshOrigin(): ChainOrigin {
+    const { pending: _pending, ...origin } = this.origin;
+    return origin;
   }
 
   /** A hard chain over `value` that waits for asynchronous verdicts itself, for `resolves`. */
@@ -1718,7 +1776,7 @@ class EnsureChainImpl<T, Negated extends boolean>
       value,
       negated,
       ...(this.state.label !== undefined ? { label: this.state.label } : {}),
-      ...this.origin,
+      ...this.freshOrigin,
       view: { open: true, verdicts: [] },
     });
   }
@@ -1757,15 +1815,19 @@ class EnsureChainImpl<T, Negated extends boolean>
       // The block waits for it. The promise it hands back is for a host that cannot wait itself; its crash is the block's.
       const recordedIn = this.state.collector.track(verdict);
       recordedIn.catch(() => undefined);
-      return this.awaitable(recordedIn.then(() => verdict), true);
+      return this.after({ outcome: recordedIn.then(() => verdict), recorded: true, take: () => undefined });
     }
     if (this.state.ext?.track) {
       // A soft chain keeps its sink: the failure is recorded there when it arrives, and the host waits until it has.
       const recordedIn = this.state.sink?.track?.(verdict);
       let taken = false;
       this.state.ext.track(unlessTaken(recordedIn ?? verdict, () => taken));
-      return this.awaitable(recordedIn ? recordedIn.then(() => verdict) : verdict, recordedIn !== undefined, () => {
-        taken = true;
+      return this.after({
+        outcome: recordedIn ? recordedIn.then(() => verdict) : verdict,
+        recorded: recordedIn !== undefined,
+        take: () => {
+          taken = true;
+        },
       });
     } else {
       throw new TypeError(
@@ -1775,24 +1837,14 @@ class EnsureChainImpl<T, Negated extends boolean>
     }
   }
 
-  /**
-   * This chain again, as one that can be awaited for `outcome`: the await gives the chain without the `then`. A chain
-   * that came from an earlier asynchronous matcher (a check typed as one that may do either) waits for that verdict
-   * first.
-   */
-  private awaitable(outcome: Promise<unknown>, collected: boolean, take: () => void = () => undefined): this {
-    const chain = new EnsureChainImpl<T, Negated>(this.state);
-    outcome.catch(() => undefined);
-    makeAwaitable(
-      chain,
-      () => {
-        take();
-        // In the order of the chain: an earlier matcher's failure is the one reported, as when each is synchronous.
-        return Promise.resolve(this).then((plain) => outcome.then(() => plain));
-      },
-      { collected }
-    );
-    return chain as unknown as this;
+  /** This chain with one more verdict to wait for. */
+  private after(verdict: PendingVerdict): this {
+    // Observed now: nobody may ever ask this chain, and the host has its own.
+    verdict.outcome.catch(() => undefined);
+    return new EnsureChainImpl<T, Negated>({
+      ...this.state,
+      pending: [...(this.state.pending ?? []), verdict],
+    }) as unknown as this;
   }
 
   /**
@@ -1902,7 +1954,7 @@ class EnsureChainImpl<T, Negated extends boolean>
         value: element,
         negated: chain.state.negated,
         ...(elementLabel !== undefined ? { label: elementLabel } : {}),
-        ...chain.origin,
+        ...chain.freshOrigin,
       };
       fn(
         new EnsureChainImpl<Arr[number], Negated>(
@@ -2188,6 +2240,16 @@ class EnsureChainImpl<T, Negated extends boolean>
     return this.state.negated ? this : this.rewrap(thrown);
   }
 
+  /** `resolves` and `rejects` come after the chain's asynchronous matchers: theirs is checked first. */
+  private async beforeAsync(): Promise<void> {
+    if (this.state.pending) {
+      const { failure } = await this.settlePending();
+      if (failure && !failure.recorded) {
+        throw failure.error;
+      }
+    }
+  }
+
   public get rejects(): EnsureRejectsInternal<T, Negated> {
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     const chain = this;
@@ -2200,8 +2262,11 @@ class EnsureChainImpl<T, Negated extends boolean>
           "rejects.toThrow",
           () =>
             recordedAsync(call, source, async () => {
+              await chain.beforeAsync();
               const reason = await assertRejectsToThrow(chain.createContext(), matcher);
-              return chain.state.negated ? chain : chain.rewrap(reason);
+              // Not pending any more: the promise gives this chain, and must not wait for, or fail with, its verdicts again.
+              const settled = chain.settled();
+              return chain.state.negated ? settled : settled.rewrap(reason);
             }),
           toThrow
         );
@@ -2217,6 +2282,7 @@ class EnsureChainImpl<T, Negated extends boolean>
       isMatcher: (name) => isMatcherName(name, this.state.ext),
       settled: (chain) => (chain instanceof EnsureChainImpl ? chain.takeVerdicts() : undefined),
       fail: (matcher, details) => this.fail(matcher, details),
+      before: () => this.beforeAsync(),
       callOf: (name, args, negated) => ({ ...this.call(name, args, this.isCustom(name)), negated, via: "resolves" }),
     }) as ResolvesOf<T, Negated, false>;
   }
@@ -2297,14 +2363,14 @@ class EnsureChainImpl<T, Negated extends boolean>
   public toSatisfyAll(
     check: SatisfyCheck<ElementOf<T>>
   ): EnsureChainInternal<Negated extends true ? T : NarrowTo<T, readonly unknown[]>, Negated> {
-    assertToSatisfyAll(this.createContext(), check as never, elementChainsOf(this.state.label, this.origin, "toSatisfyAll"));
+    assertToSatisfyAll(this.createContext(), check as never, elementChainsOf(this.state.label, this.freshOrigin, "toSatisfyAll"));
     return narrowed(this);
   }
 
   public toSatisfyAny(
     check: SatisfyAnyCheck<ElementOf<T>>
   ): EnsureChainInternal<Negated extends true ? T : NarrowTo<T, readonly unknown[]>, Negated> {
-    assertToSatisfyAny(this.createContext(), check as never, elementChainsOf(this.state.label, this.origin, "toSatisfyAny"));
+    assertToSatisfyAny(this.createContext(), check as never, elementChainsOf(this.state.label, this.freshOrigin, "toSatisfyAny"));
     return narrowed(this);
   }
 

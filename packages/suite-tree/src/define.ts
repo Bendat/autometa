@@ -107,10 +107,11 @@ export interface MatcherRuntime {
 }
 
 /**
- * What an asynchronous `check` returns. The second member matches nothing a check can return: it is there so that the
- * compiler, trying this overload first, still types the parameter of an inline `message` for a synchronous check.
+ * What a synchronous `check` returns: a verdict. This overload is tried first, so that a check typed `any` or `never` is
+ * synchronous. The second member matches nothing more: it is there so that the compiler, trying this overload on an
+ * asynchronous check, still types the parameter of an inline `message`.
  */
-type AsyncVerdict = PromiseLike<MatcherVerdict> | (MatcherVerdict & PromiseLike<never>);
+type SyncVerdict = MatcherVerdict | (MatcherVerdict & PromiseLike<MatcherVerdict>);
 
 /**
  * A matcher for the `ensure` chain and for `is`: it appears where the subject fits `actual`'s type.
@@ -139,8 +140,8 @@ type AsyncVerdict = PromiseLike<MatcherVerdict> | (MatcherVerdict & PromiseLike<
  * });
  * ```
  *
- * `check` may be asynchronous (return a promise). The matcher's method then returns a promise of the chain: await it,
- * and the step waits for the verdict there and fails at that line. One that is not awaited is still waited for when the
+ * `check` may be asynchronous (return a promise). The chain can then be awaited, at that link or any later one: await
+ * it, and the step waits for the verdict there and fails at that line. One that is not awaited is still waited for when the
  * step ends.
  *
  * ```ts
@@ -166,14 +167,14 @@ type AsyncVerdict = PromiseLike<MatcherVerdict> | (MatcherVerdict & PromiseLike<
  * });
  * ```
  */
-export function defineMatcher<S, const A extends readonly unknown[] = []>(definition: {
-  subject?: string;
-  check: (actual: S, ...args: A) => AsyncVerdict;
-}): MatcherDef<S, A, never, true>;
 export function defineMatcher<S, const A extends readonly unknown[] = [], N extends Narrowing = never>(definition: {
   subject?: string;
-  check: (actual: S, ...args: A) => MatcherVerdict;
+  check: (actual: S, ...args: A) => SyncVerdict;
 }): MatcherDef<S, A, N, false>;
+export function defineMatcher<S, const A extends readonly unknown[] = []>(definition: {
+  subject?: string;
+  check: (actual: S, ...args: A) => PromiseLike<MatcherVerdict>;
+}): MatcherDef<S, A, never, true>;
 export function defineMatcher<S, const A extends readonly unknown[] = []>(definition: {
   subject?: string;
   check: (actual: S, ...args: A) => MatcherVerdict | PromiseLike<MatcherVerdict>;

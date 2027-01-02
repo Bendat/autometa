@@ -119,7 +119,7 @@ describe("awaiting an asynchronous matcher", () => {
     await step(async (ensure) => {
       const pending = ensure(30).toFailAtOnce();
       await later(5);
-      await pending.catch(() => (caught += 1));
+      await pending.then(undefined, () => (caught += 1));
     });
     expect(caught).toBe(1);
   });
@@ -169,6 +169,111 @@ describe("awaiting an asynchronous matcher", () => {
     const chain = ensure(4);
     expect(chain.toBeEven()).toBe(chain);
     expect(chain.then).toBeUndefined();
+  });
+});
+
+describe("the chain after an asynchronous matcher", () => {
+  it("is waited for at whichever link is awaited, and fails with the asynchronous matcher's failure", async () => {
+    const links: ((ensure: any) => any)[] = [
+      (ensure) => ensure(30).toBeSoon().toBeEven(),
+      (ensure) => ensure(30).toBeSoon().toBeEven().toBe(30),
+      (ensure) => ensure(30).toBeSoon().not.toBe(1),
+      (ensure) => ensure(30).toBeSoon().as("the number").toBeEven(),
+      (ensure) => ensure(30).toBeSoon().tap(() => undefined),
+      (ensure) => ensure([30]).toBeSoon().prop(0).toBeEven(),
+      (ensure) => ensure([30]).toBeSoon().map((n: number) => n + 1),
+      (ensure) => ensure([30]).toBeSoon().each((item: any) => item.toBeEven()),
+    ];
+    for (const link of links) {
+      const { step } = hosted();
+      events.length = 0;
+      const error = await failureOf(() =>
+        step(async (ensure) => {
+          await link(ensure);
+          events.push("next line");
+        })
+      );
+      expect(error.matcher).toBe("toBeSoon");
+      expect(events.filter((event) => event === "next line")).toEqual([]);
+    }
+  });
+
+  it("waits for a passing one before the next line", async () => {
+    const { step, reported } = hosted();
+    await step(async (ensure) => {
+      const chain = await ensure(4).toBeSoon().toBeEven();
+      events.push("next line");
+      expect(chain.then).toBeUndefined();
+    });
+    expect(events).toEqual(["judged 4", "next line"]);
+    expect(await reported()).toEqual([]);
+  });
+
+  it("throws what a later synchronous matcher fails with, at its call, once", async () => {
+    const { step } = hosted();
+    const error = await failureOf(() => step(async (ensure) => await ensure(3).toBeSoon().toBeEven()));
+    expect(firstLine(error)).toBe("3 is not even");
+  });
+
+  it("waits for every verdict and rejects with the first failure in the chain's order", async () => {
+    const { step, reported } = hosted();
+    let caught: any;
+    await step(async (ensure) => {
+      caught = await failureOf(async () => await ensure(30).toBeSoon().toFailAtOnce().toBeEven());
+      events.push("caught");
+    });
+    expect(caught.matcher).toBe("toBeSoon");
+    expect(events).toEqual(["judged 30", "caught"]);
+    expect(await reported()).toEqual([]);
+  });
+
+  it("leaves a chain that was branched from it to be tracked by itself", async () => {
+    const { step } = hosted();
+    const error = await failureOf(() =>
+      step(async (ensure) => {
+        const first = ensure(3).toBeSoon();
+        first.toFailAtOnce();
+        await first;
+      })
+    );
+    expect(error.matcher).toBe("toFailAtOnce");
+  });
+
+  it("waits before `resolves` and `rejects`", async () => {
+    const { step } = hosted();
+    const error = await failureOf(() =>
+      step(async (ensure) => await ensure(Promise.resolve(1)).toBeSoon().resolves.toBe(1))
+    );
+    expect(error.matcher).toBe("toBeSoon");
+  });
+
+  it("in ensure.all and ensure.soft, waits at the last link and lists each failure once", async () => {
+    const { ensure, step } = hosted();
+    const block = await failureOf(() =>
+      ensure.all(async () => {
+        await ensure(31).toBeSoon().toBeEven();
+        events.push("next line");
+      })
+    );
+    expect(block.failures.map(firstLine)).toEqual(["31 is not soon", "31 is not even"]);
+    expect(events).toEqual(["judged 31", "next line"]);
+
+    events.length = 0;
+    const soft = await failureOf(() =>
+      step(async (host) => {
+        await host.soft(31).toBeSoon().toBeEven();
+        events.push("next line");
+      })
+    );
+    expect(soft.failures.map(firstLine)).toEqual(["31 is not soon", "31 is not even"]);
+    expect(events).toEqual(["judged 31", "next line"]);
+  });
+
+  it("not awaited, still fails the step once", async () => {
+    const { step } = hosted();
+    const error = await failureOf(() => step((ensure) => void ensure(30).toBeSoon().toBeEven().toBe(30)));
+    expect(error).toBeInstanceOf(EnsureError);
+    expect(firstLine(error)).toBe("30 is not soon");
   });
 });
 

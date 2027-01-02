@@ -144,8 +144,9 @@ Then("the order is stored", async ({ state, ensure }) => {
 });
 ```
 
-- The matcher's method returns a promise of the chain, which is how the types know to `await` it. Chain on the awaited value: `(await ensure(id).toBeStored()).toStartWith("o-")`. A synchronous matcher returns the chain, as ever.
-- The types know from `check`'s return type. A `check` typed as `MatcherVerdict | Promise<MatcherVerdict>`, and a definition annotated `MatcherDef<S>`, say neither, so the method is typed as returning the chain. It can still be awaited.
+- The chain can be chained on as ever, and **`await` it at whichever link is last**: `await ensure(id).toBeStored().toStartWith("o-")` waits for `toBeStored`, and fails with it. Every link after an asynchronous matcher can be awaited, and the types say so. A chain with only synchronous matchers cannot, and needs no `await`.
+- The verdicts are reported in the order of the chain: with more than one asynchronous matcher, the first that failed. A synchronous matcher does not wait for the ones before it: `await ensure(id).toBeStored().toStartWith("x")` throws `toStartWith`'s failure at once. Where the order matters, `await` the asynchronous matcher on a line of its own.
+- The types know from `check`'s return type. A `check` typed as `MatcherVerdict | Promise<MatcherVerdict>`, and a definition annotated `MatcherDef<S>`, say neither, and one typed `any` or `never` counts as synchronous. Their chains can still be awaited.
 - Inside `ensure.all`, `ensure.soft(...)` and a soft node, the `await` waits but does not throw: the failure is listed with the others, once. As with a synchronous matcher, a hard chain (`ensure(x)` in a block or a soft node) ends at its failed check.
 - A narrowing matcher cannot be asynchronous.
 

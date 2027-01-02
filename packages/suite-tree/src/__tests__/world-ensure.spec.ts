@@ -1319,6 +1319,24 @@ describe("an asynchronous matcher of the node, awaited", () => {
     }, declaration);
   });
 
+  it("fails at the await of a later link too, in a hard node and a soft one", async () => {
+    for (const mode of ["hard", "soft"]) {
+      ran.length = 0;
+      const error = await failure(() =>
+        inStep(
+          async ({ ensure }) => {
+            await ensure(30).toBeSoon().toBe(30);
+            ran.push("next line");
+          },
+          { assertions: { ...declaration.assertions, mode } }
+        )
+      );
+      expect(error.message).toContain("toBeSoon");
+      expect(ran).toEqual(mode === "soft" ? ["next line"] : []);
+    }
+    await inStep(async ({ ensure }) => void (await ensure(3).toBeSoon().toBe(3)), declaration);
+  });
+
   it("waits for a thenable that is not a Promise", async () => {
     const toBeLater = defineMatcher({
       check: (actual: number) => ({

@@ -1,5 +1,5 @@
 import { EnsureError } from "../assertion-error";
-import { awaitedChain, makeAwaitable } from "../async/awaited";
+import { isPendingChain, markPending, type Settled } from "../async/awaited";
 import { resolvedChainAtFailure } from "../async/resolves";
 import { trackAsync } from "../async/tracking";
 import { enteredFrom } from "../record/assertion";
@@ -23,6 +23,12 @@ export interface CollectingChainOptions {
 /** Methods that move to another value. If one fails, later matchers have nothing to check. */
 const NAVIGATION = new Set(["map", "pluck", "prop", "each"]);
 
+/** A hard chain that is pending on asynchronous matchers (`ensure.ts`). */
+interface PendingHard {
+  settlePending(): Promise<Settled>;
+  settled(): object;
+}
+
 type AnyFunction = (...args: unknown[]) => unknown;
 
 /**
@@ -33,39 +39,58 @@ export function collectingChain(hard: object, options: CollectingChainOptions): 
   const wrap = (chain: object): object => collectingChain(chain, options);
   // What a failed check leaves behind. A hard chain that is collected ends there, and says why when `.value` is read.
   const dead = (failure?: unknown): object => deadChain(options.exposeValue && failure instanceof EnsureError ? failure : undefined);
-
-  // The chain of an asynchronous matcher, awaited: a failure that is already listed does not throw.
-  const awaiting = (result: PromiseLike<unknown>, self: object, collected: boolean): object => {
-    const view = new Proxy(
+  // A chain that ends while asynchronous verdicts are still out: what follows does nothing, and awaiting it still waits.
+  const ended = (failure?: unknown): object => {
+    const end = dead(failure);
+    return isPendingChain(hard) ? pendingEnd(end) : end;
+  };
+  const pendingEnd = (end: object): object => {
+    const view: object = new Proxy(
       {},
-      { get: (target, property) => Reflect.get(property in target ? target : self, property) }
-    );
-    makeAwaitable(
-      view,
-      () =>
-        Promise.resolve(result).then(
-          () => self,
-          (error: unknown) => {
-            const next = options.exposeValue ? dead(error) : self;
-            if (!collected) {
-              return recordOrThrow(error, options.sink, next);
-            }
-            if (error instanceof EnsureError) {
-              return next;
-            }
-            throw error;
+      {
+        get(_target, property) {
+          if (property === "then") {
+            return (done?: ((chain: unknown) => unknown) | null, failed?: ((error: unknown) => unknown) | null) =>
+              (hard as PendingHard)
+                .settlePending()
+                .then(({ failure }) => (failure && !failure.recorded ? recordOrThrow(failure.error, options.sink, end) : end))
+                .then(done, failed);
           }
-        ),
-      { collected: false }
+          const member: unknown = Reflect.get(end, property);
+          if (property === "not") {
+            return view;
+          }
+          return typeof member === "function" && property !== "value" ? () => view : member;
+        },
+      }
     );
     return view;
   };
 
+  // Awaiting a collected chain that an asynchronous matcher came before: a failure that is listed does not throw. A hard
+  // chain ends at it, and one that has nowhere to be listed yet is handed to the sink, as a synchronous one is.
+  const awaiting = (done?: ((chain: unknown) => unknown) | null, failed?: ((error: unknown) => unknown) | null) => {
+    const pending = hard as PendingHard;
+    return pending
+      .settlePending()
+      .then(({ failure }) => {
+        const plain = wrap(pending.settled());
+        if (!failure) {
+          return plain;
+        }
+        const next = options.exposeValue ? dead(failure.error) : plain;
+        if (!failure.recorded) {
+          return recordOrThrow(failure.error, options.sink, next);
+        }
+        if (failure.error instanceof EnsureError) {
+          return next;
+        }
+        throw failure.error;
+      })
+      .then(done, failed);
+  };
+
   const settle = (result: unknown, self: object): unknown => {
-    const pending = awaitedChain(result);
-    if (pending) {
-      return awaiting(result as PromiseLike<unknown>, self, pending.collected);
-    }
     if (result === hard) {
       return self;
     }
@@ -123,6 +148,9 @@ export function collectingChain(hard: object, options: CollectingChainOptions): 
         if (property === "not") {
           return wrap((hard as { not: object }).not);
         }
+        if (property === "then") {
+          return Reflect.get(hard, property) === undefined ? undefined : awaiting;
+        }
         if (property === "rejects" || property === "resolves") {
           return asyncView(property, (hard as Record<string, object>)[property] as object);
         }
@@ -143,7 +171,7 @@ export function collectingChain(hard: object, options: CollectingChainOptions): 
                 )
               );
             } catch (error) {
-              return recordOrThrow(error, options.sink, dead(error));
+              return recordOrThrow(error, options.sink, ended(error));
             }
             return proxy;
           };
@@ -154,7 +182,7 @@ export function collectingChain(hard: object, options: CollectingChainOptions): 
           try {
             result = enteredFrom(call, () => (member as AnyFunction).apply(hard, args));
           } catch (error) {
-            const next = options.exposeValue || NAVIGATION.has(String(property)) ? dead(error) : proxy;
+            const next = options.exposeValue || NAVIGATION.has(String(property)) ? ended(error) : proxy;
             return recordOrThrow(error, options.sink, next);
           }
           return settle(result, proxy);
@@ -162,6 +190,9 @@ export function collectingChain(hard: object, options: CollectingChainOptions): 
       },
     }
   );
+  if (isPendingChain(hard)) {
+    markPending(proxy);
+  }
   return proxy;
 }
 

@@ -89,12 +89,12 @@ const toBeWithin = defineMatcher({
 });
 
 const asyncNode = defineSuite({ assertions: { matchers: { toHaveStatus, toBeSoon, toBeStored, toBeEven, toBeWithin } } });
-asyncNode.When('an asynchronous matcher never narrows', async ({ ensure }) => {
+asyncNode.When('an asynchronous matcher never narrows', ({ ensure }) => {
   const reply = { status: 200, data: 'x' } as Reply;
   const data: string = ensure(reply).toHaveStatus(200).value.data;
-  const stored = await ensure(reply).toBeStored('s3');
+  const stored = ensure(reply).toBeStored('s3');
   type _stored = Assert<Equal<typeof stored.value, Reply>>;
-  const n = (await ensure(4 as number).toBeSoon()).toBeEven().toBeWithin(1, 5);
+  const n = ensure(4 as number).toBeSoon().toBeEven().toBeWithin(1, 5);
   type _n = Assert<Equal<typeof n.value, number>>;
 });
 

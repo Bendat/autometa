@@ -1,31 +1,51 @@
 /**
- * The chain an asynchronous custom matcher returns can be awaited. This is what that needs: marking such a chain, and
- * telling the host nothing of a failure the caller took by awaiting it.
+ * A chain an asynchronous custom matcher came before can be awaited. This is what that needs: waiting for its verdicts,
+ * and telling the host nothing of a failure the caller took by awaiting it.
  */
 
-/** What is known of a chain that can be awaited. */
-export interface AwaitedChain {
-  /** Whether the failure is recorded where the chain's failures are collected, so awaiting it need not throw. */
-  readonly collected: boolean;
+const pendingChains = new WeakSet<object>();
+
+/** Notes that `chain`, or a collecting view of one, is thenable because of an asynchronous matcher. */
+export function markPending(chain: object): void {
+  pendingChains.add(chain);
 }
 
-const chains = new WeakMap<object, AwaitedChain>();
-
-/** Makes `chain` awaitable: `await` takes `outcome`. The three members are not enumerable, like the custom matchers. */
-export function makeAwaitable(chain: object, outcome: () => Promise<unknown>, details: AwaitedChain): void {
-  const then = (done?: ((value: unknown) => unknown) | null, failed?: ((error: unknown) => unknown) | null) =>
-    outcome().then(done, failed);
-  Object.defineProperties(chain, {
-    then: { value: then, configurable: true },
-    catch: { value: (failed?: ((error: unknown) => unknown) | null) => then(undefined, failed), configurable: true },
-    finally: { value: (last?: (() => void) | null) => then().finally(last), configurable: true },
-  });
-  chains.set(chain, details);
+export function isPendingChain(chain: unknown): boolean {
+  return typeof chain === "object" && chain !== null && pendingChains.has(chain);
 }
 
-/** What `chain` is, when it is one that can be awaited. */
-export function awaitedChain(chain: unknown): AwaitedChain | undefined {
-  return typeof chain === "object" && chain !== null ? chains.get(chain) : undefined;
+/** The verdict of one asynchronous matcher of a chain. */
+export interface PendingVerdict {
+  /** Rejects with what the verdict failed with, once it is recorded where it has to be. */
+  readonly outcome: Promise<unknown>;
+  /** Whether its failure is recorded where the chain's failures are collected, so awaiting it need not throw. */
+  readonly recorded: boolean;
+  /** Called when the caller awaits it: the failure is theirs, and the host is not told of it. */
+  take(): void;
+}
+
+/** How the verdicts of a chain ended. */
+export interface Settled {
+  /** The first that failed, in the chain's order. */
+  readonly failure?: { readonly error: unknown; readonly recorded: boolean };
+}
+
+/**
+ * Takes every verdict and waits for all of them, in the order of the chain. A verdict that ended in something that is
+ * not an assertion failure, but was to be collected, is rejected with, as its block would.
+ */
+export async function settle(pending: readonly PendingVerdict[]): Promise<Settled> {
+  // Taken before anything is waited for: the host asks about a verdict as soon as the step ends.
+  pending.forEach((verdict) => verdict.take());
+  let failure: Settled["failure"];
+  for (const verdict of pending) {
+    try {
+      await verdict.outcome;
+    } catch (error) {
+      failure ??= { error, recorded: verdict.recorded };
+    }
+  }
+  return failure ? { failure } : {};
 }
 
 /**
