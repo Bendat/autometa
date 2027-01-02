@@ -1,0 +1,262 @@
+// Web-first matchers on `ensure`: each hands its check to Playwright's `expect`, which does the waiting and retrying.
+import { inspect, stripVTControlCharacters } from "node:util";
+
+import { EnsureError, toMilliseconds, type CustomMatcherContext, type Duration, type Matcher } from "@autometa/assertions";
+import { defineContextMatcher } from "@autometa/suite-tree/internal";
+import { expect, type Locator, type Page } from "@playwright/test";
+
+import type { Located, UIElement } from "./bound";
+
+/** What every locator matcher takes. */
+export interface SeeOptions {
+  /** How long to wait for it to hold: milliseconds, or `"500ms"`, `"5s"`, `"1m"`. Default: Playwright's `expect.timeout`. */
+  readonly within?: Duration;
+  /** What the failure and the report call the subject. Default: the declaration's path. */
+  readonly label?: string;
+}
+
+/** A Playwright `Locator`, or anything `on(...)` bound. */
+export type Locatable = Locator | Located;
+
+/** A Playwright `Page`, or a page `on(...)` bound. */
+export type PageSubject = Page | (UIElement<"page"> & { readonly page: Page });
+
+// ------------------------------------------------------------------------------------------------ what a subject is
+
+const isBound = (subject: Locatable | PageSubject): subject is Located =>
+  typeof (subject as { readonly path?: unknown }).path === "string";
+
+const locatorOf = (subject: Locatable): Locator => (isBound(subject) ? subject.locator : subject);
+
+const pageOf = (subject: PageSubject): Page => ("goto" in subject ? subject : subject.page);
+
+/** What a subject nobody named is called: its declaration's path, or else the locator as Playwright writes it. */
+const nameOf = (subject: Locatable | PageSubject): string => {
+  if (isBound(subject)) return subject.path;
+  return "goto" in subject ? "page" : String(subject);
+};
+
+// ------------------------------------------------------------------------------------------------ one call
+
+/**
+ * How long Playwright is given, and the one place that says: `within`, or else nothing, which leaves Playwright its own
+ * `expect.timeout`. Patience that depends on who is looking belongs here. The step's own timeout ends the step first.
+ */
+const patience = (options: SeeOptions | undefined): { timeout?: number } =>
+  // Playwright reads 0 as "no limit"; `within: 0` means look once.
+  options?.within === undefined ? {} : { timeout: Math.max(1, toMilliseconds(options.within, "within")) };
+
+const written = (value: unknown): string => inspect(value, { depth: 2, breakLength: Infinity });
+
+interface Call {
+  /** The matcher as the chain has it. */
+  readonly name: string;
+  /** Its arguments, without the options. */
+  readonly args: readonly unknown[];
+  readonly options: SeeOptions | undefined;
+  readonly context: CustomMatcherContext;
+  readonly subject: Locatable | PageSubject;
+}
+
+const labelOf = ({ options, context, subject }: Call): string => options?.label ?? context.label ?? nameOf(subject);
+
+/** A failure of one of these matchers, headed as the built-ins head theirs, with what Playwright said below. */
+function failure(call: Call, said: string, values: { readonly actual?: unknown; readonly expected?: unknown } = {}): EnsureError {
+  const label = labelOf(call);
+  const not = call.context.isNot ? ".not" : "";
+  const head = `ensure(${label})${not}.${call.name}(${call.args.map(written).join(", ")})`;
+  const error = new EnsureError({ matcher: call.name, message: `${head}\n\n${said}`, receivedLabel: label });
+  // Set afterwards: Playwright's message already shows both, and the record's diff still gets them.
+  return Object.assign(error, values);
+}
+
+interface PlaywrightFailure {
+  readonly message: string;
+  readonly matcherResult: { readonly actual?: unknown; readonly expected?: unknown };
+}
+
+/** An error `expect` threw as a verdict. Anything else, such as a closed page's, is not one. */
+const isVerdict = (error: unknown): error is Error & PlaywrightFailure => error instanceof Error && "matcherResult" in error;
+
+/** Runs one of Playwright's matchers, negated as the chain is, and fails as a matcher of `ensure` does. */
+async function delegate<T>(call: Call, target: T, check: (assertion: ReturnType<typeof expect<T>>) => Promise<void>): Promise<void> {
+  call.context.annotate?.({ label: labelOf(call), args: call.args, delegate: "playwright" });
+  const assertion = expect(target);
+  try {
+    await check(call.context.isNot ? (assertion.not as typeof assertion) : assertion);
+  } catch (error) {
+    if (!isVerdict(error)) throw error;
+    const { actual, expected } = error.matcherResult;
+    throw failure(call, stripVTControlCharacters(error.message), {
+      ...(actual !== undefined ? { actual } : {}),
+      ...(expected !== undefined ? { expected } : {}),
+    });
+  }
+}
+
+// ------------------------------------------------------------------------------------------------ text a matcher value judges
+
+const isMatcher = (value: unknown): value is Matcher<string> =>
+  typeof (value as { asymmetricMatch?: unknown } | null)?.asymmetricMatch === "function";
+
+/** The string or pattern a matcher value stands for, where Playwright can be asked the same question. */
+function asPlaywright(matcher: Matcher<string>): { readonly name: "toContainText" | "toHaveText"; readonly expected: string | RegExp } | undefined {
+  const { sample } = matcher as unknown as { readonly sample?: unknown };
+  const kind = String(matcher);
+  if (kind === "StringContaining" && typeof sample === "string") return { name: "toContainText", expected: sample };
+  if (kind === "StringMatching" && sample instanceof RegExp) return { name: "toHaveText", expected: sample };
+  return undefined;
+}
+
+/** A matcher value as a failure and a record list it: one of `is`'s own says its name only, so its sample follows. */
+function shown(matcher: Matcher<string>): readonly unknown[] {
+  const { sample } = matcher as unknown as { readonly sample?: unknown };
+  return sample === undefined ? [matcher] : [matcher, sample];
+}
+
+/** `textContent` as `toHaveText` compares it. */
+const normalized = (text: string): string => text.replace(/[\u200b\u00ad]/g, "").replace(/\s+/g, " ").trim();
+
+/**
+ * A matcher value Playwright has no question for, asked of the element's text with `expect.poll`. As with `toHaveText`,
+ * there has to be one element, whether the chain is negated or not.
+ */
+async function polled(call: Call, subject: Locatable, matcher: Matcher<string>): Promise<void> {
+  const locator = locatorOf(subject);
+  const label = labelOf(call);
+  const { isNot, annotate } = call.context;
+  const wanted = shown(matcher);
+  const said = wanted.map(written).join(" ");
+  let attempts = 0;
+  let received = "<element(s) not found>";
+  let broke: { readonly error: unknown } | undefined;
+  const look = async (): Promise<"met" | "unmet"> => {
+    try {
+      attempts += 1;
+      const texts = await locator.allTextContents();
+      const [first] = texts;
+      if (first === undefined || texts.length > 1) {
+        received = first === undefined ? "<element(s) not found>" : `<${texts.length} elements: one is expected>`;
+        return "unmet";
+      }
+      const text = normalized(first);
+      received = written(text);
+      return matcher.asymmetricMatch(text) !== isNot ? "met" : "unmet";
+    } catch (error) {
+      broke = { error };
+      throw error;
+    }
+  };
+  annotate?.({ label, args: wanted, mode: "polled" });
+  try {
+    const message = `${label}${isNot ? " not" : ""} ${call.name} ${said}`;
+    await expect.poll(look, { message, ...patience(call.options) }).toBe("met");
+  } catch (error) {
+    if (broke) throw broke.error;
+    const log = stripVTControlCharacters((error as Error).message).split(/Call Log:\n/i)[1] ?? "";
+    throw failure(
+      { ...call, args: wanted },
+      [
+        `Expected: text ${isNot ? "not " : ""}matching ${said} (polled)`,
+        `Received: ${received}`,
+        `Locator: ${String(locator)}`,
+        "Call log:",
+        log.trimEnd(),
+      ].join("\n")
+    );
+  } finally {
+    annotate?.({ attempts });
+  }
+}
+
+// ------------------------------------------------------------------------------------------------ the matchers
+
+type StateName = "toBeVisible" | "toBeHidden" | "toBeEnabled" | "toBeDisabled" | "toBeChecked";
+
+const stateOf = (name: StateName) =>
+  defineContextMatcher((subject: Locatable, context, options?: SeeOptions) =>
+    delegate({ name, args: [], options, context, subject }, locatorOf(subject), (assertion) => assertion[name](patience(options)))
+  );
+
+type TextName = "toContainText" | "toHaveValue";
+
+const textOf = (name: TextName) =>
+  defineContextMatcher((subject: Locatable, context, expected: string | RegExp, options?: SeeOptions) =>
+    delegate({ name, args: [expected], options, context, subject }, locatorOf(subject), (assertion) =>
+      assertion[name](expected, patience(options))
+    )
+  );
+
+const toHaveText = defineContextMatcher(
+  (subject: Locatable, context, expected: string | RegExp | Matcher<string>, options?: SeeOptions) => {
+    const call: Call = { name: "toHaveText", args: [expected], options, context, subject };
+    if (!isMatcher(expected)) {
+      return delegate(call, locatorOf(subject), (assertion) => assertion.toHaveText(expected, patience(options)));
+    }
+    const asked = asPlaywright(expected);
+    if (!asked) return polled(call, subject, expected);
+    // The record names the check that was made, with what it was made of.
+    const made: Call = { ...call, args: [asked.expected] };
+    context.annotate?.({ name: asked.name });
+    return delegate(made, locatorOf(subject), (assertion) => assertion[asked.name](asked.expected, patience(options)));
+  }
+);
+
+const toHaveCount = defineContextMatcher((subject: Locatable, context, expected: number, options?: SeeOptions) =>
+  delegate({ name: "toHaveCount", args: [expected], options, context, subject }, locatorOf(subject), (assertion) =>
+    assertion.toHaveCount(expected, patience(options))
+  )
+);
+
+type AttributeArgs =
+  | [name: string, value?: string | RegExp, options?: SeeOptions]
+  | [name: string, options?: SeeOptions];
+
+const isOptions = (value: unknown): value is SeeOptions =>
+  typeof value === "object" && value !== null && !(value instanceof RegExp);
+
+const toHaveAttribute = defineContextMatcher<Locatable, AttributeArgs>((subject, context, ...[name, second, third]) => {
+  const value = isOptions(second) ? undefined : second;
+  const options = isOptions(second) ? second : third;
+  const args = value === undefined ? [name] : [name, value];
+  return delegate({ name: "toHaveAttribute", args, options, context, subject }, locatorOf(subject), (assertion) =>
+    value === undefined
+      ? assertion.toHaveAttribute(name, patience(options))
+      : assertion.toHaveAttribute(name, value, patience(options))
+  );
+});
+
+type PageName = "toHaveURL" | "toHaveTitle";
+
+const pageTextOf = (name: PageName) =>
+  defineContextMatcher((subject: PageSubject, context, expected: string | RegExp, options?: SeeOptions) =>
+    delegate({ name, args: [expected], options, context, subject }, pageOf(subject), (assertion) =>
+      assertion[name](expected, patience(options))
+    )
+  );
+
+/**
+ * Playwright's web-first assertions on `ensure(...)`, for a `Locator` or anything `on(...)` bound (`toHaveURL` and
+ * `toHaveTitle`: a `Page` or a bound page). Each waits, so `await` it: it then fails at its line. A node declares them
+ * with `assertions: { matchers: { ...locatorMatchers } }`.
+ *
+ * @example
+ * await ensure(on(page, OrderPage).status).toHaveText("Ready", { within: "10s" });
+ */
+export const locatorMatchers = Object.freeze({
+  toBeVisible: stateOf("toBeVisible"),
+  toBeHidden: stateOf("toBeHidden"),
+  toBeEnabled: stateOf("toBeEnabled"),
+  toBeDisabled: stateOf("toBeDisabled"),
+  toBeChecked: stateOf("toBeChecked"),
+  toHaveText,
+  toContainText: textOf("toContainText"),
+  toHaveValue: textOf("toHaveValue"),
+  toHaveCount,
+  toHaveAttribute,
+  toHaveURL: pageTextOf("toHaveURL"),
+  toHaveTitle: pageTextOf("toHaveTitle"),
+});
+
+/** The type of {@link locatorMatchers}. */
+export type LocatorMatchers = typeof locatorMatchers;

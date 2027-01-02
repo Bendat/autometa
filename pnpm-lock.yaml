@@ -1769,10 +1769,22 @@ importers:
 
   packages/playwright:
     dependencies:
+      '@autometa/assertions':
+        specifier: workspace:*
+        version: link:../assertions
       '@autometa/errors':
         specifier: workspace:*
         version: link:../errors
+      '@autometa/suite-tree':
+        specifier: workspace:*
+        version: link:../suite-tree
     devDependencies:
+      '@autometa/executor':
+        specifier: workspace:*
+        version: link:../executor
+      '@autometa/messages':
+        specifier: workspace:*
+        version: link:../messages
       '@playwright/test':
         specifier: ^1.51.0
         version: 1.57.0

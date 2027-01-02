@@ -14,7 +14,8 @@
     "baseUrl": ".",
     "paths": {
       "@autometa/playwright/ui": ["../src/ui/index.ts"],
-      "@autometa/errors": ["../../errors/src/index.ts"]
+      "@autometa/*/internal": ["../../*/src/internal.ts"],
+      "@autometa/*": ["../../*/src/index.ts"]
     }
   },
   "include": ["*.ts", "cafe/**/*.ts"]

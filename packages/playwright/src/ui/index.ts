@@ -40,3 +40,5 @@ export type {
 export { state } from "./state";
 export type { StateName, StatesFor, UIState } from "./state";
 export { AM3701, AM3702, AM3703, UIError } from "./errors";
+export { locatorMatchers } from "./matchers";
+export type { Locatable, LocatorMatchers, PageSubject, SeeOptions } from "./matchers";

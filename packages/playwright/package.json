@@ -67,9 +67,13 @@
     "node": ">=22.19.0"
   },
   "dependencies": {
-    "@autometa/errors": "workspace:*"
+    "@autometa/assertions": "workspace:*",
+    "@autometa/errors": "workspace:*",
+    "@autometa/suite-tree": "workspace:*"
   },
   "devDependencies": {
+    "@autometa/executor": "workspace:*",
+    "@autometa/messages": "workspace:*",
     "@playwright/test": "^1.51.0",
     "@types/node": "^18.11.18",
     "@typescript-eslint/eslint-plugin": "^5.54.1",

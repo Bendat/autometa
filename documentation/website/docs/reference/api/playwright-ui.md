@@ -1,7 +1,7 @@
 ---
 title: "Playwright UI: locators, components and pages"
 sidebar_label: "Playwright UI"
-description: "Every function and type of @autometa/playwright/ui: locators, elements, components, pages, lists, on and state."
+description: "Every function and type of @autometa/playwright/ui: locators, elements, components, pages, lists, on, state and the locator matchers."
 slug: /reference/api/playwright-ui
 ---
 
@@ -12,10 +12,10 @@ slug: /reference/api/playwright-ui
 ## Import
 
 ```ts
-import { button, by, checkbox, component, element, input, link, list, on, page, select, state, text } from "@autometa/playwright/ui";
+import { button, by, checkbox, component, element, input, link, list, locatorMatchers, on, page, select, state, text } from "@autometa/playwright/ui";
 ```
 
-The package takes `@playwright/test` (`^1.51.0`) as a peer dependency. The root `@autometa/playwright` exports nothing.
+The package takes `@playwright/test` (`^1.51.0`) as a peer dependency, and depends on `@autometa/assertions` and `@autometa/suite-tree` for the matchers. The root `@autometa/playwright` exports nothing.
 
 ## Locators
 
@@ -123,6 +123,35 @@ A declaration can be bound inside a frame: `on(page.frameLocator("iframe").locat
 | `BoundList` | visible, hidden, empty, count |
 | anything else | visible, hidden |
 
+## Matchers
+
+`locatorMatchers` is a record of suite-tree matchers that hand their check to Playwright's `expect`. A node declares them with `assertions: { matchers: { ...locatorMatchers } }`; they are then on that node's `ensure`, and on every node below.
+
+| Matcher | Subject | Arguments |
+| --- | --- | --- |
+| `toBeVisible`, `toBeHidden`, `toBeEnabled`, `toBeDisabled`, `toBeChecked` | `Locatable` | `options?` |
+| `toHaveText` | `Locatable` | `expected: string \| RegExp \| Matcher<string>`, `options?` |
+| `toContainText` | `Locatable` | `expected: string \| RegExp`, `options?` |
+| `toHaveValue` | `Locatable` | `expected: string \| RegExp`, `options?` |
+| `toHaveCount` | `Locatable` | `expected: number`, `options?` |
+| `toHaveAttribute` | `Locatable` | `name: string`, `value?: string \| RegExp`, `options?` |
+| `toHaveURL`, `toHaveTitle` | a `Page` or a bound page | `expected: string \| RegExp`, `options?` |
+
+Each is Playwright's matcher of the same name. `Locatable` is a Playwright `Locator`, or anything `on` bound: an element, a component, a page (its own element) or a list (all its items). `ensure` offers a matcher only where the subject fits, so `ensure("Latte").toBeVisible()` does not compile.
+
+| `SeeOptions` | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `within` | [`Duration`](./assertions.md) | Playwright's `expect.timeout` | How long to wait: `500`, `"500ms"`, `"5s"`, `{ duration: 5, unit: "s" }`. `0` looks once |
+| `label` | `string` | the declaration's path | What the failure and the report call the subject |
+
+A raw `Locator` with no label is called as Playwright writes it, and a raw `Page` is called `page`.
+
+- **Awaiting.** Every matcher is asynchronous: `await` it, and it fails at that line. `.not` is Playwright's `.not`. The step's own timeout applies over `within`.
+- **Matcher values.** `is.stringContaining(x)` on `toHaveText` is `toContainText(x)`, and `is.stringMatching(x)` is `toHaveText` with the pattern. Any other `Matcher<string>` is polled with `expect.poll` on the element's text, with spaces collapsed as `toHaveText` does. One element has to match, negated or not.
+- **Failures** are `EnsureError`s: the declaration's path, then Playwright's message and call log.
+- **Report records.** Each check is one [assertion record](../technical/messages.md): `label` is the path, `delegate` is `"playwright"`. A polled check has `mode: "polled"` and `attempts` instead of `delegate`.
+- **Playwright's report** shows one `expect` step for each check. A polled one holds its attempts inside it.
+
 ## Errors
 
 | Code | When |
@@ -153,7 +182,9 @@ export async function order(browser: Page, drink: string): Promise<string> {
 
 ## Limits
 
-- There are no participants, behaviours or `will` chain, and no matchers of its own: assert on `.locator` with Playwright's `expect`.
+- There are no participants, behaviours or `will` chain.
+- The matchers are for suite-tree nodes. Elsewhere, assert on `.locator` with Playwright's `expect`.
+- `toHaveText` and `toContainText` take one string or pattern, not Playwright's arrays or its other options (`ignoreCase`, `useInnerText`).
 - `state` values are typed values; nothing in the package reads them.
 - Path parameters are typed, and nothing fills them in: build the address for `page.goto` yourself.
 - `on` takes a `Page` or a `Locator`, not a `FrameLocator`.

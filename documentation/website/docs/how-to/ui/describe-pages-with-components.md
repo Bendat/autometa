@@ -7,7 +7,7 @@ slug: /how-to/ui/describe-pages-with-components
 
 # Describe pages with components
 
-This page shows how to declare where things are on a page once, with `@autometa/playwright/ui`, and use those declarations in Playwright steps. The package is new: it holds locators, components, pages, lists and element states. Later releases add participants, behaviours and the `will` chain on top of the same declarations.
+This page shows how to declare where things are on a page once, with `@autometa/playwright/ui`, and use those declarations in Playwright steps. The package is new: it holds locators, components, pages, lists, element states and matchers that check what a page shows. Later releases add participants, behaviours and the `will` chain on top of the same declarations.
 
 The examples are a café's site, where a customer orders a drink to collect and a barista works the order board.
 
@@ -144,7 +144,7 @@ Then("Johnny's order is {string}", async (status: string, { page, ensure }) => {
 });
 ```
 
-`text()`, `value()` and `isChecked()` read what is there now. To wait for something to appear or change, assert on `.locator` with Playwright's `expect`.
+`text()`, `value()` and `isChecked()` read what is there now. To wait for something to appear or change, use [the locator matchers](#7-check-what-the-page-shows).
 
 A declaration can also be resolved inside a `Locator`, such as a dialog:
 
@@ -167,7 +167,61 @@ export const collectIsOn: StatesFor<Checkbox> = state.checked;
 export const payIsWaiting: StatesFor<Button> = state.disabled;
 ```
 
-The values and types are there to build on; to assert a state in a step, use Playwright's `expect` on `.locator` (`toBeChecked`, `toBeDisabled`, `toHaveCount`).
+The values and types are there to build on; to assert a state in a step, use the matchers below (`toBeChecked`, `toBeDisabled`, `toHaveCount`).
+
+## 7. Check what the page shows
+
+`locatorMatchers` puts Playwright's web-first assertions on `ensure`. Declare them on a node, such as the suite's root, and every node below has them:
+
+```ts title="src/suite.ts" file=none reason="the café's suite declares the locator matchers"
+import { defineSuite } from "@autometa/autometa";
+import { locatorMatchers } from "@autometa/playwright/ui";
+
+export const suite = defineSuite({ assertions: { matchers: { ...locatorMatchers } } });
+```
+
+Give `ensure` a Playwright `Locator` or anything `on` bound, and `await` the check:
+
+```ts title="src/groups/shop/order.steps.ts" file=none reason="steps that check the café's order page"
+import { on } from "@autometa/playwright/ui";
+import { MenuPage, OrderPage } from "../../ui/customer";
+import { Then } from "./node";
+
+Then("the order is {string}", async (status: string, { page, ensure, is }) => {
+  const order = on(page, OrderPage);
+  await ensure(order).toHaveURL(/\/orders\/\d+$/);
+  await ensure(order.status).toHaveText(status, { within: "10s" });
+  await ensure(order.number).toHaveText(is.stringContaining("A"));
+});
+
+Then("the menu offers {int} drinks", async (count: number, { page, ensure }) => {
+  const menu = on(page, MenuPage);
+  await ensure(menu.items).toHaveCount(count);
+  await ensure(menu.items.named("flat white").add).toBeEnabled();
+  await ensure(menu.basket.checkout).not.toBeHidden({ label: "the checkout button" });
+});
+```
+
+Each check waits until it holds, for `within` (`500`, `"500ms"`, `"10s"`) or else for the Playwright config's `expect.timeout`. The step's own timeout still ends the step first.
+
+Always `await` a check. An awaited one fails at its line; one that is not awaited is only reported when the step ends, and the lines after it run before the page has caught up.
+
+A failure names the declaration's path and carries Playwright's call log:
+
+```text
+ensure(order › status).toHaveText('Ready')
+
+expect(locator).toHaveText(expected) failed
+
+Locator:  getByRole('status')
+Expected: "Ready"
+Received: "Pending"
+Timeout:  10000ms
+
+Call log:
+  - Expect "to.have.text" with timeout 10000ms
+  - waiting for getByRole('status')
+```
 
 ## Check it worked
 
@@ -181,5 +235,5 @@ A locator that matches two elements fails with Playwright's strict mode error, a
 
 ## Related
 
-- [`@autometa/playwright/ui` reference](../../reference/api/playwright-ui.md)
+- [`@autometa/playwright/ui` reference](../../reference/api/playwright-ui.md#matchers)
 - [Use the browser and request fixtures](../running/playwright-browser.md)
